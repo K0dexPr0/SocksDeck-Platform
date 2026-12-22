@@ -149,10 +149,13 @@
     const telemetry = node.telemetrySnapshot;
     if (!telemetry) return "Esperando primer informe";
     const cpu = "CPU " + (telemetry.logicalProcessorCount || "—");
-    const memory = telemetry.memory && Number.isFinite(Number(telemetry.memory.totalBytes)) &&
-      Number.isFinite(Number(telemetry.memory.availableBytes))
-      ? "RAM " + formatBytes(Math.max(0, Number(telemetry.memory.totalBytes) - Number(telemetry.memory.availableBytes))) +
-        " / " + formatBytes(telemetry.memory.totalBytes)
+    const totalMemory = telemetry.memory && telemetry.memory.totalBytes != null
+      ? Number(telemetry.memory.totalBytes) : NaN;
+    const availableMemory = telemetry.memory && telemetry.memory.availableBytes != null
+      ? Number(telemetry.memory.availableBytes) : NaN;
+    const memory = Number.isFinite(totalMemory) && Number.isFinite(availableMemory)
+      ? "RAM " + formatBytes(Math.max(0, totalMemory - availableMemory)) +
+        " / " + formatBytes(totalMemory)
       : "RAM —";
     const disks = Array.isArray(telemetry.disks) ? telemetry.disks : [];
     const disk = disks.find(item => item.mountPoint === "/" || String(item.mountPoint).toUpperCase() === "C:\\") || disks[0];
