@@ -8,7 +8,9 @@
 - Unknown accounts perform a dummy hash verification and return the same failure result as invalid credentials.
 - Failed attempts are serialized by locking the account row. Five consecutive failures trigger a 15-minute lockout.
 - Successful login resets lockout counters, updates last-login time, and transparently upgrades outdated password hashes.
-- Session validation compares the account's current security stamp and enabled state.
+- Session validation checks the installation issuer, account subject, current security stamp and enabled state through a narrow SECURITY DEFINER function.
+- Runtime SQL access is column-scoped: the API can read only account identifiers and lockout counters directly; it cannot directly SELECT password hashes or the global identity map.
+- Session cookies slide within an eight-hour idle expiry but are rejected after a 24-hour absolute lifetime.
 - Session revocation rotates the security stamp, invalidating sessions that carry the old value.
 
 ## Security boundaries
