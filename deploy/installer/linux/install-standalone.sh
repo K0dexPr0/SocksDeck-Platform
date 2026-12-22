@@ -93,6 +93,23 @@ if command -v pg_lsclusters >/dev/null 2>&1; then
   EXISTING_CLUSTERS="$(pg_lsclusters --no-header)"
   [[ -z "$EXISTING_CLUSTERS" ]] || fail "existing_postgresql_cluster_detected_refusing_to_modify_it" 4
 fi
+
+for package in caddy 3proxy; do
+  if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+    fail "preexisting_package_refusing_to_reconfigure:$package" 4
+  fi
+done
+for path in /etc/apt/sources.list.d/caddy-stable.list \
+            /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
+            /etc/apt/sources.list.d/3proxy.sources \
+            /usr/share/keyrings/3proxy.asc; do
+  [[ ! -e "$path" ]] || fail "preexisting_repository_configuration_refusing_to_overwrite:$path" 4
+done
+for binary in caddy 3proxy 3proxy_crypt; do
+  if command -v "$binary" >/dev/null 2>&1; then
+    fail "preexisting_binary_refusing_to_overwrite:$binary" 4
+  fi
+done
 [[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
 [[ ! -e /etc/socksdeck-proxy ]] || fail "preexisting_socksdeck_proxy_configuration_refusing_to_modify_it" 4
 for account in socksdeck-proxy socksdeck-xray socksdeck-sing-box; do
