@@ -146,7 +146,16 @@ public sealed class PostgresServiceOperationAuditWriter(ISocksDeckDbConnectionFa
             }
 
             var payload = JsonSerializer.Serialize(auditEvent);
-            var eventHash = ComputeEventHash(previousHash, payload);
+            string canonicalPayload;
+            await using (var canonicalCommand = connection.CreateCommand())
+            {
+                canonicalCommand.Transaction = transaction;
+                canonicalCommand.CommandText = "SELECT CAST(@payload_json AS jsonb)::text;";
+                PostgresServiceOperationApprovalStore.Add(canonicalCommand, "payload_json", payload);
+                canonicalPayload = (string)(await canonicalCommand.ExecuteScalarAsync(cancellationToken)
+                    ?? throw new InvalidOperationException("PostgreSQL did not return the canonical audit payload."));
+            }
+            var eventHash = ComputeEventHash(previousHash, canonicalPayload);
             await using (var insertCommand = connection.CreateCommand())
             {
                 insertCommand.Transaction = transaction;
