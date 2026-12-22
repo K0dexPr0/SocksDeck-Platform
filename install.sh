@@ -62,10 +62,12 @@ done
 
 PAYLOAD_DIR="$(realpath "$PAYLOAD_DIR")"
 [[ -x "$PAYLOAD_DIR/SocksDeck.Api" ]] || fail "self_contained_api_binary_missing"
+[[ -x "$PAYLOAD_DIR/SocksDeck.Hostd" ]] || fail "privileged_hostd_binary_missing"
 [[ -d "$PAYLOAD_DIR/wwwroot" ]] || fail "web_panel_assets_missing"
 [[ -d "$PAYLOAD_DIR/database/migrations" ]] || fail "database_migrations_missing"
 [[ -f "$PAYLOAD_DIR/database/provisioning/001_create_roles.example.sql" ]] || fail "database_role_provisioning_missing"
 [[ -f "$PAYLOAD_DIR/deploy/systemd/socksdeck-api.service.example" ]] || fail "systemd_unit_missing"
+[[ -f "$PAYLOAD_DIR/deploy/systemd/socksdeck-hostd.service.example" ]] || fail "hostd_systemd_unit_missing"
 [[ -f "$PAYLOAD_DIR/deploy/installer/linux/detect-platform.sh" ]] || fail "platform_detector_missing"
 [[ -f "$PAYLOAD_DIR/deploy/installer/linux/check-resources.sh" ]] || fail "resource_preflight_missing"
 [[ -f "$PAYLOAD_DIR/deploy/installer/linux/check-ports.sh" ]] || fail "port_preflight_missing"
@@ -156,6 +158,7 @@ if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = 
   fail "database_already_exists_refusing_to_reuse"
 fi
 groupadd --system "$SERVICE_GROUP"
+groupadd --system socksdeck-hostd
 
 log "Creating private PostgreSQL CA and loopback server certificate"
 install -d -o root -g root -m 0700 /root/.socksdeck-ca
@@ -258,7 +261,13 @@ unset PGPASSWORD
 log "Installing restricted API service account and application payload"
 useradd --system --gid "$SERVICE_GROUP" --home-dir /nonexistent --no-create-home \
   --shell /usr/sbin/nologin "$SERVICE_USER"
+usermod --append --groups socksdeck-hostd "$SERVICE_USER"
 install -d -o root -g root -m 0755 "$PREFIX"
+install -d -o root -g root -m 0755 /opt/socksdeck-hostd
+install -o root -g root -m 0755 "$PAYLOAD_DIR/SocksDeck.Hostd" /opt/socksdeck-hostd/SocksDeck.Hostd
+install -o root -g root -m 0644 \
+  "$PAYLOAD_DIR/deploy/systemd/socksdeck-hostd.service.example" \
+  /etc/systemd/system/socksdeck-hostd.service
 install -o root -g root -m 0755 "$PAYLOAD_DIR/SocksDeck.Api" "$PREFIX/SocksDeck.Api"
 cp -a "$PAYLOAD_DIR/wwwroot" "$PREFIX/wwwroot"
 install -d -o root -g root -m 0755 "$PREFIX/database/migrations" "$PREFIX/database/provisioning"
@@ -301,6 +310,12 @@ fi
 caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null || fail "caddy_configuration_invalid"
 
 systemctl daemon-reload
+systemctl enable --now socksdeck-hostd.service
+for attempt in $(seq 1 15); do
+  [[ -S /run/socksdeck-hostd/control.sock ]] && break
+  sleep 1
+done
+[[ -S /run/socksdeck-hostd/control.sock ]] || fail "hostd_socket_not_ready"
 systemctl enable --now socksdeck-api.service
 systemctl enable caddy
 systemctl reload caddy || systemctl restart caddy
