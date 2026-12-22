@@ -56,7 +56,7 @@ DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
 [[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
 
-for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
+for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -73,7 +73,7 @@ printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-012\n'
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
   printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
@@ -255,6 +255,7 @@ MIGRATIONS=(
   010_stage_2a_local_auth_bootstrap.sql
   011_stage_2b_host_service_management.sql
   012_stage_2c_3proxy_socks_http.sql
+  013_stage_2d_protocol_clients.sql
 )
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
@@ -268,6 +269,7 @@ CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=sock
 cat > "$TEMP_DIR/control-plane.env" <<EOF
 SocksDeck__Database__ConnectionString="$CONNECTION_STRING"
 SocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys
+SocksDeck__PublicHost="$DOMAIN"
 EOF
 chmod 0600 "$TEMP_DIR/control-plane.env"
 
@@ -308,6 +310,10 @@ install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-xray.service
   /etc/systemd/system/socksdeck-xray.service
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" \
   /etc/systemd/system/socksdeck-sing-box.service
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" \
+  /etc/systemd/system/socksdeck-protocolctl.socket
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" \
+  /etc/systemd/system/socksdeck-protocolctl@.service
 
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" \
   /usr/local/libexec/socksdeck-proxyctl-server.py
@@ -315,6 +321,8 @@ install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.soc
   /etc/systemd/system/socksdeck-proxyctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" \
   /etc/systemd/system/socksdeck-proxyctl@.service
+install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" \
+  /usr/local/libexec/socksdeck-protocolctl-server.py
 
 # Add a separate Caddy site file and preserve the existing main configuration.
 install -d -o root -g caddy -m 0750 /etc/caddy
@@ -340,6 +348,33 @@ fi
 systemctl daemon-reload
 systemctl enable --now socksdeck-hostctl.socket
 systemctl enable --now socksdeck-proxyctl.socket
+systemctl enable --now socksdeck-protocolctl.socket
+
+# Create initial protocol configurations with no tenant credentials.
+python3 - <<'PY'
+import json
+import socket
+
+def invoke(payload):
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(45)
+    client.connect("/run/socksdeck-protocolctl.sock")
+    client.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\\n")
+    response = b""
+    while not response.endswith(b"\\n"):
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        response += chunk
+    client.close()
+    result = json.loads(response.decode("utf-8"))
+    if not result.get("ok"):
+        raise SystemExit("SocksDeck protocol engine initialization failed: " + str(result.get("error")))
+
+invoke({"operation": "apply-xray-vless", "clients": []})
+invoke({"operation": "apply-singbox-shadowsocks", "users": []})
+PY
+systemctl enable socksdeck-xray.service socksdeck-sing-box.service
 
 # Create an initial locked-down configuration with no usable tenant credentials.
 python3 - <<'PY'
