@@ -115,8 +115,8 @@ jobs:
           cp database/migrations/*.sql out/api/database/migrations/
           cp database/provisioning/*.sql out/api/database/provisioning/
           cp docs/operations/stage-1v-control-plane-installation.md out/api/
-          cp docs/operations/stage-2a-standalone-installation.md docs/operations/stage-2b-host-service-management.md out/api/
-          cp docs/security/stage-1w-node-telemetry.md docs/security/stage-2a-local-auth-bootstrap.md docs/security/stage-2a-local-auth-service.md docs/security/stage-2a-local-auth-http.md docs/security/stage-2b-host-service-management.md out/api/
+          cp docs/operations/stage-2a-standalone-installation.md docs/operations/stage-2b-host-service-management.md docs/operations/stage-2c-3proxy-socks-http.md out/api/
+          cp docs/security/stage-1w-node-telemetry.md docs/security/stage-2a-local-auth-bootstrap.md docs/security/stage-2a-local-auth-service.md docs/security/stage-2a-local-auth-http.md docs/security/stage-2b-host-service-management.md docs/security/stage-2c-3proxy-socks-http.md out/api/
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
