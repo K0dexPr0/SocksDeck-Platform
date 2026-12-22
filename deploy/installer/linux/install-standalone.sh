@@ -65,13 +65,13 @@ case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debia
 
 RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432)" || fail "required_tcp_port_conflict_or_inventory_error" 2
+PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)" || fail "required_tcp_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-011\n'
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
-  printf 'plan=start_api=yes\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
+  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-012\n'
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
 
@@ -96,6 +96,11 @@ TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
 chmod 0700 "$TEMP_DIR"
 
 export DEBIAN_FRONTEND=noninteractive
+for unit in 3proxy.service socksdeck-3proxy.service; do
+  if systemctl is-active --quiet "$unit"; then
+    fail "existing_proxy_service_active_refusing_to_modify_it:$unit" 4
+  fi
+done
 apt-get update
 apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3
 DB_PASSWORD="$(openssl rand -hex 32)"
@@ -109,6 +114,29 @@ curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' |
   tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
 apt-get update
 apt-get install -y caddy
+
+# Install 3proxy from its signed upstream APT repository. The current channel
+# is required for the BLAKE2b-crypt ($3$) password format used by SocksDeck.
+curl -fsSL https://3proxy.org/repo/3proxy-release-key.asc \
+  -o /usr/share/keyrings/3proxy.asc
+cat > /etc/apt/sources.list.d/3proxy.sources <<'EOF'
+Types: deb
+URIs: https://3proxy.org/repo/deb
+Suites: current
+Components: main
+Signed-By: /usr/share/keyrings/3proxy.asc
+EOF
+apt-get update
+apt-get install -y 3proxy
+THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
+dpkg --compare-versions "$THREEPROXY_VERSION" ge "1.0.6" || \
+  fail "3proxy_1.0.6_or_newer_required_for_BLAKE2b_password_hashes" 3
+THREEPROXY_BIN="$(command -v 3proxy || true)"
+THREEPROXY_CRYPT="$(command -v 3proxy_crypt || true)"
+[[ -x "$THREEPROXY_BIN" && -x "$THREEPROXY_CRYPT" ]] || fail "3proxy_tools_missing" 3
+if systemctl list-unit-files --no-legend 2>/dev/null | awk '{print $1}' | grep -Fxq '3proxy.service'; then
+  systemctl disable --now 3proxy.service || fail "unable_to_disable_vendor_3proxy_service" 3
+fi
 
 # Locate the package-created PostgreSQL cluster. Existing active clusters are refused above.
 systemctl enable --now postgresql
@@ -216,6 +244,7 @@ MIGRATIONS=(
   009_stage_1w_node_telemetry.sql
   010_stage_2a_local_auth_bootstrap.sql
   011_stage_2b_host_service_management.sql
+  012_stage_2c_3proxy_socks_http.sql
 )
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
@@ -254,6 +283,28 @@ install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.sock
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example" \
   /etc/systemd/system/socksdeck-hostctl@.service
 
+# Install the 3proxy engine under a dedicated unprivileged account. Its
+# credential file is root-owned and readable only by that service account.
+if getent passwd socksdeck-proxy >/dev/null 2>&1; then
+  fail "preexisting_socksdeck_proxy_account_refusing_to_reuse_it" 4
+fi
+useradd --system --user-group --no-create-home --home-dir /nonexistent \
+  --shell /usr/sbin/nologin socksdeck-proxy
+install -d -o root -g socksdeck-proxy -m 0750 /etc/socksdeck-proxy
+install -d -o socksdeck-proxy -g socksdeck-proxy -m 0750 /var/log/socksdeck
+sed "s|/usr/bin/3proxy|$THREEPROXY_BIN|" \
+  "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example" \
+  > /etc/systemd/system/socksdeck-3proxy.service
+chown root:root /etc/systemd/system/socksdeck-3proxy.service
+chmod 0644 /etc/systemd/system/socksdeck-3proxy.service
+
+install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" \
+  /usr/local/libexec/socksdeck-proxyctl-server.py
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" \
+  /etc/systemd/system/socksdeck-proxyctl.socket
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" \
+  /etc/systemd/system/socksdeck-proxyctl@.service
+
 # Add a separate Caddy site file and preserve the existing main configuration.
 install -d -o root -g caddy -m 0750 /etc/caddy
 CADDY_MAIN="/etc/caddy/Caddyfile"
@@ -277,6 +328,33 @@ fi
 
 systemctl daemon-reload
 systemctl enable --now socksdeck-hostctl.socket
+systemctl enable --now socksdeck-proxyctl.socket
+
+# Create an initial locked-down configuration with no usable tenant credentials.
+python3 - <<'PY'
+import json
+import socket
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.settimeout(30)
+client.connect("/run/socksdeck-proxyctl.sock")
+client.sendall(json.dumps({
+    "operation": "apply-config",
+    "socksPort": 1080,
+    "httpPort": 3128,
+    "users": []
+}, separators=(",", ":")).encode("utf-8") + b"\\n")
+response = b""
+while not response.endswith(b"\\n"):
+    chunk = client.recv(4096)
+    if not chunk:
+        break
+    response += chunk
+client.close()
+result = json.loads(response.decode("utf-8"))
+if not result.get("ok"):
+    raise SystemExit("SocksDeck 3proxy initial configuration failed: " + str(result.get("error")))
+PY
+systemctl enable socksdeck-3proxy.service
 systemctl enable --now socksdeck-api.service
 for attempt in {1..30}; do
   if curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then break; fi
