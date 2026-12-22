@@ -600,6 +600,114 @@ internal static class TenantIsolationTests
         }
         Check(wrongTenantRejected, "a valid tenant ID cannot bypass the identity's membership check");
 
+        var lifecycle = new NodeLifecycleService();
+        var disableSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (disableSession)
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                disableSession, "https://id.example.test/", "user-alpha");
+            var disabled = await lifecycle.DisableAsync(
+                disableSession, actorId, enrolledNodeId, "Agent credential review");
+            Check(disabled is not null && disabled.PreviousStatus == "online" && disabled.Status == "disabled",
+                "owner can disable an enrolled node and the previous state is captured");
+            await disableSession.CommitAsync();
+        }
+
+        var disabledHeartbeatNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var disabledHeartbeatTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var disabledHeartbeatCanonical = AgentHeartbeatService.CreateCanonicalMessage(
+            enrolledNodeId, disabledHeartbeatTimestamp, disabledHeartbeatNonce);
+        var disabledHeartbeatSignature = agentKey.SignData(
+            System.Text.Encoding.UTF8.GetBytes(disabledHeartbeatCanonical),
+            HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        Check(!await heartbeatService.TryAcceptAsync(new AgentHeartbeatHeaders(
+            enrolledNodeId.ToString("D"), disabledHeartbeatTimestamp.ToString(), disabledHeartbeatNonce,
+            Convert.ToBase64String(disabledHeartbeatSignature).TrimEnd('=').Replace('+', '-').Replace('/', '_'))),
+            "disabled nodes cannot authenticate another heartbeat");
+
+        var enableSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (enableSession)
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                enableSession, "https://id.example.test/", "user-alpha");
+            var enabled = await lifecycle.EnableAsync(
+                enableSession, actorId, enrolledNodeId, "Review completed");
+            Check(enabled is not null && enabled.PreviousStatus == "disabled" && enabled.Status == "offline",
+                "owner can re-enable a disabled node, requiring a fresh heartbeat to return online");
+            await enableSession.CommitAsync();
+        }
+
+        var revokeSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (revokeSession)
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                revokeSession, "https://id.example.test/", "user-alpha");
+            var revoked = await lifecycle.RevokeAsync(
+                revokeSession, actorId, enrolledNodeId, "Node permanently retired");
+            Check(revoked is not null && revoked.PreviousStatus == "offline" && revoked.Status == "revoked",
+                "owner can irreversibly revoke a node");
+            await revokeSession.CommitAsync();
+        }
+
+        var revokedHeartbeatNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var revokedHeartbeatTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var revokedHeartbeatCanonical = AgentHeartbeatService.CreateCanonicalMessage(
+            enrolledNodeId, revokedHeartbeatTimestamp, revokedHeartbeatNonce);
+        var revokedHeartbeatSignature = agentKey.SignData(
+            System.Text.Encoding.UTF8.GetBytes(revokedHeartbeatCanonical),
+            HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        Check(!await heartbeatService.TryAcceptAsync(new AgentHeartbeatHeaders(
+            enrolledNodeId.ToString("D"), revokedHeartbeatTimestamp.ToString(), revokedHeartbeatNonce,
+            Convert.ToBase64String(revokedHeartbeatSignature).TrimEnd('=').Replace('+', '-').Replace('/', '_'))),
+            "revoked nodes cannot authenticate future heartbeats");
+
+        var terminalSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (terminalSession)
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                terminalSession, "https://id.example.test/", "user-alpha");
+            var terminalTransitionRejected = false;
+            try
+            {
+                await lifecycle.EnableAsync(
+                    terminalSession, actorId, enrolledNodeId, "Attempt to restore revoked node");
+            }
+            catch (NodeLifecycleConflictException)
+            {
+                terminalTransitionRejected = true;
+            }
+            Check(terminalTransitionRejected, "revocation is terminal and cannot be undone by enable");
+        }
+
+        var crossTenantLifecycleSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-bravo", tenantB);
+        await using (crossTenantLifecycleSession)
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                crossTenantLifecycleSession, "https://id.example.test/", "user-bravo");
+            var crossTenantResult = await lifecycle.DisableAsync(
+                crossTenantLifecycleSession, actorId, nodeA1, "Cross-tenant isolation test");
+            Check(crossTenantResult is null,
+                "a tenant administrator cannot find or modify another tenant's node by UUID");
+        }
+
+        var lifecycleAuditSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (lifecycleAuditSession)
+        {
+            var lifecycleAuditCount = await ScalarIntAsync(
+                lifecycleAuditSession.Connection, lifecycleAuditSession.Transaction,
+                "SELECT count(*) FROM socksdeck_tenant_audit WHERE action IN ('node.disabled', 'node.enabled', 'node.revoked');");
+            Check(lifecycleAuditCount == 3,
+                "disable, enable and revoke transitions each append an audit event in the same tenant transaction");
+        }
+
         var membershipsB = await resolver.ListActiveAsync("https://id.example.test/", "user-bravo");
         Check(membershipsB.Count == 1 && membershipsB[0].TenantId == tenantB,
             "another identity resolves only its own tenant membership");
