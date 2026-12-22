@@ -213,7 +213,7 @@ internal static class Program
             if (request.Unit is not null)
                 return new HostdResponse(false, "unit_not_allowed_for_list");
             var statuses = new List<HostdServiceStatus>();
-            foreach (var unit in ReadableUnits.Order(StringComparer.Ordinal))
+            foreach (var unit in ReadableUnits.OrderBy(unit => unit, StringComparer.Ordinal))
             {
                 var status = await GetStatusAsync(unit, cancellationToken);
                 statuses.Add(status);
