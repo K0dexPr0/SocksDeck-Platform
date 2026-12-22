@@ -187,12 +187,14 @@ def run_check(command):
     return completed
 
 
-def activate_service(service):
+def activate_service(service, start_if_inactive):
     active = subprocess.run(
         [SYSTEMCTL, "is-active", "--quiet", service],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, timeout=15, check=False,
     ).returncode == 0
+    if not active and not start_if_inactive:
+        return False
     operation = "restart" if active else "start"
     completed = subprocess.run(
         [SYSTEMCTL, operation, service], stdin=subprocess.DEVNULL,
@@ -292,7 +294,7 @@ def apply_xray(request):
         run_check([XRAY_BIN, "run", "-test", "-config", temporary])
         os.replace(temporary, XRAY_CONFIG)
         try:
-            activate_service(XRAY_SERVICE)
+            active = activate_service(XRAY_SERVICE, start_if_inactive=previous is None)
         except Exception:
             if previous is None:
                 try:
@@ -309,7 +311,7 @@ def apply_xray(request):
             os.unlink(temporary)
 
     return {
-        "active": True, "changed": True, "port": XRAY_PORT,
+        "active": active, "changed": True, "port": XRAY_PORT,
         "configuredClients": len(clients), "publicKey": material["publicKey"],
         "shortId": material["shortId"], "serverName": XRAY_SERVER_NAME,
     }
@@ -390,7 +392,7 @@ def apply_singbox(request):
         run_check([SINGBOX_BIN, "check", "-c", temporary])
         os.replace(temporary, SINGBOX_CONFIG)
         try:
-            activate_service(SINGBOX_SERVICE)
+            active = activate_service(SINGBOX_SERVICE, start_if_inactive=previous is None)
         except Exception:
             if previous is None:
                 try:
@@ -407,7 +409,7 @@ def apply_singbox(request):
             os.unlink(temporary)
 
     return {
-        "active": True, "changed": True, "port": SINGBOX_PORT,
+        "active": active, "changed": True, "port": SINGBOX_PORT,
         "configuredClients": len(users), "serverPassword": server_password,
     }
 
