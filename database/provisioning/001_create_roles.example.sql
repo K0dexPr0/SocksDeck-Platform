@@ -23,6 +23,7 @@ END
 $;
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA public TO socksdeck_migrator;
 
 ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
