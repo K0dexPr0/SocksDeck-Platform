@@ -21,6 +21,48 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.socksdeck_local_auth_bootstrap') IS NOT NULL
             AND to_regclass('public.socksdeck_local_accounts') IS NOT NULL
             AND to_regclass('public.socksdeck_host_service_audit') IS NOT NULL
+            AND to_regclass('public.socksdeck_proxy_users') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_proxy_users')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_proxy_users'
+                   AND policyname = 'socksdeck_proxy_users_tenant_scope'
+            )
+            AND to_regprocedure('public.socksdeck_proxy_auth_snapshot()') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_proc AS p
+                  JOIN pg_roles AS r ON r.oid = p.proowner
+                 WHERE p.proname = 'socksdeck_proxy_auth_snapshot'
+                   AND p.pronamespace = 'public'::regnamespace
+                   AND p.prosecdef
+                   AND r.rolname = 'socksdeck_proxy_configurator'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_proxy_configurator'
+                   AND rolbypassrls AND NOT rolcanlogin
+            )
+            AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_proxy_configurator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER')
+            AND NOT has_schema_privilege('socksdeck_proxy_configurator', 'public', 'CREATE')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_proxy_auth_snapshot()'), 'EXECUTE')
+            AND has_table_privilege('socksdeck_proxy_configurator',
+                to_regclass('public.socksdeck_proxy_users'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_runtime',
+                to_regclass('public.socksdeck_proxy_users'), 'SELECT')
+            AND has_column_privilege('socksdeck_runtime',
+                'public.socksdeck_proxy_users', 'display_username', 'SELECT')
+            AND NOT has_column_privilege('socksdeck_runtime',
+                'public.socksdeck_proxy_users', 'password_hash', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime',
+                'public.socksdeck_proxy_users', 'password_hash', 'INSERT')
+            AND has_column_privilege('socksdeck_runtime',
+                'public.socksdeck_proxy_users', 'password_hash', 'UPDATE')
             AND to_regclass('public.socksdeck_node_enrollment_tokens') IS NOT NULL
             AND to_regclass('public.socksdeck_tenant_audit') IS NOT NULL
             AND to_regclass('public.ux_socksdeck_node_enrollment_active_name') IS NOT NULL
