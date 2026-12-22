@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Security.Cryptography;
 using Npgsql;
 using SocksDeck.Api.Operations;
 
@@ -32,6 +33,14 @@ public sealed class AgentEnrollmentService(ISocksDeckDbConnectionFactory connect
         string keyFingerprint,
         CancellationToken cancellationToken = default)
     {
+        if (tokenHash is null || tokenHash.Length != 32)
+            throw new ArgumentException("Enrollment token hash must be exactly 32 bytes.", nameof(tokenHash));
+        if (publicKeySpki is null || publicKeySpki.Length is < 64 or > 512)
+            throw new ArgumentException("Agent public key SPKI length is invalid.", nameof(publicKeySpki));
+        var computedFingerprint = Convert.ToHexString(SHA256.HashData(publicKeySpki)).ToLowerInvariant();
+        if (!string.Equals(computedFingerprint, keyFingerprint, StringComparison.Ordinal))
+            throw new ArgumentException("Agent public-key fingerprint does not match the SPKI bytes.", nameof(keyFingerprint));
+
         await using var connection = await connections.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
