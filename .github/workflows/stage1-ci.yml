@@ -99,6 +99,12 @@ jobs:
           if ($service.StartName -ne "NT AUTHORITY\LocalService") { throw "Agent service is not running as LocalService." }
           if ($service.StartMode -ne "Manual") { throw "Agent service must remain manual until enrollment." }
           if ($service.State -ne "Stopped") { throw "Installer must not start the agent before enrollment." }
+          & ./deploy/windows/uninstall.ps1
+          if (Get-Service -Name "SocksDeckAgent" -ErrorAction SilentlyContinue) { throw "Windows agent service was not removed." }
+          if (-not (Test-Path (Join-Path $env:ProgramData "SocksDeck\Agent"))) { throw "Default uninstall must preserve Windows agent data." }
+          & ./deploy/windows/install.ps1 -BundlePath $bundle
+          $service = Get-CimInstance Win32_Service -Filter "Name='SocksDeckAgent'"
+          if ($null -eq $service -or $service.StartName -ne "NT AUTHORITY\LocalService") { throw "Windows agent reinstall failed." }
           & ./deploy/windows/uninstall.ps1 -PurgeData
           if (Get-Service -Name "SocksDeckAgent" -ErrorAction SilentlyContinue) { throw "Windows agent service was not removed." }
           if (Test-Path (Join-Path $env:ProgramFiles "SocksDeck\Agent")) { throw "Windows agent binaries were not removed." }
