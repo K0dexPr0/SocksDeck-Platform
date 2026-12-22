@@ -23,7 +23,7 @@ rm -rf /opt/socksdeck-control-plane
 systemctl daemon-reload
 systemctl reset-failed socksdeck-api.service 2>/dev/null || true
 if [[ "$PURGE" -eq 1 ]]; then
-  rm -rf /etc/socksdeck
+  rm -rf /etc/socksdeck /var/lib/socksdeck-api
   if id socksdeck-api >/dev/null 2>&1; then userdel socksdeck-api; fi
   if getent group socksdeck-api >/dev/null; then groupdel socksdeck-api; fi
   echo "status=uninstalled config=purged"
