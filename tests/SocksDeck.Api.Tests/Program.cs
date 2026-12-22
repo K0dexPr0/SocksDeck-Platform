@@ -1,5 +1,6 @@
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Tests;
+using SocksDeck.Api.Operations;
 
 var inventory = await new HostInventoryService().CollectAsync();
 var failures = new List<string>();
@@ -21,7 +22,8 @@ Check("running services have unit names", inventory.Systemd.RunningServices.All(
 try
 {
     await LocalConfigurationStoreTests.RunAsync();
-    Console.WriteLine("Local configuration tests passed.");
+    ServiceOperationPlannerTests.Run();
+    Console.WriteLine("Local configuration and service-operation planner tests passed.");
 }
 catch (Exception exception)
 {

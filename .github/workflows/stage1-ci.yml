@@ -6,6 +6,7 @@ on:
       - main
       - "stage-1/**"
       - "stage-1c/**"
+      - "stage-1d/**"
   pull_request:
     branches:
       - main

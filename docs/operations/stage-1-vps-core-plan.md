@@ -50,8 +50,8 @@ The loopback binding is temporary for development. The eventual installed produc
 
 After a dedicated security review:
 
-- Explicit allowlist of supported service identifiers and operations.
-- No arbitrary service names or command execution from untrusted input.
+- [x] Define a typed allowlist of service identifiers and fixed operation contracts; the executor remains disabled.
+- [x] Reject arbitrary service names, executable paths, argument lists and command execution from untrusted input.
 - Preflight checks and engine-specific configuration validation.
 - Protected backup before change; health check after change; rollback on failure.
 - Audit log for every privileged operation.
