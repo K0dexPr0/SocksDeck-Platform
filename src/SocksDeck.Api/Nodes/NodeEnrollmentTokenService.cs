@@ -69,8 +69,13 @@ public sealed class NodeEnrollmentTokenService(TenantMembershipResolver identiti
             "SELECT clock_timestamp() + make_interval(mins => @lifetime_minutes);");
         Add(expiryCommand, "lifetime_minutes", lifetimeMinutes);
         var expiryValue = await expiryCommand.ExecuteScalarAsync(cancellationToken);
-        if (expiryValue is not DateTimeOffset expiresAt)
-            throw new InvalidOperationException("Database did not return a valid enrollment expiry.");
+        var expiresAt = expiryValue switch
+        {
+            DateTimeOffset value => value,
+            DateTime value when value.Kind == DateTimeKind.Utc => new DateTimeOffset(value),
+            DateTime value => new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)),
+            _ => throw new InvalidOperationException("Database did not return a valid enrollment expiry.")
+        };
 
         var randomBytes = RandomNumberGenerator.GetBytes(32);
         var token = Convert.ToBase64String(randomBytes)
