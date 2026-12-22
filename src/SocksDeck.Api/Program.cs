@@ -155,6 +155,10 @@ if (authentication.Configured && persistence.Configured)
         {
             return Results.Ok(await resolver.ListActiveAsync(issuer, subject, cancellationToken));
         }
+        catch (ArgumentException)
+        {
+            return Results.Unauthorized();
+        }
         catch (System.Data.Common.DbException)
         {
             return Results.Json(new { error = "tenant_memberships_unavailable" },
