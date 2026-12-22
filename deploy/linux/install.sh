@@ -129,10 +129,11 @@ for command_name in systemctl useradd groupadd getent install cp find chmod chow
     exit 1
   }
 done
-systemctl --version >/dev/null 2>&1 || {
-  echo "systemd/systemctl is required. This installer does not support OpenRC or SysV init." >&2
+SYSTEMD_VERSION="$(systemctl --version 2>/dev/null | awk 'NR == 1 { print $2 }')"
+if [[ ! "$SYSTEMD_VERSION" =~ ^[0-9]+$ ]] || (( SYSTEMD_VERSION < 239 )); then
+  echo "systemd 239 or newer is required. This installer does not support OpenRC or SysV init." >&2
   exit 1
-}
+fi
 
 if [[ -e "$INSTALL_DIR" || -e "$UNIT_PATH" ]]; then
   echo "SocksDeck Agent is already installed. Use the upgrade workflow when it is available; this installer will not overwrite an existing installation." >&2
