@@ -43,6 +43,12 @@ var app = builder.Build();
 var authentication = app.Services.GetRequiredService<AuthenticationConfigurationStatus>();
 var persistence = app.Services.GetRequiredService<PostgresPersistenceStatus>();
 
+var configuredAuthority = builder.Configuration["SocksDeck:Authentication:Authority"];
+var identityOrigin = Uri.TryCreate(configuredAuthority, UriKind.Absolute, out var identityUri) &&
+    identityUri.Scheme == Uri.UriSchemeHttps
+        ? identityUri.GetLeftPart(UriPartial.Authority)
+        : null;
+
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -50,9 +56,10 @@ app.Use(async (context, next) =>
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
     context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+    var connectSources = identityOrigin is null ? "'self'" : "'self' " + identityOrigin;
     context.Response.Headers["Content-Security-Policy"] =
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
-        "connect-src 'self' https:; form-action 'self' https:; base-uri 'self'; " +
+        "connect-src " + connectSources + "; form-action 'self'; base-uri 'self'; " +
         "frame-ancestors 'none'; object-src 'none'";
     await next();
 });
