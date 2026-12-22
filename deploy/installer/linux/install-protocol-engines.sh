@@ -27,6 +27,9 @@ for account in socksdeck-xray socksdeck-sing-box; do
   if getent passwd "$account" >/dev/null 2>&1; then
     fail "preexisting_service_account:$account" 4
   fi
+  if getent group "$account" >/dev/null 2>&1; then
+    fail "preexisting_service_group:$account" 4
+  fi
 done
 for path in /etc/socksdeck-xray /etc/socksdeck-sing-box \
             /var/log/socksdeck-xray /var/log/socksdeck-sing-box \
