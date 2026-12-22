@@ -64,7 +64,7 @@ $$;
 REVOKE ALL ON TABLE public.socksdeck_local_auth_bootstrap FROM PUBLIC;
 REVOKE ALL ON TABLE public.socksdeck_local_accounts FROM PUBLIC;
 GRANT SELECT ON TABLE public.socksdeck_local_auth_bootstrap TO socksdeck_runtime;
-GRANT SELECT (account_id) ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
+GRANT SELECT (account_id, access_failed_count, lockout_end_at) ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
 GRANT UPDATE (password_hash, security_stamp, access_failed_count, lockout_end_at, last_login_at, updated_at)
     ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
 GRANT USAGE ON SCHEMA public TO socksdeck_runtime;
