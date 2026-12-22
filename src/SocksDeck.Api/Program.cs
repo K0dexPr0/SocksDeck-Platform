@@ -234,6 +234,7 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
 if (persistence.Configured)
 {
     app.MapLocalAuthenticationEndpoints();
+    app.MapHostServiceEndpoints();
 
     app.MapPost("/api/v1/agent/telemetry", async (
         AgentTelemetryService telemetry,
