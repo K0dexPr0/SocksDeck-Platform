@@ -10,6 +10,8 @@ public static class AuthenticationServiceCollectionExtensions
     public const string AuthorityKey = "SocksDeck:Authentication:Authority";
     public const string AudienceKey = "SocksDeck:Authentication:Audience";
     public const string PolicyName = "SocksDeckAuthenticated";
+    public const string PlatformHostReadPolicyName = "SocksDeckPlatformHostRead";
+    public const string PlatformHostReadClaim = "socksdeck:platform:host.read";
 
     private static readonly string[] AllowedAlgorithms =
     [
@@ -84,6 +86,10 @@ public static class AuthenticationServiceCollectionExtensions
         {
             options.AddPolicy(PolicyName, policy =>
                 policy.RequireAuthenticatedUser().RequireClaim("sub"));
+            options.AddPolicy(PlatformHostReadPolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .RequireClaim("sub")
+                    .RequireClaim(PlatformHostReadClaim, "true"));
         });
         services.AddSingleton(new AuthenticationConfigurationStatus(true));
         return services;
