@@ -19,7 +19,9 @@ BEGIN
                 (agent_public_key_spki IS NOT NULL
                  AND agent_key_fingerprint IS NOT NULL
                  AND octet_length(agent_public_key_spki) BETWEEN 64 AND 512
-                 AND agent_key_fingerprint ~ '^[0-9a-f]{64}
+                 AND length(agent_key_fingerprint) = 64
+                 AND translate(agent_key_fingerprint, '0123456789abcdef', '') = '')
+            );
     END IF;
 END
 $$;
