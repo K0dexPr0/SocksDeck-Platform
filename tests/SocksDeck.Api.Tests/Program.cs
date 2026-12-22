@@ -1,5 +1,6 @@
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.HostManagement;
+using SocksDeck.Api.ProxyManagement;
 using SocksDeck.Agent.Inventory;
 using SocksDeck.Api.Tests;
 using SocksDeck.Api.Operations;
@@ -34,6 +35,7 @@ try
     AuthenticationRegistrationTests.Run();
     LocalAuthenticationInputValidatorTests.Run();
     HostdClientPolicyTests.Run();
+    await ThreeProxyPasswordHasherTests.RunAsync();
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
     AgentHeartbeatServiceTests.Run();
