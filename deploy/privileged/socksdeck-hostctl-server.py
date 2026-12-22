@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import stat
 
 ALLOWLIST = "/etc/socksdeck/managed-services.allowlist"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -19,12 +20,23 @@ def respond(payload):
 
 
 def load_allowlist():
-    with open(ALLOWLIST, "r", encoding="utf-8") as stream:
-        return {
-            line.strip()
-            for line in stream
-            if line.strip() and not line.lstrip().startswith("#")
-        }
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(ALLOWLIST, flags)
+    try:
+        metadata = os.fstat(descriptor)
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or
+                metadata.st_mode & 0o022):
+            raise PermissionError("allowlist_must_be_root_owned_and_not_group_or_world_writable")
+        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+            descriptor = -1
+            return {
+                line.strip()
+                for line in stream
+                if line.strip() and not line.lstrip().startswith("#")
+            }
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
 
 def run_systemctl(arguments):
