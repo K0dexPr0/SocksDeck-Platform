@@ -110,8 +110,8 @@ apt-get install -y caddy
 # Locate the package-created PostgreSQL cluster. Existing active clusters are refused above.
 systemctl enable --now postgresql
 command -v pg_lsclusters >/dev/null 2>&1 || fail pg_lsclusters_missing 3
-read -r PG_VERSION PG_CLUSTER PG_PORT < <(pg_lsclusters --no-header | awk '$4 == "online" { print $1, $2, $3; exit }')
-[[ -n "$PG_VERSION" && -n "$PG_CLUSTER" && -n "$PG_PORT" ]] || fail "no_online_postgresql_cluster" 3
+read -r PG_VERSION PG_CLUSTER PG_PORT PG_DATA < <(pg_lsclusters --no-header | awk '$4 == "online" { print $1, $2, $3, $6; exit }')
+[[ -n "$PG_VERSION" && -n "$PG_CLUSTER" && -n "$PG_PORT" && -n "$PG_DATA" && -d "$PG_DATA" ]] || fail "no_online_postgresql_cluster" 3
 PG_CONF="/etc/postgresql/$PG_VERSION/$PG_CLUSTER/postgresql.conf"
 PG_HBA="/etc/postgresql/$PG_VERSION/$PG_CLUSTER/pg_hba.conf"
 [[ -f "$PG_CONF" && -f "$PG_HBA" ]] || fail postgresql_cluster_configuration_missing 3
@@ -147,8 +147,8 @@ openssl x509 -req -in "$TEMP_DIR/postgres-server.csr" \
 
 install -o root -g root -m 0600 "$TEMP_DIR/postgres-ca.key" /etc/ssl/private/socksdeck-postgres-ca.key
 install -o root -g root -m 0644 "$TEMP_DIR/postgres-ca.crt" /etc/ssl/certs/socksdeck-postgres-ca.crt
-install -o postgres -g postgres -m 0600 "$TEMP_DIR/postgres-server.key" /etc/ssl/private/socksdeck-postgres-server.key
-install -o postgres -g postgres -m 0644 "$TEMP_DIR/postgres-server.crt" /etc/ssl/certs/socksdeck-postgres-server.crt
+install -o postgres -g postgres -m 0600 "$TEMP_DIR/postgres-server.key" "$PG_DATA/socksdeck-server.key"
+install -o postgres -g postgres -m 0644 "$TEMP_DIR/postgres-server.crt" "$PG_DATA/socksdeck-server.crt"
 
 set_pg_setting() {
   local key="$1" value="$2" file="$3"
@@ -161,8 +161,8 @@ set_pg_setting() {
 cp -a "$PG_CONF" "$PG_CONF.socksdeck-backup"
 cp -a "$PG_HBA" "$PG_HBA.socksdeck-backup"
 set_pg_setting ssl on "$PG_CONF"
-set_pg_setting ssl_cert_file "'/etc/ssl/certs/socksdeck-postgres-server.crt'" "$PG_CONF"
-set_pg_setting ssl_key_file "'/etc/ssl/private/socksdeck-postgres-server.key'" "$PG_CONF"
+set_pg_setting ssl_cert_file "'$PG_DATA/socksdeck-server.crt'" "$PG_CONF"
+set_pg_setting ssl_key_file "'$PG_DATA/socksdeck-server.key'" "$PG_CONF"
 set_pg_setting ssl_min_protocol_version "'TLSv1.2'" "$PG_CONF"
 set_pg_setting password_encryption "'scram-sha-256'" "$PG_CONF"
 set_pg_setting listen_addresses "'127.0.0.1,::1'" "$PG_CONF"
