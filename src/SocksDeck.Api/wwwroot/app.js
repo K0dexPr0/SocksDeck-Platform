@@ -105,7 +105,72 @@
     const context = await api("/api/v1/tenant/context", {}, selectedTenantId);
     currentRole = context.role;
     await loadNodes();
+    await loadHostServices();
     show(byId("enrollment-card"), currentRole === "owner" || currentRole === "admin");
+  }
+
+  async function loadHostServices() {
+    try {
+      const items = await api("/api/v1/host/services");
+      hostServices = Array.isArray(items) ? items : [];
+      show(byId("host-services-card"), true);
+      show(byId("host-services-error"), false);
+      renderHostServices();
+    } catch (error) {
+      hostServices = [];
+      if (String(error.message).includes("forbidden") ||
+          String(error.message).includes("not_authorized") ||
+          String(error.message).includes("403")) {
+        show(byId("host-services-card"), false);
+        return;
+      }
+      show(byId("host-services-card"), true);
+      show(byId("host-services-error"), true);
+      setText("host-services-error", "No fue posible consultar los servicios administrables: " + error.message);
+      show(byId("host-services-table"), false);
+      show(byId("host-services-empty"), false);
+    }
+  }
+
+  function renderHostServices() {
+    const body = byId("host-services-body");
+    body.replaceChildren();
+    hostServices.forEach((service) => {
+      const row = document.createElement("tr");
+      const name = document.createElement("td");
+      name.textContent = service.service;
+      const state = document.createElement("td");
+      const status = document.createElement("span");
+      status.className = "status " + (service.activeState === "active" ? "status-online" : "status-offline");
+      status.textContent = service.loadState === "not-found"
+        ? "No instalado"
+        : service.activeState + " · " + service.subState;
+      state.appendChild(status);
+      const enabled = document.createElement("td");
+      enabled.textContent = service.unitFileState || "—";
+      const actionsCell = document.createElement("td");
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      if (service.loadState !== "not-found") {
+        if (service.activeState === "active") {
+          actions.appendChild(makeActionButton("Detener", {
+            kind: "host-service", serviceName: service.service, action: "stop"
+          }, true));
+          actions.appendChild(makeActionButton("Reiniciar", {
+            kind: "host-service", serviceName: service.service, action: "restart"
+          }, false));
+        } else {
+          actions.appendChild(makeActionButton("Iniciar", {
+            kind: "host-service", serviceName: service.service, action: "start"
+          }, false));
+        }
+      }
+      actionsCell.appendChild(actions);
+      row.append(name, state, enabled, actionsCell);
+      body.appendChild(row);
+    });
+    show(byId("host-services-empty"), hostServices.length === 0);
+    show(byId("host-services-table"), hostServices.length > 0);
   }
 
   function updateStats(items) {
@@ -245,19 +310,40 @@
 
   function openReasonDialog(action) {
     pendingLifecycle = action;
+    const isHostService = action.kind === "host-service";
     const titles = {
       disable: "Deshabilitar nodo",
       enable: "Habilitar nodo",
-      revoke: "Revocar nodo"
+      revoke: "Revocar nodo",
+      start: "Iniciar servicio",
+      stop: "Detener servicio",
+      restart: "Reiniciar servicio"
     };
     setText("reason-title", titles[action.action] || "Confirmar operación");
-    setText("reason-description", "El motivo quedará registrado en la auditoría de la organización.");
+    setText("reason-description", isHostService
+      ? "Servicio: " + action.serviceName + ". El motivo quedará registrado en la auditoría del VPS."
+      : "El motivo quedará registrado en la auditoría de la organización.");
     byId("reason-input").value = "";
+    byId("host-service-confirmation").value = "";
+    show(byId("host-service-confirmation-field"),
+      isHostService && (action.action === "stop" || action.action === "restart"));
     byId("reason-dialog").showModal();
     byId("reason-input").focus();
   }
 
-  async function executeLifecycle(action, reason) {
+  async function executeLifecycle(action, reason, confirmation) {
+    if (action.kind === "host-service") {
+      const path = "/api/v1/host/services/" + encodeURIComponent(action.serviceName) + "/" + action.action;
+      await api(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason, confirmation: confirmation || null })
+      });
+      notify("Operación " + action.action + " completada para " + action.serviceName + ".", false);
+      await loadHostServices();
+      return;
+    }
+
     const path = "/api/v1/tenant/nodes/" + encodeURIComponent(action.nodeId) + "/" + action.action;
     await api(path, {
       method: "POST",
@@ -428,6 +514,8 @@
     catch (error) { setText("dashboard-error", error.message); show(byId("dashboard-error"), true); }
   });
 
+  byId("host-services-refresh").addEventListener("click", loadHostServices);
+
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
     catch (error) { notify(error.message, true); }
@@ -453,10 +541,11 @@
     event.preventDefault();
     if (!pendingLifecycle) return;
     const reason = byId("reason-input").value.trim();
+    const confirmation = byId("host-service-confirmation").value.trim();
     const action = pendingLifecycle;
     pendingLifecycle = null;
     byId("reason-dialog").close();
-    try { await executeLifecycle(action, reason); }
+    try { await executeLifecycle(action, reason, confirmation); }
     catch (error) { notify(error.message, true); }
   });
 
