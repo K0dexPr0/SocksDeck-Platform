@@ -25,12 +25,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("SocksDeck");
 var dataProtectionKeysDirectory = builder.Configuration["SocksDeck:DataProtection:KeysDirectory"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeysDirectory))
 {
-    builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysDirectory))
-        .SetApplicationName("SocksDeck");
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysDirectory));
 }
 builder.Services.AddSocksDeckTenantAuthorization();
 builder.Services.AddAntiforgery(options =>
