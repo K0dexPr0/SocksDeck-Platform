@@ -38,7 +38,8 @@ internal static class ProtocolEngineServiceTests
         Check(vless.Contains("security=reality", StringComparison.Ordinal) &&
               vless.Contains("sni=www.microsoft.com", StringComparison.Ordinal) &&
               vless.Contains("pbk=PUBLICKEY1234567890", StringComparison.Ordinal) &&
-              vless.Contains("sid=0123456789abcdef", StringComparison.Ordinal),
+              vless.Contains("sid=0123456789abcdef", StringComparison.Ordinal) &&
+              vless.Contains("support-x25519mlkem768=true", StringComparison.Ordinal),
             "VLESS link includes REALITY public parameters");
 
         var shadowsocksClient = xrayClient with
