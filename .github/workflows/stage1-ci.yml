@@ -13,6 +13,7 @@ on:
       - "stage-1s-*"
       - "stage-1t-*"
       - "stage-1u-*"
+      - "stage-2*"
       - "stage-1w-*"
   pull_request:
     branches:
