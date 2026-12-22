@@ -54,6 +54,7 @@ internal static class PostgresServiceOperationStoreTests
 
         await VerifyLocalOwnerBootstrapAsync(factory);
         await VerifyHostServiceAuditAsync(factory);
+        await VerifyProxyCredentialIsolationAsync(factory);
 
         Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
     }
@@ -93,6 +94,9 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_local_authenticator'') THEN
                         CREATE ROLE socksdeck_local_authenticator NOLOGIN BYPASSRLS;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_proxy_configurator'') THEN
+                        CREATE ROLE socksdeck_proxy_configurator NOLOGIN BYPASSRLS;
+                    END IF;
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
@@ -101,6 +105,8 @@ internal static class PostgresServiceOperationStoreTests
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
+                DROP FUNCTION IF EXISTS socksdeck_proxy_auth_snapshot() CASCADE;
+                DROP TABLE IF EXISTS socksdeck_proxy_users CASCADE;
                 DROP FUNCTION IF EXISTS socksdeck_bootstrap_local_owner(UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR);
                 DROP TABLE IF EXISTS socksdeck_host_service_audit CASCADE;
                 DROP TABLE IF EXISTS socksdeck_local_auth_bootstrap CASCADE;
@@ -249,6 +255,15 @@ internal static class PostgresServiceOperationStoreTests
         hostServiceAuditMigration.CommandText = await File.ReadAllTextAsync(hostServiceAuditMigrationPath);
         Console.WriteLine("Applying PostgreSQL migration 011 (host service audit)...");
         await hostServiceAuditMigration.ExecuteNonQueryAsync();
+
+        var proxyMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "012_stage_2c_3proxy_socks_http.sql");
+        if (!File.Exists(proxyMigrationPath))
+            throw new FileNotFoundException("3proxy migration file was not found.", proxyMigrationPath);
+        await using var proxyMigration = connection.CreateCommand();
+        proxyMigration.CommandText = await File.ReadAllTextAsync(proxyMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 012 (3proxy accounts)...");
+        await proxyMigration.ExecuteNonQueryAsync();
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
@@ -445,6 +460,123 @@ internal static class PostgresServiceOperationStoreTests
             updateRejected = true;
         }
         Check(updateRejected, "API role cannot alter append-only host service audit events");
+    }
+
+    private static async Task VerifyProxyCredentialIsolationAsync(TestConnectionFactory factory)
+    {
+        Guid tenantOne;
+        await using (var seed = await factory.OpenConnectionAsync())
+        {
+            await using (var tenantLookup = seed.CreateCommand())
+            {
+                tenantLookup.CommandText = "SELECT tenant_id FROM socksdeck_local_accounts LIMIT 1;";
+                tenantOne = (Guid)(await tenantLookup.ExecuteScalarAsync()
+                    ?? throw new InvalidOperationException("Local owner tenant fixture is missing."));
+            }
+
+            var tenantTwo = Guid.NewGuid();
+            await using (var insertTenant = seed.CreateCommand())
+            {
+                insertTenant.CommandText = """
+                    INSERT INTO socksdeck_tenants (tenant_id, slug, display_name, status)
+                    VALUES (@tenant_id, @slug, 'Proxy tenant two', 'active');
+                    """;
+                insertTenant.Parameters.AddWithValue("tenant_id", tenantTwo);
+                insertTenant.Parameters.AddWithValue("slug", $"proxy-{tenantTwo:N}"[..20]);
+                await insertTenant.ExecuteNonQueryAsync();
+            }
+
+            async Task InsertProxyUserAsync(Guid tenantId, string display, string proxyName,
+                string hash, bool enabled, DateTimeOffset? expiry = null, DateTimeOffset? created = null)
+            {
+                await using var insert = seed.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO socksdeck_proxy_users (
+                        proxy_user_id, tenant_id, display_username, proxy_username,
+                        password_hash, is_enabled, expires_at, created_at
+                    ) VALUES (
+                        @id, @tenant, @display, @proxy, @hash, @enabled, @expires, @created
+                    );
+                    """;
+                insert.Parameters.AddWithValue("id", Guid.NewGuid());
+                insert.Parameters.AddWithValue("tenant", tenantId);
+                insert.Parameters.AddWithValue("display", display);
+                insert.Parameters.AddWithValue("proxy", proxyName);
+                insert.Parameters.AddWithValue("hash", hash);
+                insert.Parameters.AddWithValue("enabled", enabled);
+                insert.Parameters.AddWithValue("expires", expiry.HasValue ? expiry.Value : DBNull.Value);
+                insert.Parameters.AddWithValue("created", created ?? DateTimeOffset.UtcNow);
+                await insert.ExecuteNonQueryAsync();
+            }
+
+            const string hashOne = "CR:$3$0123456789abcdef0123456789abcdef$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+            const string hashTwo = "CR:$3$abcdef0123456789abcdef0123456789$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+            await InsertProxyUserAsync(tenantOne, "client01", "owner.client01", hashOne, true);
+            await InsertProxyUserAsync(tenantTwo, "client01", "tenanttwo.client01", hashTwo, true);
+            await InsertProxyUserAsync(tenantTwo, "disabled01", "tenanttwo.disabled01", hashTwo, false);
+            await InsertProxyUserAsync(tenantTwo, "expired01", "tenanttwo.expired01", hashTwo, true,
+                DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(-2));
+        }
+
+        await using (var tenantConnection = await factory.OpenConnectionAsync())
+        {
+            await using (var setRole = tenantConnection.CreateCommand())
+            {
+                setRole.CommandText = "SET ROLE socksdeck_api;";
+                await setRole.ExecuteNonQueryAsync();
+            }
+            await using var transaction = await tenantConnection.BeginTransactionAsync();
+            await using (var setTenant = tenantConnection.CreateCommand())
+            {
+                setTenant.Transaction = transaction;
+                setTenant.CommandText = "SELECT set_config('socksdeck.tenant_id', @tenant, TRUE);";
+                setTenant.Parameters.AddWithValue("tenant", tenantOne.ToString("D"));
+                await setTenant.ExecuteScalarAsync();
+            }
+            await using var count = tenantConnection.CreateCommand();
+            count.Transaction = transaction;
+            count.CommandText = "SELECT count(*) FROM socksdeck_proxy_users;";
+            Check(Convert.ToInt64(await count.ExecuteScalarAsync()) == 1,
+                "proxy user RLS limits tenant queries to the selected organization");
+            await transaction.RollbackAsync();
+        }
+
+        await using (var apiConnection = await factory.OpenConnectionAsync())
+        {
+            await using (var setRole = apiConnection.CreateCommand())
+            {
+                setRole.CommandText = "SET ROLE socksdeck_api;";
+                await setRole.ExecuteNonQueryAsync();
+            }
+
+            var directHashReadRejected = false;
+            try
+            {
+                await using var directRead = apiConnection.CreateCommand();
+                directRead.CommandText = "SELECT password_hash FROM socksdeck_proxy_users LIMIT 1;";
+                await directRead.ExecuteScalarAsync();
+            }
+            catch (PostgresException exception) when (
+                exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+            {
+                directHashReadRejected = true;
+            }
+            Check(directHashReadRejected,
+                "API runtime cannot directly read tenant proxy password hashes");
+
+            await using var snapshot = apiConnection.CreateCommand();
+            snapshot.CommandText = """
+                SELECT count(*), count(*) FILTER (
+                    WHERE proxy_username IN ('owner.client01', 'tenanttwo.client01'))
+                  FROM socksdeck_proxy_auth_snapshot();
+                """;
+            await using var reader = await snapshot.ExecuteReaderAsync();
+            Check(await reader.ReadAsync(), "proxy auth snapshot returns a result row");
+            Check(reader.GetInt64(0) == 2,
+                "proxy config snapshot excludes disabled and expired users");
+            Check(reader.GetInt64(1) == 2,
+                "proxy config snapshot exposes only enabled users across tenants");
+        }
     }
 
     private static async Task<Guid> ReadInstallationIdAsync(TestConnectionFactory factory)
