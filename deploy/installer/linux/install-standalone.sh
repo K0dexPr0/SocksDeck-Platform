@@ -238,8 +238,13 @@ bash "$SCRIPT_DIR/install-control-plane.sh" \
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py" \
   /usr/local/libexec/socksdeck-hostctl-server.py
-install -o root -g root -m 0644 "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example" \
-  /etc/socksdeck/managed-services.allowlist
+if [[ ! -e /etc/socksdeck/managed-services.allowlist ]]; then
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example" \
+    /etc/socksdeck/managed-services.allowlist
+else
+  chown root:root /etc/socksdeck/managed-services.allowlist
+  chmod 0644 /etc/socksdeck/managed-services.allowlist
+fi
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket" \
   /etc/systemd/system/socksdeck-hostctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example" \
