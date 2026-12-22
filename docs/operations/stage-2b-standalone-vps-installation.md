@@ -4,7 +4,7 @@
 
 The standalone installer turns a matching SocksDeck Control Plane release bundle into a local VPS ADM foundation. It installs the API and web panel, a dedicated local PostgreSQL database, local first-owner authentication, and Caddy HTTPS ingress.
 
-It is not yet a proxy-server installer. SOCKS5, HTTP CONNECT, Xray, sing-box, and host-service control are delivered in subsequent stages; the installer reports this boundary rather than advertising unavailable proxy features.
+The first 3proxy engine is now included: authenticated SOCKS5 and HTTP CONNECT listeners are created from the panel, with daily quota and expiry controls. Xray-core, sing-box, traffic analytics, and advanced protocol features remain subsequent stages.
 
 ## Supported platforms
 
