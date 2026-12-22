@@ -54,7 +54,6 @@ DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" == *.* ]] || fail "fully_qualified_domain_required" 64
 [[ "$DOMAIN" != *..* ]] || fail invalid_domain 64
 
-[[ -x "$ROOT_DIR/SocksDeck.Api" && -d "$ROOT_DIR/wwwroot" ]] ||   fail "run_install_sh_from_the_published_SocksDeck_ControlPlane_release_bundle" 2
 for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
