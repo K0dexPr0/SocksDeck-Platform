@@ -70,7 +70,7 @@ The matrix is a test plan. Results must be recorded with Windows version, PowerS
 
 ## Automated integrity check
 
-A Windows GitHub Actions workflow now verifies the archived file's expected SHA-256 and required structural markers on changes. This check does **not** execute the BAT or replace the manual regression matrix. Its first run is pending.
+A Windows GitHub Actions workflow verifies the archived file's expected SHA-256 and required structural markers on changes. The check passed on 2026-12-22 (run [51076903766](https://github.com/K0dexPr0/SocksDeck-Platform/actions/runs/51076903766)). The archived file matches the original SHA-256 `781bd93bc5e10a68fb97cea07a0b4f4de0d2d0080bd49bea6c491990a8083b8a`. This check does **not** execute the BAT or replace the manual regression matrix.
 
 ## Migration rules
 
@@ -88,5 +88,5 @@ A Windows GitHub Actions workflow now verifies the archived file's expected SHA-
 - [x] Archive the Stage 1.2 BAT source at `legacy/socksdeck-bat/SocksDeck_4.0_Stage1.2_DualQR.bat`. The archived text is sourced from the Library artifact; the original artifact SHA-256 is recorded above.
 - Confirm the exact source revision currently used by the user.
 - Record Windows versions and PowerShell versions supported in practice.
-- Execute the regression matrix and attach test results.
+- [ ] Execute the regression matrix on Windows 10/11 and attach runtime test results.
 - Review whether the shared-token behavior can be hardened in the legacy panel without breaking the current remote-access workflow.
