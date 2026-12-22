@@ -300,10 +300,39 @@
       publicConfig = await configResponse.json();
       window.SocksDeckAuth.configure(publicConfig);
 
+      if (publicConfig.localAuthEnabled) {
+        const statusResponse = await fetch("/api/v1/local-auth/status", {
+          cache: "no-store", credentials: "same-origin"
+        });
+        if (!statusResponse.ok) throw new Error("No se pudo consultar el estado de la autenticación local.");
+        const localStatus = await statusResponse.json();
+        if (localStatus.bootstrapRequired) {
+          setText("login-description", "Primera configuración: crea la cuenta propietaria de esta instalación.");
+          show(byId("bootstrap-form"), true);
+          show(byId("local-login-form"), false);
+          show(byId("login-button"), false);
+          return;
+        }
+
+        if (await window.SocksDeckAuth.checkLocalSession()) {
+          showDashboard();
+          await loadTenants();
+          return;
+        }
+
+        setText("login-description", "Accede con la cuenta administradora local de esta instalación.");
+        show(byId("local-login-form"), true);
+        show(byId("bootstrap-form"), false);
+        show(byId("login-button"), Boolean(publicConfig.oidcConfigured));
+        if (publicConfig.oidcConfigured)
+          setText("login-button", "Iniciar sesión con SSO");
+        return;
+      }
+
       if (!publicConfig.oidcConfigured) {
         byId("login-button").disabled = true;
-        setText("login-description", "El panel está instalado, pero todavía falta configurar el proveedor OIDC y el cliente web.");
-        setText("configuration-message", "Configura SocksDeck:Authentication:Authority, SocksDeck:Authentication:Audience, SocksDeck:Web:ClientId, SocksDeck:Web:Scope y SocksDeck:Web:RedirectUri. El redirect URI debe ser HTTPS y usar el mismo host del panel.");
+        setText("login-description", "La autenticación no está configurada. Verifica la instalación y la base de datos.");
+        setText("configuration-message", "SocksDeck necesita PostgreSQL para habilitar el acceso local, o un proveedor OIDC para el modo Cloud.");
         show(byId("configuration-message"), true);
         return;
       }
@@ -328,6 +357,48 @@
       showLogin(error.message);
     }
   }
+
+  byId("local-login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = byId("local-login-submit");
+    button.disabled = true;
+    try {
+      await window.SocksDeckAuth.loginLocal(
+        byId("local-login-email").value,
+        byId("local-login-password").value
+      );
+      byId("local-login-password").value = "";
+      showDashboard();
+      await loadTenants();
+    } catch (error) {
+      setText("login-error", error.message);
+      show(byId("login-error"), true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  byId("bootstrap-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = byId("bootstrap-submit");
+    button.disabled = true;
+    try {
+      await window.SocksDeckAuth.bootstrapLocal(
+        byId("bootstrap-email").value,
+        byId("bootstrap-password").value,
+        byId("bootstrap-tenant-slug").value,
+        byId("bootstrap-tenant-name").value
+      );
+      byId("bootstrap-password").value = "";
+      showDashboard();
+      await loadTenants();
+    } catch (error) {
+      setText("login-error", error.message);
+      show(byId("login-error"), true);
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   byId("login-button").addEventListener("click", async () => {
     try { await window.SocksDeckAuth.login(); }
