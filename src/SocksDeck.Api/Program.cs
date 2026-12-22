@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.HostManagement;
+using SocksDeck.Api.ProxyManagement;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
 using SocksDeck.Api.Tenancy;
@@ -444,6 +445,7 @@ if (authentication.Configured && persistence.Configured)
     var tenantApi = app.MapGroup("/api/v1/tenant")
         .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
     tenantApi.MapHostManagementEndpoints();
+    tenantApi.MapProxyManagementEndpoints();
 
     tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
     {
