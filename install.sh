@@ -36,7 +36,7 @@ Supported OS: Debian 12/13 and Ubuntu 22.04/24.04, x86_64 and aarch64.
 The installer creates a local PostgreSQL instance, TLS-verifies its loopback
 connection, applies migrations, installs the API and restricted Hostd broker,
 and configures Caddy HTTPS.
-It does not open firewall ports, modify DNS, kill processes, or install proxies.
+It installs the 3proxy engine without opening a listener until an administrator creates one in the panel. It does not open firewall ports, modify DNS, or kill processes.
 EOF
 }
 
@@ -109,7 +109,7 @@ printf '%s\n' "$PORT_OUTPUT"
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=os=%s\nplan=architecture=%s\nplan=domain=%s\n' "$ID" "$ARCH" "$PANEL_DOMAIN"
   printf 'plan=database=local-postgresql-with-verify-full-tls\nplan=authentication=local-owner-bootstrap\n'
-  printf 'plan=web=https-caddy\nplan=proxy_engines=not_installed_in_this_stage\n'
+  printf 'plan=web=https-caddy\nplan=proxy_engine=3proxy-installed-no-listeners\n'
   exit 0
 fi
 
@@ -383,7 +383,7 @@ printf 'panel_url=https://%s\n' "$PANEL_DOMAIN"
 printf 'bootstrap_url=https://%s/\n' "$PANEL_DOMAIN"
 printf 'database=local_postgresql_tls_verify_full\n'
 printf 'api_bind=127.0.0.1:5080\n'
-printf 'proxy_engines=not_installed_in_this_stage\n'
+printf 'proxy_engine=3proxy-installed-no-listeners\n'
 printf 'firewall=unchanged_allow_tcp_80_443_at_provider_or_host_firewall\n'
 if ! getent ahosts "$PANEL_DOMAIN" >/dev/null 2>&1; then
   printf 'warning=dns_not_resolving_yet_caddy_will_retry_certificate_issuance\n'
