@@ -150,16 +150,19 @@ GRANT EXECUTE ON FUNCTION socksdeck_bootstrap_local_owner(
 
 -- Ownership and grants are finalized by this migration. Keep the owner
 -- NOLOGIN and do not grant it to the API login.
+GRANT CREATE ON SCHEMA public TO socksdeck_local_authenticator;
 ALTER FUNCTION socksdeck_bootstrap_local_owner(
     UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
 ) OWNER TO socksdeck_local_authenticator;
+REVOKE CREATE ON SCHEMA public FROM socksdeck_local_authenticator;
 
 REVOKE ALL ON TABLE socksdeck_local_auth_bootstrap FROM socksdeck_local_authenticator;
 REVOKE ALL ON TABLE socksdeck_local_accounts FROM socksdeck_local_authenticator;
 GRANT SELECT, UPDATE ON TABLE socksdeck_local_auth_bootstrap TO socksdeck_local_authenticator;
 GRANT SELECT, INSERT, UPDATE ON TABLE socksdeck_local_accounts TO socksdeck_local_authenticator;
 GRANT INSERT ON TABLE socksdeck_external_identities TO socksdeck_local_authenticator;
-GRANT INSERT ON TABLE socksdeck_tenants, socksdeck_tenant_memberships TO socksdeck_local_authenticator;
+GRANT SELECT, INSERT ON TABLE socksdeck_tenants TO socksdeck_local_authenticator;
+GRANT INSERT ON TABLE socksdeck_tenant_memberships TO socksdeck_local_authenticator;
 GRANT USAGE ON SCHEMA public TO socksdeck_local_authenticator;
 
 -- SECURITY DEFINER executes as the function owner. Runtime callers can only
