@@ -116,7 +116,7 @@ DNS changes must be scoped to a dedicated subdomain and must not require changin
 - [x] Node connectivity and offline behavior specified.
 - [x] Core domain entities and desired-state workflow specified.
 - [x] Legacy BAT source and behavior captured as a regression baseline.
-- [x] Windows CI integrity check added; first workflow run and runtime regression matrix remain pending.
+- [x] Windows CI integrity check passed against the original BAT SHA-256; runtime regression matrix remains pending.
 - [ ] Full license and third-party dependency review completed (initial repository metadata/file-name scan documented; redistribution clearance remains unresolved).
 - [x] Static Stage 0 security review and acceptance gates documented.
 - [ ] Threat model accepted by project owner; implementation-level security tests remain pending.
