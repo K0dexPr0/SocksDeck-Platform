@@ -646,7 +646,7 @@ if (authentication.Configured && persistence.Configured)
                 tenant.DatabaseSession, issuer, subject, cancellationToken);
             var result = await commandQueue.EnqueueAsync(
                 tenant.DatabaseSession, actorId, nodeId, request, cancellationToken);
-            return Results.Accepted($"/api/v1/tenant/nodes/{nodeId:D}/commands/{result.CommandId:D}", result);
+            return Results.Ok(result);
         }
         catch (KeyNotFoundException)
         {
