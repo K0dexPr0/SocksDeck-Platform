@@ -64,13 +64,11 @@ internal static class PostgresServiceOperationStoreTests
         await using (var role = connection.CreateCommand())
         {
             role.CommandText = """
-                DO $
-                BEGIN
-                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_runtime') THEN
+                DO 'BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_runtime'') THEN
                         CREATE ROLE socksdeck_runtime NOLOGIN;
                     END IF;
-                END
-                $;
+                END';
                 """;
             await role.ExecuteNonQueryAsync();
         }
