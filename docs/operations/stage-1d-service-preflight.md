@@ -20,6 +20,14 @@ The probe is a host-side dependency intended to be registered by the application
 
 `ReadyForReview` means only that the read-only checks passed. It is not approval to execute. `ExecutionEnabled` is always false. A mutating operation always includes blockers for the security integrations that are not yet implemented.
 
+## Configuration recovery snapshot
+
+The local configuration store now supports a fixed-path recovery snapshot at `config.json.recovery`. The snapshot contains the original configuration bytes encoded in a versioned envelope with a SHA-256 digest and UTC creation time. It is written atomically using the same-directory temporary-file strategy and restrictive Linux file mode.
+
+Restore accepts only the expected SHA-256 value; it does not accept a caller-selected file path. It validates the envelope, compares the payload digest in constant time, validates the configuration schema, preserves the current file at the fixed `config.json.pre-restore` path, and atomically replaces the active configuration. The ordinary `.bak` created by configuration saves remains unchanged for compatibility.
+
+This is a recovery primitive, not yet an operation transaction. The preflight therefore continues to block mutations until backup creation is bound to a server-authenticated approval and plan, restore is orchestrated as rollback, and post-operation health checks and audit are integrated.
+
 ## Deferred work
 
 1. Server-authenticated approval records bound to plan ID, target, operation and configuration fingerprint.
