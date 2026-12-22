@@ -45,6 +45,7 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 2A standalone VPS ADM architecture](docs/architecture/stage-2a-standalone-vps-adm.md)
 - [Stage 2A local authentication security](docs/security/stage-2a-local-auth-service.md)
 - [Stage 2B standalone VPS installation](docs/operations/stage-2b-standalone-vps-installation.md)
+- [Stage 2C local host service management](docs/operations/stage-2c-host-service-management.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
