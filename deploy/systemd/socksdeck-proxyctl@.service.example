@@ -27,4 +27,4 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX
-ReadWritePaths=/etc/socksdeck
+ReadWritePaths=/etc/socksdeck-proxy
