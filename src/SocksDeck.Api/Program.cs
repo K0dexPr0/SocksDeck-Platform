@@ -2,6 +2,8 @@ using Npgsql;
 using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
@@ -10,6 +12,14 @@ using SocksDeck.Api.Nodes;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor |
+        ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    options.KnownProxies.Add(IPAddress.Loopback);
+    options.KnownProxies.Add(IPAddress.IPv6Loopback);
+    options.ForwardLimit = 1;
+});
 builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
@@ -55,6 +65,8 @@ var authentication = app.Services.GetRequiredService<AuthenticationConfiguration
 var persistence = app.Services.GetRequiredService<PostgresPersistenceStatus>();
 
 var configuredAuthority = builder.Configuration["SocksDeck:Authentication:Authority"];
+app.UseForwardedHeaders();
+
 var identityOrigin = Uri.TryCreate(configuredAuthority, UriKind.Absolute, out var identityUri) &&
     identityUri.Scheme == Uri.UriSchemeHttps
         ? identityUri.GetLeftPart(UriPartial.Authority)
