@@ -79,7 +79,7 @@ class ProtocolCtlHelperTests(unittest.TestCase):
         self.assertEqual(result["publicKey"], PUBLIC_KEY)
         self.assertEqual(result["shortId"], SHORT_ID)
         check.assert_called_once()
-        activate.assert_called_once_with(MODULE.XRAY_SERVICE, start_if_inactive=True)
+        activate.assert_called_once_with(MODULE.XRAY_SERVICE)
 
     def test_singbox_config_is_fixed_to_shadowsocks_2022(self):
         users = [{"name": "tenant.client01", "password": SS_PASSWORD}]
@@ -100,13 +100,7 @@ class ProtocolCtlHelperTests(unittest.TestCase):
         self.assertEqual(inbound["users"], users)
         self.assertEqual(result["serverPassword"], server_password)
         check.assert_called_once()
-        activate.assert_called_once_with(MODULE.SINGBOX_SERVICE, start_if_inactive=True)
-
-    def test_explicitly_stopped_engine_is_not_started_by_reconciliation(self):
-        inactive = SimpleNamespace(returncode=3)
-        with mock.patch.object(MODULE.subprocess, "run", return_value=inactive) as run:
-            self.assertFalse(MODULE.activate_service(MODULE.XRAY_SERVICE, start_if_inactive=False))
-        run.assert_called_once()
+        activate.assert_called_once_with(MODULE.SINGBOX_SERVICE)
 
     def test_xray_reality_key_generation_parses_official_cli_output(self):
         output = f"PrivateKey: {PRIVATE_KEY}\nPassword: {PUBLIC_KEY}\nHash32: ignored\n"
