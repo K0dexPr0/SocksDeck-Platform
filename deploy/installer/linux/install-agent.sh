@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX="/opt/socksdeck-agent"
 UNIT="/etc/systemd/system/socksdeck-agent.service"
 DATA="/var/lib/socksdeck-agent"
@@ -54,7 +55,7 @@ fi
 install -d -o root -g root -m 0755 "$PREFIX"
 install -d -o socksdeck-agent -g socksdeck-agent -m 0700 "$DATA"
 install -o root -g root -m 0755 "$BINARY" "$PREFIX/SocksDeck.Agent"
-install -o root -g root -m 0644 "$(dirname "$0")/../../systemd/socksdeck-agent.service.example" "$UNIT"
+install -o root -g root -m 0644 ""$SCRIPT_DIR/../../systemd/socksdeck-agent.service.example"" "$UNIT"
 systemctl daemon-reload
 systemctl enable socksdeck-agent.service
 printf 'status=installed\nservice=socksdeck-agent.service\nstarted=no\ndata_preserved=yes\n'
