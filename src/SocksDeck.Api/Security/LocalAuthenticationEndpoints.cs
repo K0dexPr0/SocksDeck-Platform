@@ -72,7 +72,7 @@ public static class LocalAuthenticationEndpoints
                     request.Email, request.Password, request.TenantSlug,
                     request.TenantDisplayName, cancellationToken);
                 await SignInAsync(context, result.AccountId, result.Issuer,
-                    result.AccountId.ToString("D"), Guid.Empty);
+                    result.AccountId.ToString("D"), result.SecurityStamp, request.Email);
                 return Results.Ok(new
                 {
                     initialized = true,
@@ -130,7 +130,7 @@ public static class LocalAuthenticationEndpoints
                         statusCode: StatusCodes.Status401Unauthorized);
 
                 await SignInAsync(context, identity.AccountId, identity.Issuer,
-                    identity.Subject, identity.SecurityStamp);
+                    identity.Subject, identity.SecurityStamp, request.Email);
                 return Results.Ok(new { authenticated = true });
             }
             catch (DbException)
@@ -243,7 +243,8 @@ public static class LocalAuthenticationEndpoints
     }
 
     private static async Task SignInAsync(
-        HttpContext context, Guid accountId, string issuer, string subject, Guid securityStamp)
+        HttpContext context, Guid accountId, string issuer, string subject,
+        Guid securityStamp, string email)
     {
         var claims = new List<Claim>
         {
@@ -253,10 +254,8 @@ public static class LocalAuthenticationEndpoints
             new("socksdeck:security_stamp", securityStamp.ToString("D")),
             new("name", "SocksDeck Administrator")
         };
-        var email = context.Request.RouteValues.TryGetValue("email", out var value)
-            ? value?.ToString() : null;
-        if (!string.IsNullOrWhiteSpace(email))
-            claims.Add(new Claim(ClaimTypes.Email, email));
+        if (LocalAuthenticationInputValidator.TryNormalizeEmail(email, out var normalizedEmail))
+            claims.Add(new Claim(ClaimTypes.Email, normalizedEmail));
 
         var identity = new ClaimsIdentity(claims,
             SocksDeckAuthenticationExtensions.LocalCookieScheme,
