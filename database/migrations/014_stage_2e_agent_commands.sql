@@ -102,6 +102,15 @@ BEGIN
     ON CONFLICT (node_id, nonce_sha256) DO NOTHING;
     IF NOT FOUND THEN RETURN; END IF;
 
+    UPDATE public.socksdeck_nodes
+       SET status = 'online', last_seen_at = clock_timestamp(), updated_at = clock_timestamp()
+     WHERE node_id = p_node_id AND status IN ('pending', 'online', 'offline');
+
+    UPDATE public.socksdeck_agent_commands
+       SET status = 'pending', lease_expires_at = NULL
+     WHERE node_id = p_node_id AND status = 'leased'
+       AND lease_expires_at <= clock_timestamp() AND expires_at > clock_timestamp();
+
     UPDATE public.socksdeck_agent_commands
        SET status = 'expired', completed_at = clock_timestamp(), result_code = 'command_expired'
      WHERE node_id = p_node_id AND status IN ('pending', 'leased')
@@ -183,7 +192,9 @@ BEGIN
        AND status IN ('leased', 'accepted', 'running')
        AND expires_at > clock_timestamp()
        AND (lease_expires_at IS NULL OR lease_expires_at > clock_timestamp())
-       AND NOT (status IN ('succeeded', 'failed', 'rejected'));
+       AND ((status = 'leased' AND p_status IN ('accepted', 'running', 'succeeded', 'failed', 'rejected'))
+         OR (status = 'accepted' AND p_status IN ('running', 'succeeded', 'failed', 'rejected'))
+         OR (status = 'running' AND p_status IN ('succeeded', 'failed', 'rejected')));
     GET DIAGNOSTICS changed = ROW_COUNT;
     IF changed <> 1 THEN RETURN FALSE; END IF;
 
