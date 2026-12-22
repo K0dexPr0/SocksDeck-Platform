@@ -250,7 +250,7 @@ public sealed class ProtocolEngineService
         TenantDatabaseSession session, Guid protocolClientId,
         CancellationToken cancellationToken = default)
     {
-        var metadata = await GetMetadataAsync(session, protocolClientId, lockRow: true, cancellationToken);
+        var metadata = await GetMetadataAsync(session, protocolClientId, lockRow: true, cancellationToken: cancellationToken);
         if (metadata is null)
             throw new KeyNotFoundException("Protocol client not found.");
         var credential = metadata.Engine == "xray"
@@ -394,7 +394,7 @@ public sealed class ProtocolEngineService
 
     public Task<ProtocolClientRecord?> GetClientAsync(
         TenantDatabaseSession session, Guid id, CancellationToken cancellationToken = default) =>
-        GetMetadataAsync(session, id, lockRow: false, cancellationToken);
+        GetMetadataAsync(session, id, lockRow: false, cancellationToken: cancellationToken);
 
     private async Task<ProtocolClientRecord?> GetMetadataAsync(
         TenantDatabaseSession session, Guid id, bool lockRow,
