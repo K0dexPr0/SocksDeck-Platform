@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS socksdeck_agent_commands (
 -- socksdeck:statement
 CREATE INDEX IF NOT EXISTS ix_socksdeck_agent_commands_node_queue
     ON socksdeck_agent_commands (node_id, sequence_number)
-    WHERE status IN ('pending', 'leased');
+    WHERE status IN ('pending', 'leased', 'accepted', 'running');
 
 -- socksdeck:statement
 ALTER TABLE socksdeck_agent_commands ENABLE ROW LEVEL SECURITY;
@@ -115,12 +115,12 @@ BEGIN
 
     UPDATE public.socksdeck_agent_commands
        SET status = 'pending', lease_expires_at = NULL
-     WHERE node_id = p_node_id AND status = 'leased'
+     WHERE node_id = p_node_id AND status IN ('leased', 'accepted', 'running')
        AND lease_expires_at <= clock_timestamp() AND expires_at > clock_timestamp();
 
     UPDATE public.socksdeck_agent_commands
        SET status = 'expired', completed_at = clock_timestamp(), result_code = 'command_expired'
-     WHERE node_id = p_node_id AND status IN ('pending', 'leased')
+     WHERE node_id = p_node_id AND status IN ('pending', 'leased', 'accepted', 'running')
        AND expires_at <= clock_timestamp();
 
     SELECT c.command_id INTO claimed_id
@@ -163,7 +163,6 @@ DECLARE
     target_tenant UUID;
     target_actor UUID;
     changed INTEGER;
-    event_status VARCHAR(16);
 BEGIN
     IF p_node_id IS NULL OR p_nonce_sha256 IS NULL OR octet_length(p_nonce_sha256) <> 32
        OR p_command_id IS NULL OR p_payload_sha256 IS NULL OR octet_length(p_payload_sha256) <> 32
@@ -190,6 +189,9 @@ BEGIN
 
     UPDATE public.socksdeck_agent_commands
        SET status = p_status,
+           lease_expires_at = CASE WHEN p_status IN ('accepted', 'running')
+               THEN LEAST(expires_at, clock_timestamp() + INTERVAL '60 seconds')
+               ELSE lease_expires_at END,
            acknowledged_at = CASE WHEN p_status IN ('accepted', 'running') THEN COALESCE(acknowledged_at, clock_timestamp()) ELSE acknowledged_at END,
            completed_at = CASE WHEN p_status IN ('succeeded', 'failed', 'rejected') THEN clock_timestamp() ELSE NULL END,
            result_code = p_result_code,
