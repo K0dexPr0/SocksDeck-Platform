@@ -29,7 +29,7 @@ The role is read from the active membership row resolved by PostgreSQL. Unknown 
 
 `GET /api/v1/tenant/context` returns the selected tenant ID, slug, display name and database-backed role. It requires the read policy and `X-SocksDeck-Tenant: <canonical-guid>`.
 
-The endpoint is only mapped when both OIDC and PostgreSQL are configured. Otherwise it returns 503 with a non-secret configuration reason. `/health/ready` now checks the required operation and tenant tables, both resolver functions, SECURITY DEFINER ownership by the dedicated NOLOGIN BYPASSRLS role, and confirms the runtime role has not inherited BYPASSRLS, the API login is not a member of the resolver role, and resolver/runtime table privileges remain within the least-privilege boundary. A reachable database with incomplete or incorrectly provisioned schema remains not-ready.
+The endpoint is only mapped when both OIDC and PostgreSQL are configured. Otherwise it returns 503 with a non-secret configuration reason. `/health/ready` now checks the required operation, tenant and node-registry tables, both resolver functions, SECURITY DEFINER ownership by the dedicated NOLOGIN BYPASSRLS role, and confirms the runtime role has not inherited BYPASSRLS, the API login is not a member of the resolver role, and resolver/runtime table privileges remain within the least-privilege boundary. A reachable database with incomplete or incorrectly provisioned schema remains not-ready.
 
 ## Error behavior
 
