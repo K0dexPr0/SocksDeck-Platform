@@ -27,6 +27,16 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    options.AddPolicy("agent-heartbeat", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 300,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 var app = builder.Build();
@@ -191,6 +201,7 @@ if (persistence.Configured)
         }
     })
     .AllowAnonymous()
+    .RequireRateLimiting("agent-heartbeat")
     .WithName("AgentHeartbeat").WithTags("Agent");
 }
 else
@@ -199,6 +210,7 @@ else
         Results.Json(new { status = "unavailable", reason = "database_not_configured" },
             statusCode: StatusCodes.Status503ServiceUnavailable))
         .AllowAnonymous()
+        .RequireRateLimiting("agent-heartbeat")
         .WithName("AgentHeartbeatUnavailable").WithTags("Agent");
 }
 
