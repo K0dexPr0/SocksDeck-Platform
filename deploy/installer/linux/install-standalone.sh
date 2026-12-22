@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+IFS=$'\n\t'
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd -- "$SCRIPT_DIR/../../.." && pwd)"
+DOMAIN=""
+DRY_RUN=0
+TEMP_DIR=""
+PG_VERSION=""
+PG_CLUSTER=""
+PG_PORT="5432"
+DB_PASSWORD=""
+
+usage() {
+  cat <<'EOF'
+SocksDeck standalone VPS ADM installer
+
+Usage:
+  sudo bash install.sh --domain panel.example.com
+
+Options:
+  --domain FQDN   Public DNS name for the HTTPS panel (required).
+  --dry-run       Validate platform, resources and ports without changing the VPS.
+  --help          Show this help.
+
+Supported platform candidates:
+  Debian 12/13 and Ubuntu 22.04/24.04, x86_64 or aarch64, systemd.
+
+The installer provisions PostgreSQL, the standalone local administrator
+authentication, the SocksDeck API/panel and Caddy HTTPS reverse proxy.
+It does not change firewall rules or terminate processes.
+EOF
+}
+
+fail() { printf 'error=%s\n' "$1" >&2; exit "${2:-1}"; }
+cleanup() {
+  if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR"; fi
+}
+trap cleanup EXIT
+
+while (($#)); do
+  case "$1" in
+    --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    *) fail "unknown_argument:$1" 64 ;;
+  esac
+done
+
+[[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain" 64
+DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
+[[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]{1,251}[a-z0-9])?$ ]] || fail invalid_domain 64
+[[ "$DOMAIN" == *.* ]] || fail "fully_qualified_domain_required" 64
+[[ "$DOMAIN" != *..* ]] || fail invalid_domain 64
+
+[[ -x "$ROOT_DIR/SocksDeck.Api" && -d "$ROOT_DIR/wwwroot" ]] ||   fail "run_install_sh_from_the_published_SocksDeck_ControlPlane_release_bundle" 2
+for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
+  [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
+done
+
+PLATFORM_OUTPUT="$("$SCRIPT_DIR/detect-platform.sh")" || fail "unsupported_linux_platform_or_architecture" 2
+printf '%s\n' "$PLATFORM_OUTPUT"
+printf '%s\n' "$PLATFORM_OUTPUT" | grep -Eq '^validation_candidate=true$' || fail "platform_not_validated_for_install" 2
+DISTRO="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^distro_id=//p')"
+case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debian_and_ubuntu_only" 2 ;; esac
+
+RESOURCE_OUTPUT="$("$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
+printf '%s\n' "$RESOURCE_OUTPUT"
+PORT_OUTPUT="$("$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432)" || fail "required_tcp_port_conflict_or_inventory_error" 2
+printf '%s\n' "$PORT_OUTPUT"
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-010\n'
+  printf 'plan=configure_local_auth=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  printf 'plan=start_api=yes\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
+  exit 0
+fi
+
+[[ "$EUID" -eq 0 ]] || fail root_required 77
+command -v systemctl >/dev/null 2>&1 || fail systemctl_missing 3
+[[ -d /run/systemd/system ]] || fail systemd_not_active 3
+systemctl is-system-running >/dev/null 2>&1 || {
+  state="$(systemctl is-system-running 2>/dev/null || true)"
+  [[ "$state" == degraded ]] || fail systemd_not_running 3
+}
+systemctl is-active --quiet postgresql && fail "existing_postgresql_service_active_refusing_to_modify_it" 4
+[[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
+
+TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
+chmod 0700 "$TEMP_DIR"
+DB_PASSWORD="$(openssl rand -hex 32)"
+[[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client
+
+# Install Caddy from its maintained upstream Debian repository.
+apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' |
+  gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' |
+  tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+apt-get update
+apt-get install -y caddy
+
+# Locate the package-created PostgreSQL cluster. Existing active clusters are refused above.
+systemctl enable --now postgresql
+command -v pg_lsclusters >/dev/null 2>&1 || fail pg_lsclusters_missing 3
+read -r PG_VERSION PG_CLUSTER PG_PORT < <(pg_lsclusters --no-header | awk '$4 == "online" { print $1, $2, $3; exit }')
+[[ -n "$PG_VERSION" && -n "$PG_CLUSTER" && -n "$PG_PORT" ]] || fail "no_online_postgresql_cluster" 3
+PG_CONF="/etc/postgresql/$PG_VERSION/$PG_CLUSTER/postgresql.conf"
+PG_HBA="/etc/postgresql/$PG_VERSION/$PG_CLUSTER/pg_hba.conf"
+[[ -f "$PG_CONF" && -f "$PG_HBA" ]] || fail postgresql_cluster_configuration_missing 3
+
+# Generate a private local CA and a TLS server certificate with localhost SANs.
+openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 3650 \
+  -subj "/CN=SocksDeck Local PostgreSQL CA" \
+  -keyout "$TEMP_DIR/postgres-ca.key" -out "$TEMP_DIR/postgres-ca.crt" >/dev/null 2>&1
+cat > "$TEMP_DIR/postgres-server.cnf" <<'EOF'
+[req]
+prompt = no
+distinguished_name = dn
+req_extensions = v3_req
+[dn]
+CN = localhost
+[v3_req]
+subjectAltName = @alt_names
+extendedKeyUsage = serverAuth
+keyUsage = critical, digitalSignature, keyEncipherment
+[alt_names]
+DNS.1 = localhost
+IP.1 = 127.0.0.1
+IP.2 = ::1
+EOF
+openssl req -new -newkey rsa:3072 -nodes -sha256 \
+  -keyout "$TEMP_DIR/postgres-server.key" \
+  -out "$TEMP_DIR/postgres-server.csr" \
+  -config "$TEMP_DIR/postgres-server.cnf" >/dev/null 2>&1
+openssl x509 -req -in "$TEMP_DIR/postgres-server.csr" \
+  -CA "$TEMP_DIR/postgres-ca.crt" -CAkey "$TEMP_DIR/postgres-ca.key" -CAcreateserial \
+  -out "$TEMP_DIR/postgres-server.crt" -days 825 -sha256 \
+  -extfile "$TEMP_DIR/postgres-server.cnf" -extensions v3_req >/dev/null 2>&1
+
+install -o root -g root -m 0600 "$TEMP_DIR/postgres-ca.key" /etc/ssl/private/socksdeck-postgres-ca.key
+install -o root -g root -m 0644 "$TEMP_DIR/postgres-ca.crt" /etc/ssl/certs/socksdeck-postgres-ca.crt
+install -o postgres -g postgres -m 0600 "$TEMP_DIR/postgres-server.key" /etc/ssl/private/socksdeck-postgres-server.key
+install -o postgres -g postgres -m 0644 "$TEMP_DIR/postgres-server.crt" /etc/ssl/certs/socksdeck-postgres-server.crt
+
+set_pg_setting() {
+  local key="$1" value="$2" file="$3"
+  if grep -Eq "^[#[:space:]]*${key}[[:space:]]*=" "$file"; then
+    sed -i -E "s|^[#[:space:]]*${key}[[:space:]]*=.*|${key} = ${value}|" "$file"
+  else
+    printf '\n%s = %s\n' "$key" "$value" >> "$file"
+  fi
+}
+cp -a "$PG_CONF" "$PG_CONF.socksdeck-backup"
+cp -a "$PG_HBA" "$PG_HBA.socksdeck-backup"
+set_pg_setting ssl on "$PG_CONF"
+set_pg_setting ssl_cert_file "'/etc/ssl/certs/socksdeck-postgres-server.crt'" "$PG_CONF"
+set_pg_setting ssl_key_file "'/etc/ssl/private/socksdeck-postgres-server.key'" "$PG_CONF"
+set_pg_setting ssl_min_protocol_version "'TLSv1.2'" "$PG_CONF"
+set_pg_setting password_encryption "'scram-sha-256'" "$PG_CONF"
+set_pg_setting listen_addresses "'127.0.0.1,::1'" "$PG_CONF"
+
+if ! grep -q '^# SOCKSDECK LOCAL DATABASE BEGIN$' "$PG_HBA"; then
+  {
+    printf '%s\n' '# SOCKSDECK LOCAL DATABASE BEGIN'
+    printf 'hostssl socksdeck socksdeck_api 127.0.0.1/32 scram-sha-256\n'
+    printf 'hostnossl socksdeck socksdeck_api 127.0.0.1/32 reject\n'
+    printf 'hostssl socksdeck socksdeck_api ::1/128 scram-sha-256\n'
+    printf 'hostnossl socksdeck socksdeck_api ::1/128 reject\n'
+    printf '%s\n' '# SOCKSDECK LOCAL DATABASE END'
+    cat "$PG_HBA"
+  } > "$TEMP_DIR/pg_hba.conf"
+  install -o postgres -g postgres -m 0640 "$TEMP_DIR/pg_hba.conf" "$PG_HBA"
+fi
+
+systemctl restart postgresql
+for attempt in {1..30}; do
+  if pg_isready -h 127.0.0.1 -p "$PG_PORT" >/dev/null 2>&1; then break; fi
+  sleep 2
+done
+pg_isready -h 127.0.0.1 -p "$PG_PORT" >/dev/null 2>&1 || fail postgresql_not_ready 3
+
+# Create an isolated database and narrowly separated runtime/migration roles.
+DB_EXISTS="$(runuser -u postgres -- psql -p "$PG_PORT" -d postgres -Atqc "SELECT 1 FROM pg_database WHERE datname='socksdeck';")"
+[[ -z "$DB_EXISTS" ]] || fail "database_socksdeck_already_exists_refusing_to_overwrite" 4
+runuser -u postgres -- createdb -p "$PG_PORT" --owner=postgres socksdeck
+runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
+  -f "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
+runuser -u postgres -- psql -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 \
+  -c "ALTER DATABASE socksdeck OWNER TO socksdeck_migrator;" \
+  -c "REVOKE CONNECT ON DATABASE socksdeck FROM PUBLIC;" \
+  -c "GRANT CONNECT ON DATABASE socksdeck TO socksdeck_runtime, socksdeck_migrator;"
+runuser -u postgres -- psql -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 \
+  -v api_password="$DB_PASSWORD" \
+  -c "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD :'api_password';"
+
+MIGRATIONS=(
+  001_stage_1d_operation_security.sql
+  002_runtime_role_grants.sql
+  003_stage_1e_tenant_identity_isolation.sql
+  004_stage_1g_membership_resolution.sql
+  005_stage_1i_node_registry.sql
+  006_stage_1j_enrollment_audit.sql
+  007_stage_1k_agent_enrollment.sql
+  008_stage_1l_signed_agent_heartbeat.sql
+  009_stage_1w_node_telemetry.sql
+  010_stage_2a_local_auth_bootstrap.sql
+)
+for migration in "${MIGRATIONS[@]}"; do
+  migration_path="$ROOT_DIR/database/migrations/$migration"
+  [[ -f "$migration_path" ]] || fail "missing_migration:$migration" 2
+  printf 'Applying migration %s\n' "$migration"
+  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
+    -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
+done
+
+CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=socksdeck_api;Password=$DB_PASSWORD;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt;Timeout=15;Command Timeout=30"
+cat > "$TEMP_DIR/control-plane.env" <<EOF
+SocksDeck__Database__ConnectionString="$CONNECTION_STRING"
+SocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys
+EOF
+chmod 0600 "$TEMP_DIR/control-plane.env"
+
+bash "$SCRIPT_DIR/install-control-plane.sh" \
+  --payload "$ROOT_DIR" \
+  --env-file "$TEMP_DIR/control-plane.env" \
+  --postgres-root-cert "$TEMP_DIR/postgres-ca.crt"
+
+# Add a separate Caddy site file and preserve the existing main configuration.
+install -d -o root -g caddy -m 0750 /etc/caddy
+CADDY_MAIN="/etc/caddy/Caddyfile"
+[[ -f "$CADDY_MAIN" ]] || install -o root -g caddy -m 0644 /dev/null "$CADDY_MAIN"
+cp -a "$CADDY_MAIN" "$CADDY_MAIN.socksdeck-backup"
+cat > /etc/caddy/socksdeck.Caddyfile <<EOF
+$DOMAIN {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:5080
+}
+EOF
+chown root:caddy /etc/caddy/socksdeck.Caddyfile
+chmod 0644 /etc/caddy/socksdeck.Caddyfile
+if ! grep -Fq 'import /etc/caddy/socksdeck.Caddyfile' "$CADDY_MAIN"; then
+  printf '\nimport /etc/caddy/socksdeck.Caddyfile\n' >> "$CADDY_MAIN"
+fi
+if ! caddy validate --config "$CADDY_MAIN" --adapter caddyfile; then
+  cp -a "$CADDY_MAIN.socksdeck-backup" "$CADDY_MAIN"
+  fail caddy_configuration_validation_failed 3
+fi
+
+systemctl daemon-reload
+systemctl enable --now socksdeck-api.service
+for attempt in {1..30}; do
+  if curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then break; fi
+  sleep 2
+done
+curl --fail --silent --max-time 5 http://127.0.0.1:5080/health/ready >/dev/null || {
+  systemctl status socksdeck-api.service --no-pager >&2 || true
+  fail socksdeck_api_not_ready 3
+}
+systemctl enable --now caddy
+systemctl reload caddy
+
+printf 'status=installed\n'
+printf 'panel_url=https://%s\n' "$DOMAIN"
+printf 'first_run=Open the panel URL and create the first local administrator.\n'
+printf 'database=local_postgresql_tls_verify_full\n'
+printf 'authentication=local_cookie_session\n'
+printf 'service=socksdeck-api.service\n'
+printf 'proxy_engines=not_installed_yet\n'
+printf 'firewall=unchanged\n'
