@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Project status:</strong> Architecture and foundation phase · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
+  <strong>Project status:</strong> Foundation + standalone installation in development · <strong>Deployment:</strong> Debian/Ubuntu VPS + Windows nodes · <strong>Repository:</strong> Private
 </p>
 
 ---
@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** This repository is at the architecture and foundation stage. Components described below are planned unless explicitly marked as implemented. No production-ready service or protocol support is implied by this document.
+> **Development status:** The API/agent foundation and initial cross-platform agent packaging are implemented. Standalone local authentication and the one-command Debian/Ubuntu VPS installer are in active development. Proxy engines and host administration remain subsequent stages. Components are not production-ready merely because their architecture or installer work has started.
 
 ## Engineering documentation
 
@@ -42,6 +42,9 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 1 VPS core implementation plan](docs/operations/stage-1-vps-core-plan.md)
 - [Stage 1U–1V agent and control-plane installation](docs/operations/stage-1v-control-plane-installation.md)
 - [Stage 1W signed node telemetry](docs/security/stage-1w-node-telemetry.md)
+- [Stage 2A standalone VPS ADM architecture](docs/architecture/stage-2a-standalone-vps-adm.md)
+- [Stage 2A local authentication security](docs/security/stage-2a-local-auth-service.md)
+- [Stage 2B standalone VPS installation](docs/operations/stage-2b-standalone-vps-installation.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
