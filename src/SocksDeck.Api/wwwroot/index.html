@@ -167,6 +167,19 @@
               <tbody id="host-services-body"></tbody>
             </table>
           </div>
+          <div class="section-heading audit-heading">
+            <div>
+              <h3>Auditoría reciente</h3>
+              <p class="muted">Registro append-only de operaciones privilegiadas.</p>
+            </div>
+          </div>
+          <div id="host-services-audit-empty" class="empty-state hidden">No hay operaciones registradas.</div>
+          <div class="table-wrap">
+            <table id="host-services-audit-table">
+              <thead><tr><th>Fecha</th><th>Operación</th><th>Servicio</th><th>Resultado</th><th>Motivo</th></tr></thead>
+              <tbody id="host-services-audit-body"></tbody>
+            </table>
+          </div>
         </section>
         <p class="footer-note">SocksDeck Control Plane · El plano de control no transporta el tráfico de los proxies.</p>
       </section>
