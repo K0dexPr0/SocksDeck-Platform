@@ -81,4 +81,4 @@ with open("sing-box-config.json", "w", encoding="utf-8") as stream:
     json.dump(config, stream)
 PY
 "$SINGBOX" check -c "$TMP/sing-box-config.json"
-printf 'Xray and sing-box pinned binaries and generated protocol configs validated\\n'
+printf 'Xray and sing-box pinned binaries and generated protocol configs validated\n'
