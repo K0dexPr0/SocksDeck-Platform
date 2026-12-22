@@ -2,9 +2,17 @@ name: Release packaging
 
 on:
   push:
+    branches:
+      - "stage-1u-*"
     tags:
       - "v*"
+    paths:
+      - ".github/workflows/release-packaging.yml"
   workflow_dispatch:
+
+concurrency:
+  group: release-packaging-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
