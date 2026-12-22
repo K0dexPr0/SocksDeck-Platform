@@ -45,3 +45,10 @@ assert.match(html, /id="host-service-confirmation"/);
 assert.ok(app.includes("/api/v1/host/services"));
 assert.match(app, /host-service-confirmation/);
 assert.match(app, /hostServices/);
+
+assert.match(html, /id="proxy-card"/);
+assert.match(html, /id="proxy-user-form"/);
+assert.match(html, /id="proxy-users-table"/);
+assert.match(app, /\/api\/v1\/tenant\/proxy\/3proxy\/users/);
+assert.match(app, /loadThreeProxy/);
+assert.match(app, /proxyUsername/);
