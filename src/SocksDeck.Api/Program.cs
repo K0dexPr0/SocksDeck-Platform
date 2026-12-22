@@ -53,7 +53,7 @@ if (authentication.Configured)
     app.MapGet("/api/v1/host/inventory", async (HostInventoryService inventory, CancellationToken cancellationToken) =>
         Results.Ok(await inventory.CollectAsync(cancellationToken)))
         .WithName("GetHostInventory").WithTags("Host")
-        .RequireAuthorization(AuthenticationServiceCollectionExtensions.PlatformHostReadPolicyName);
+        .RequireAuthorization(SocksDeckAuthenticationExtensions.PlatformHostReadPolicyName);
 }
 else
 {
