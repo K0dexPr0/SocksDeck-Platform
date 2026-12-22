@@ -37,6 +37,8 @@ The loopback binding is temporary for development. The eventual installed produc
 
 ## Stage 1C — VPS host inventory and local state
 
+- [ ] Define versioned local application configuration and schema validation before introducing persistent state.
+- [ ] Add atomic writes, restrictive permissions and migration/backup tests for local state.
 - [x] Add a read-only host inventory API for hostname, OS/distribution, architecture, logical CPU count, memory, ready disks, network-interface metadata and running systemd services when available.
 - [x] Inspect systemd using a fixed executable and fixed argument list; no shell or user-supplied command input.
 - [x] Exclude IP/MAC addresses, environment values, credentials, private keys and service environment data.
