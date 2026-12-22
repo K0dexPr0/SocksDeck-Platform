@@ -4,27 +4,19 @@ ALTER TABLE socksdeck_nodes
     ADD COLUMN IF NOT EXISTS agent_public_key_spki BYTEA NULL,
     ADD COLUMN IF NOT EXISTS agent_key_fingerprint VARCHAR(64) NULL;
 
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-         WHERE conname = 'ck_socksdeck_node_agent_key_pair'
-           AND conrelid = 'public.socksdeck_nodes'::regclass
-    ) THEN
-        ALTER TABLE socksdeck_nodes
-            ADD CONSTRAINT ck_socksdeck_node_agent_key_pair
-            CHECK (
-                (agent_public_key_spki IS NULL AND agent_key_fingerprint IS NULL)
-                OR
-                (agent_public_key_spki IS NOT NULL
-                 AND agent_key_fingerprint IS NOT NULL
-                 AND octet_length(agent_public_key_spki) BETWEEN 64 AND 512
-                 AND length(agent_key_fingerprint) = 64
-                 AND translate(agent_key_fingerprint, '0123456789abcdef', '') = '')
-            );
-    END IF;
-END
-$$;
+ALTER TABLE socksdeck_nodes
+    DROP CONSTRAINT IF EXISTS ck_socksdeck_node_agent_key_pair;
+ALTER TABLE socksdeck_nodes
+    ADD CONSTRAINT ck_socksdeck_node_agent_key_pair
+    CHECK (
+        (agent_public_key_spki IS NULL AND agent_key_fingerprint IS NULL)
+        OR
+        (agent_public_key_spki IS NOT NULL
+         AND agent_key_fingerprint IS NOT NULL
+         AND octet_length(agent_public_key_spki) BETWEEN 64 AND 512
+         AND length(agent_key_fingerprint) = 64
+         AND translate(agent_key_fingerprint, '0123456789abcdef', '') = '')
+    );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_socksdeck_nodes_agent_key_fingerprint
     ON socksdeck_nodes (agent_key_fingerprint)
