@@ -52,6 +52,7 @@ jobs:
           if ($resourceErrors.Count -gt 0) { throw ($resourceErrors | Out-String) }
           $resources = & ./deploy/installer/windows/Test-ResourceRequirements.ps1 | ConvertFrom-Json
           if (-not ($resources.memory_ok -and $resources.cpu_ok -and $resources.disk_ok)) { throw 'Windows agent resource preflight failed' }
+          ./tests/installer/Test-WindowsResourcePreflight.ps1
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
