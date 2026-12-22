@@ -16,10 +16,6 @@ on:
       - "docs/operations/stage-1v-control-plane-installation.md"
   workflow_dispatch:
 
-concurrency:
-  group: release-packaging-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
