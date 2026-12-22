@@ -672,7 +672,8 @@
   });
 
   byId("host-services-refresh").addEventListener("click", loadHostServices);
-  byId("proxy-refresh").addEventListener("click", loadThreeProxy);\n  byId("proxy-user-form").addEventListener("submit", createProxyUser);
+  byId("proxy-refresh").addEventListener("click", loadThreeProxy);
+  byId("proxy-user-form").addEventListener("submit", createProxyUser);
 
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
