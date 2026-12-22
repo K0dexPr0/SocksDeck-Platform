@@ -101,7 +101,10 @@ internal static class PostgresServiceOperationStoreTests
         {
             tenantReset.CommandText = """
                 DROP FUNCTION IF EXISTS socksdeck_bootstrap_local_owner(UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR);
+                DROP FUNCTION IF EXISTS socksdeck_get_local_owner_context();
                 DROP FUNCTION IF EXISTS socksdeck_get_local_account_for_login(VARCHAR);
+                DROP TABLE IF EXISTS socksdeck_proxy_clients CASCADE;
+                DROP TABLE IF EXISTS socksdeck_proxy_inbounds CASCADE;
                 DROP TABLE IF EXISTS socksdeck_local_auth_bootstrap CASCADE;
                 DROP TABLE IF EXISTS socksdeck_local_accounts CASCADE;
                 DROP FUNCTION IF EXISTS socksdeck_record_agent_telemetry(UUID, BYTEA, JSONB);
@@ -250,6 +253,27 @@ internal static class PostgresServiceOperationStoreTests
             await using var localAuthCommand = connection.CreateCommand();
             localAuthCommand.CommandText = commandText;
             await localAuthCommand.ExecuteNonQueryAsync();
+        }
+
+        var proxyMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "011_stage_2d_3proxy_management.sql");
+        if (!File.Exists(proxyMigrationPath))
+            throw new FileNotFoundException("Proxy management migration file was not found.", proxyMigrationPath);
+        var proxySql = await File.ReadAllTextAsync(proxyMigrationPath);
+        var proxyStatements = proxySql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var proxyStatementNumber = 0;
+        foreach (var statement in proxyStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            proxyStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 011 statement {proxyStatementNumber}...");
+            await using var proxyCommand = connection.CreateCommand();
+            proxyCommand.CommandText = commandText;
+            await proxyCommand.ExecuteNonQueryAsync();
         }
     }
 
