@@ -15,13 +15,17 @@ done
 [[ "$EUID" -eq 0 ]] || { echo "error=root_required" >&2; exit 77; }
 command -v systemctl >/dev/null 2>&1 || { echo "error=systemctl_missing" >&2; exit 3; }
 UNIT="/etc/systemd/system/socksdeck-agent.service"
-systemctl disable --now socksdeck-agent.service 2>/dev/null || true
-rm -f "$UNIT"
+if [[ -f "$UNIT" ]]; then
+  systemctl disable --now socksdeck-agent.service
+  rm -f "$UNIT"
+fi
 rm -rf /opt/socksdeck-agent
 systemctl daemon-reload
 systemctl reset-failed socksdeck-agent.service 2>/dev/null || true
 if [[ "$PURGE" -eq 1 ]]; then
   rm -rf /var/lib/socksdeck-agent
+  if id socksdeck-agent >/dev/null 2>&1; then userdel socksdeck-agent; fi
+  if getent group socksdeck-agent >/dev/null; then groupdel socksdeck-agent; fi
   echo "status=uninstalled data=purged"
 else
   echo "status=uninstalled data=preserved path=/var/lib/socksdeck-agent"
