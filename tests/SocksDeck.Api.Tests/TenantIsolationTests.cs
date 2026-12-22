@@ -344,6 +344,61 @@ internal static class TenantIsolationTests
         }
         Check(invalidNameRejected, "invalid node names are rejected before token creation");
 
+        using var agentKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var agentPublicKey = agentKey.ExportSubjectPublicKeyInfo();
+        var agentFingerprint = Convert.ToHexString(SHA256.HashData(agentPublicKey)).ToLowerInvariant();
+        var agentEnrollmentService = new AgentEnrollmentService(runtimeFactory);
+        var agentEnrollment = await agentEnrollmentService.EnrollAsync(
+            expectedTokenHash, "edge-enroll-01", "linux", "x64", "1.0.0",
+            agentPublicKey, agentFingerprint);
+        Check(agentEnrollment is not null, "valid enrollment token atomically creates a pending node with its public key");
+
+        var replayedEnrollment = await agentEnrollmentService.EnrollAsync(
+            expectedTokenHash, "edge-enroll-01", "linux", "x64", "1.0.0",
+            agentPublicKey, agentFingerprint);
+        Check(replayedEnrollment is null, "consumed enrollment token cannot be replayed");
+
+        var verifyAgentSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (verifyAgentSession)
+        {
+            await using var nodeKeyCommand = verifyAgentSession.Connection.CreateCommand();
+            nodeKeyCommand.Transaction = verifyAgentSession.Transaction;
+            nodeKeyCommand.CommandText = """
+                SELECT agent_public_key_spki, agent_key_fingerprint, status
+                  FROM socksdeck_nodes WHERE node_id = @node_id;
+                """;
+            AddParameter(nodeKeyCommand, "node_id", agentEnrollment!.NodeId);
+            await using var nodeKeyReader = await nodeKeyCommand.ExecuteReaderAsync();
+            Check(await nodeKeyReader.ReadAsync(), "enrolled node is visible in its owning tenant");
+            Check(nodeKeyReader.GetFieldValue<byte[]>(0).SequenceEqual(agentPublicKey) &&
+                nodeKeyReader.GetString(1) == agentFingerprint &&
+                nodeKeyReader.GetString(2) == "pending",
+                "node stores the exact P-256 SPKI fingerprint and remains pending until authenticated heartbeat");
+
+            await using var consumedCommand = verifyAgentSession.Connection.CreateCommand();
+            consumedCommand.Transaction = verifyAgentSession.Transaction;
+            consumedCommand.CommandText = """
+                SELECT count(*) FROM socksdeck_node_enrollment_tokens
+                 WHERE enrollment_id = @enrollment_id AND consumed_at IS NOT NULL;
+                """;
+            AddParameter(consumedCommand, "enrollment_id", issuedEnrollment.EnrollmentId);
+            Check(Convert.ToInt32(await consumedCommand.ExecuteScalarAsync()) == 1,
+                "agent enrollment consumes the token exactly once");
+
+            await using var agentAuditCommand = verifyAgentSession.Connection.CreateCommand();
+            agentAuditCommand.Transaction = verifyAgentSession.Transaction;
+            agentAuditCommand.CommandText = """
+                SELECT count(*) FROM socksdeck_tenant_audit
+                 WHERE action = 'node.agent.enrolled' AND resource_id = @node_id
+                   AND metadata::text NOT LIKE '%' || @raw_token || '%';
+                """;
+            AddParameter(agentAuditCommand, "node_id", agentEnrollment.NodeId);
+            AddParameter(agentAuditCommand, "raw_token", issuedEnrollment.Token);
+            Check(Convert.ToInt32(await agentAuditCommand.ExecuteScalarAsync()) == 1,
+                "agent enrollment is audited without persisting the raw token");
+        }
+
         await using (var restrictedConnection = await runtimeFactory.OpenConnectionAsync())
         {
             var directIdentityReadDenied = false;
@@ -371,7 +426,7 @@ internal static class TenantIsolationTests
         {
             Check(sessionA.Membership.TenantId == tenantA, "tenant session binds the authorized tenant");
             var nodesA = await nodeStore.ListAsync(sessionA);
-            Check(nodesA.Count == 2 && nodesA.Select(item => item.NodeId).ToHashSet().SetEquals(new[] { nodeA1, nodeA2 }),
+            Check(nodesA.Count == 3 && nodesA.Select(item => item.NodeId).ToHashSet().SetEquals(new[] { nodeA1, nodeA2, agentEnrollment!.NodeId }),
                 "node inventory returns only nodes belonging to tenant A");
             Check(nodesA.All(item => item.Status == "pending"),
                 "newly registered node records begin in pending state");
@@ -380,7 +435,7 @@ internal static class TenantIsolationTests
             var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_tenant_audit;");
             Check(tenantATokens == 5, "enrollment-token hashes are visible only within tenant A context");
-            Check(tenantAAudit == 3, "successful token issuances append exactly three tenant audit events");
+            Check(tenantAAudit == 4, "three token issuances and one agent enrollment append four tenant audit events");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
