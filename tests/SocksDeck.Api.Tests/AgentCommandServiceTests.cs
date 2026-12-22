@@ -18,7 +18,7 @@ internal static class AgentCommandServiceTests
 
         var pollCanonical = AgentCommandService.CreateCanonicalMessage(
             nodeId, timestamp, AgentCommandService.PollMethod, AgentCommandService.PollPath,
-            nonce, Convert.ToBase64String(SHA256.HashData([])).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+            nonce, Convert.ToBase64String(SHA256.HashData(Array.Empty<byte>())).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
         var resultCanonical = AgentCommandService.CreateCanonicalMessage(
             nodeId, timestamp, AgentCommandService.ResultMethod, AgentCommandService.ResultPath, nonce, bodyHash);
         var signature = key.SignData(Encoding.UTF8.GetBytes(resultCanonical),
