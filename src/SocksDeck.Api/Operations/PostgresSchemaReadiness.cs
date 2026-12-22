@@ -57,6 +57,7 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_nodes'), 'SELECT')
             AND to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_enroll_agent_node(bytea, character varying, character varying, character varying, character varying, bytea, character varying)') IS NOT NULL
             AND (
                 SELECT count(*) = 2
                   FROM pg_proc AS p
@@ -84,7 +85,32 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_tenant_memberships'), 'UPDATE')
             AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_tenant_memberships'), 'DELETE')
             AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_external_identities'), 'UPDATE')
-            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_external_identities'), 'DELETE');
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_external_identities'), 'DELETE')
+            AND EXISTS (
+                SELECT 1 FROM pg_proc AS p
+                  JOIN pg_roles AS r ON r.oid = p.proowner
+                 WHERE p.proname = 'socksdeck_enroll_agent_node'
+                   AND p.pronamespace = 'public'::regnamespace
+                   AND p.prosecdef
+                   AND r.rolname = 'socksdeck_agent_enroller'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_agent_enroller'
+                   AND rolbypassrls AND NOT rolcanlogin
+            )
+            AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_agent_enroller', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_agent_enroller', 'MEMBER')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_enroll_agent_node(bytea, character varying, character varying, character varying, character varying, bytea, character varying)'),
+                'EXECUTE')
+            AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_node_enrollment_tokens'), 'SELECT')
+            AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_node_enrollment_tokens'), 'UPDATE')
+            AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'INSERT')
+            AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'DELETE');
         """;
 
     public static async Task<bool> IsReadyAsync(
