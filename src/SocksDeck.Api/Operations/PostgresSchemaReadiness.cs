@@ -106,9 +106,11 @@ public static class PostgresSchemaReadiness
                 'EXECUTE')
             AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_node_enrollment_tokens'), 'SELECT')
             AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_node_enrollment_tokens'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_node_enrollment_tokens'), 'DELETE')
             AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'INSERT')
-            AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'UPDATE')
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'DELETE')
+            AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'UPDATE')
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'DELETE');
         """;
