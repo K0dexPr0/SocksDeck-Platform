@@ -44,11 +44,13 @@ class HostCtlHelperTests(unittest.TestCase):
         input_stream = io.TextIOWrapper(io.BytesIO(
             json.dumps(request).encode("utf-8") + b"\n"), encoding="utf-8")
         output_stream = io.StringIO()
-        with mock.patch.object(MODULE.os, "geteuid", return_value=0), \
-             mock.patch.object(MODULE.sys, "stdin", input_stream), \
-             mock.patch.object(MODULE.sys, "stdout", output_stream), \
-             mock.patch.object(MODULE.sys, "stderr", io.StringIO()), \\
-             mock.patch.object(MODULE.os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=0, st_size=64)):
+        with (
+            mock.patch.object(MODULE.os, "geteuid", return_value=0),
+            mock.patch.object(MODULE.sys, "stdin", input_stream),
+            mock.patch.object(MODULE.sys, "stdout", output_stream),
+            mock.patch.object(MODULE.sys, "stderr", io.StringIO()),
+            mock.patch.object(MODULE.os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=0, st_size=64)),
+        ):
             code = MODULE.main()
         input_stream.detach()
         return code, json.loads(output_stream.getvalue())
