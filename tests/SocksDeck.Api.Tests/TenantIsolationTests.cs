@@ -412,6 +412,20 @@ internal static class TenantIsolationTests
         Check(concurrentHeartbeatResults.Count(accepted => accepted) == 1,
             "concurrent requests with the same signed nonce have exactly one accepted heartbeat");
 
+        var invalidSignatureNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var invalidSignatureCanonical = AgentHeartbeatService.CreateCanonicalMessage(
+            enrolledNodeId, heartbeatTimestamp, invalidSignatureNonce);
+        using var unregisteredKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var invalidSignature = unregisteredKey.SignData(
+            System.Text.Encoding.UTF8.GetBytes(invalidSignatureCanonical),
+            HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var invalidSignatureHeaders = new AgentHeartbeatHeaders(
+            enrolledNodeId.ToString("D"), heartbeatTimestamp.ToString(), invalidSignatureNonce,
+            Convert.ToBase64String(invalidSignature).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+        Check(!await heartbeatService.TryAcceptAsync(invalidSignatureHeaders),
+            "a signature from an unregistered key cannot authenticate a node");
+
         var staleTimestamp = heartbeatTimestamp - 120;
         var staleNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
