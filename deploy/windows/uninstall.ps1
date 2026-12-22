@@ -14,14 +14,19 @@ $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($null -ne $service) {
     if ($service.Status -ne "Stopped") {
         Stop-Service -Name $ServiceName -Force
-        (Get-Service -Name $ServiceName).WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
+        $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
     }
+    $service.Dispose()
     & $ScExe delete $ServiceName | Out-Null
+    $remaining = $null
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
-        if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { break }
+        $remaining = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        if ($null -eq $remaining) { break }
+        $remaining.Dispose()
+        $remaining = $null
         Start-Sleep -Milliseconds 500
     }
-    if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
+    if ($null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
         throw "Service $ServiceName is pending deletion or still registered; binaries were not removed."
     }
 }
