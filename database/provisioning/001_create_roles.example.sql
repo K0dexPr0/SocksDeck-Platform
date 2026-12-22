@@ -1,4 +1,5 @@
--- Run once as a PostgreSQL administrator during database provisioning.
+-- Run once as a PostgreSQL administrator while connected to the dedicated SocksDeck database.
+-- The schema privilege changes below affect the CURRENT database.
 -- This creates role boundaries only. Set the LOGIN password separately using
 -- a secret manager or an interactive psql \password command; never commit it.
 
@@ -16,21 +17,30 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_identity_resolver') THEN
         CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_agent_enroller') THEN
+        CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
+    END IF;
 END
-$$;
+$;
+
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA public TO socksdeck_migrator;
 
 ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
+ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
 GRANT socksdeck_runtime TO socksdeck_api;
 GRANT socksdeck_identity_resolver TO socksdeck_migrator;
+GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 
 -- The database administrator must separately:
 -- 1. Create the dedicated SocksDeck database.
 -- 2. Grant CONNECT on that database to socksdeck_runtime.
 -- 3. Set the socksdeck_api login password via a secret manager / psql \password.
--- 4. Run migrations as socksdeck_migrator (not as the API login).
--- 5. Ensure the migration owner owns the created objects.
--- 6. Apply 002_runtime_role_grants.sql after migration 001.
--- 7. Keep socksdeck_identity_resolver NOLOGIN and never grant it to socksdeck_api.
+-- 4. Run migrations as socksdeck_migrator; it receives USAGE/CREATE on public and owns the created objects.
+-- 5. Apply 002_runtime_role_grants.sql after migration 001.
+-- 6. Keep socksdeck_identity_resolver NOLOGIN and never grant it to socksdeck_api.
 --    Its BYPASSRLS capability is restricted to the two SECURITY DEFINER resolver functions;
 --    it has only SELECT on tenant/membership tables and INSERT+SELECT on external identities.
--- 8. Apply migrations 003 and 004 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
+-- 7. Apply migrations 003–007 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
+-- 8. Keep both resolver/enroller roles NOLOGIN and never grant them to socksdeck_api.
+--    socksdeck_agent_enroller may SELECT/UPDATE enrollment tokens and INSERT nodes/audit rows only.

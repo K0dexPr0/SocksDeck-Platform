@@ -52,7 +52,7 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyAuditChainAsync(factory, events.Length);
         await TenantIsolationTests.RunAsync(factory);
 
-        Console.WriteLine("PostgreSQL integration tests passed (operation migration, approval concurrency, audit chain, tenant RLS and external identity resolution).");
+        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment token hashing, agent public-key enrollment and replay protection).");
     }
 
     private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
@@ -81,6 +81,9 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_identity_resolver'') THEN
                         CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_enroller'') THEN
+                        CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
+                    END IF;
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
@@ -95,6 +98,7 @@ internal static class PostgresServiceOperationStoreTests
                 DROP TABLE IF EXISTS socksdeck_tenant_memberships CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenants CASCADE;
                 DROP TABLE IF EXISTS socksdeck_external_identities CASCADE;
+                DROP FUNCTION IF EXISTS socksdeck_enroll_agent_node(BYTEA, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BYTEA, VARCHAR);
                 DROP FUNCTION IF EXISTS socksdeck_list_active_memberships(VARCHAR, VARCHAR);
                 DROP FUNCTION IF EXISTS socksdeck_resolve_external_identity(VARCHAR, VARCHAR);
                 """;
@@ -110,6 +114,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("PostgreSQL migration file was not found.", migrationPath);
         await using var migration = connection.CreateCommand();
         migration.CommandText = await File.ReadAllTextAsync(migrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 001...");
         await migration.ExecuteNonQueryAsync();
 
         var tenantMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -118,6 +123,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Tenant isolation migration file was not found.", tenantMigrationPath);
         await using var tenantMigration = connection.CreateCommand();
         tenantMigration.CommandText = await File.ReadAllTextAsync(tenantMigrationPath);
+        Console.WriteLine("Applying PostgreSQL tenant migrations 003-004...");
         await tenantMigration.ExecuteNonQueryAsync();
 
         var membershipMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -134,6 +140,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Node registry migration file was not found.", nodeMigrationPath);
         await using var nodeMigration = connection.CreateCommand();
         nodeMigration.CommandText = await File.ReadAllTextAsync(nodeMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 005...");
         await nodeMigration.ExecuteNonQueryAsync();
 
         var enrollmentAuditMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -142,7 +149,29 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Enrollment audit migration file was not found.", enrollmentAuditMigrationPath);
         await using var enrollmentAuditMigration = connection.CreateCommand();
         enrollmentAuditMigration.CommandText = await File.ReadAllTextAsync(enrollmentAuditMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 006...");
         await enrollmentAuditMigration.ExecuteNonQueryAsync();
+
+        var agentEnrollmentMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "007_stage_1k_agent_enrollment.sql");
+        if (!File.Exists(agentEnrollmentMigrationPath))
+            throw new FileNotFoundException("Agent enrollment migration file was not found.", agentEnrollmentMigrationPath);
+        var agentEnrollmentSql = await File.ReadAllTextAsync(agentEnrollmentMigrationPath);
+        var agentEnrollmentStatements = agentEnrollmentSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var agentEnrollmentStatementNumber = 0;
+        foreach (var statement in agentEnrollmentStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            agentEnrollmentStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 007 statement {agentEnrollmentStatementNumber}...");
+            await using var agentEnrollmentCommand = connection.CreateCommand();
+            agentEnrollmentCommand.CommandText = commandText;
+            await agentEnrollmentCommand.ExecuteNonQueryAsync();
+        }
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)

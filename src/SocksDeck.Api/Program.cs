@@ -1,4 +1,7 @@
 using Npgsql;
+using System.Security.Cryptography;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
@@ -11,6 +14,20 @@ builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
 builder.Services.AddSocksDeckTenantAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("agent-enrollment", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
 var app = builder.Build();
 var authentication = app.Services.GetRequiredService<AuthenticationConfigurationStatus>();
@@ -23,6 +40,7 @@ if (authentication.Configured)
         app.UseMiddleware<TenantContextMiddleware>();
     app.UseAuthorization();
 }
+app.UseRateLimiter();
 
 app.MapGet("/health/live", () => Results.Ok(new
 {
@@ -68,6 +86,71 @@ else
         Results.Json(new { status = "unavailable", reason = "authentication_not_configured" },
             statusCode: StatusCodes.Status503ServiceUnavailable))
         .WithName("GetHostInventoryUnavailable").WithTags("Host").AllowAnonymous();
+}
+
+if (persistence.Configured)
+{
+    app.MapPost("/api/v1/agent/enroll", async (
+        AgentEnrollmentRequest request,
+        AgentEnrollmentService enrollment,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+
+        if (!AgentEnrollmentRequestValidator.TryValidate(
+            request, out var tokenBytes, out var publicKeySpki, out var keyFingerprint))
+        {
+            return Results.BadRequest(new { error = "invalid_agent_enrollment_request" });
+        }
+
+        var tokenHash = SHA256.HashData(tokenBytes);
+
+        try
+        {
+            var result = await enrollment.EnrollAsync(
+                tokenHash, request.NodeName, request.Platform, request.Architecture,
+                request.AgentVersion, publicKeySpki, keyFingerprint, cancellationToken);
+
+            if (result is null)
+                return Results.Json(new { error = "invalid_or_expired_enrollment_token" }, statusCode: StatusCodes.Status401Unauthorized);
+
+            return Results.Ok(new
+            {
+                nodeId = result.NodeId,
+                status = "pending",
+                message = "Enrollment accepted. Agent authentication and heartbeat are the next protocol stage."
+            });
+        }
+        catch (AgentEnrollmentConflictException)
+        {
+            return Results.Conflict(new { error = "agent_enrollment_conflict" });
+        }
+        catch (System.Data.Common.DbException) 
+        {
+            return Results.Json(new { error = "agent_enrollment_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_enrollment_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-enrollment")
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024))
+    .WithName("EnrollAgentNode").WithTags("Agent");
+}
+else
+{
+    app.MapPost("/api/v1/agent/enroll", () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous()
+        .RequireRateLimiting("agent-enrollment")
+        .WithName("EnrollAgentNodeUnavailable").WithTags("Agent");
 }
 
 if (authentication.Configured && persistence.Configured)
