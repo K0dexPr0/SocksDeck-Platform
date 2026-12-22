@@ -52,7 +52,7 @@ public sealed class HostServiceManager(IConfiguration configuration)
             return File.ReadLines(_allowlistPath)
                 .Select(line => line.Trim())
                 .Where(line => line.Length > 0 && !line.StartsWith('#') &&
-                    UnitPattern.IsMatch(line))
+                    line.Length <= 160 && UnitPattern.IsMatch(line))
                 .Distinct(StringComparer.Ordinal)
                 .Take(MaximumServices)
                 .OrderBy(line => line, StringComparer.Ordinal)
