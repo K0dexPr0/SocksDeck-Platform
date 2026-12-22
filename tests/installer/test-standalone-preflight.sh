@@ -9,16 +9,16 @@ FIXTURE="$FIXTURE_ROOT/deploy/installer"
 mkdir -p "$TMP/bin" "$FIXTURE/linux"
 cat > "$FIXTURE/linux/detect-platform.sh" <<'MOCK'
 #!/bin/sh
-printf '%s\\n' 'validation_candidate=true' 'systemd_active=true' 'package_manager=apt' 'status=recognized_candidate_not_yet_e2e_validated'
+printf '%s\n' 'validation_candidate=true' 'systemd_active=true' 'package_manager=apt' 'status=recognized_candidate_not_yet_e2e_validated'
 MOCK
 cat > "$FIXTURE/linux/check-resources.sh" <<'MOCK'
 #!/bin/sh
 [ "$1" = control-plane ] || exit 64
-printf '%s\\n' 'status=resource_preflight_passed' 'memory_ok=true' 'cpu_ok=true' 'disk_ok=true'
+printf '%s\n' 'status=resource_preflight_passed' 'memory_ok=true' 'cpu_ok=true' 'disk_ok=true'
 MOCK
 chmod +x "$FIXTURE/linux/"*.sh
 for name in curl openssl tar ss getent; do
-  printf '#!/bin/sh\\nexit 0\\n' > "$TMP/bin/$name"
+  printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/$name"
   chmod +x "$TMP/bin/$name"
 done
 cp "$SCRIPT" "$FIXTURE/standalone-preflight.sh"
@@ -28,7 +28,7 @@ grep -qx 'status=preflight_passed_pending_release_validation' "$TMP/pass.out"
 
 cat > "$FIXTURE/linux/detect-platform.sh" <<'MOCK'
 #!/bin/sh
-printf '%s\\n' 'validation_candidate=false' 'systemd_active=false' 'package_manager=unknown' 'status=unsupported_distribution'
+printf '%s\n' 'validation_candidate=false' 'systemd_active=false' 'package_manager=unknown' 'status=unsupported_distribution'
 exit 2
 MOCK
 set +e
