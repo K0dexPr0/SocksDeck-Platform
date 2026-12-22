@@ -50,6 +50,53 @@ jobs:
         run: dotnet run --project tests/SocksDeck.Cli.Tests/SocksDeck.Cli.Tests.csproj --configuration Release --no-build
       - name: Test host inventory and operation contracts
         run: dotnet run --project tests/SocksDeck.Api.Tests/SocksDeck.Api.Tests.csproj --configuration Release --no-build
+      - name: Validate Linux installer scripts
+        if: runner.os == 'Linux'
+        run: |
+          bash -n deploy/linux/install.sh
+          bash -n deploy/linux/uninstall.sh
+      - name: Publish and test Linux installer
+        if: runner.os == 'Linux'
+        run: |
+          dotnet publish src/SocksDeck.Agent/SocksDeck.Agent.csproj --configuration Release --runtime linux-x64 --self-contained true --output "$RUNNER_TEMP/socksdeck-agent-publish"
+          sudo bash deploy/linux/install.sh --bundle "$RUNNER_TEMP/socksdeck-agent-publish"
+          test -x /opt/socksdeck-agent/SocksDeck.Agent
+          test -f /etc/systemd/system/socksdeck-agent.service
+          id socksdeck-agent
+          test "$(stat -c '%a' /var/lib/socksdeck-agent)" = "700"
+          sudo bash deploy/linux/uninstall.sh --purge-data
+          test ! -e /opt/socksdeck-agent
+          test ! -e /etc/systemd/system/socksdeck-agent.service
+          test ! -e /var/lib/socksdeck-agent
+          ! getent passwd socksdeck-agent
+      - name: Validate Windows installer scripts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = @("deploy/windows/install.ps1", "deploy/windows/uninstall.ps1")
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw "PowerShell parser errors in $file: $($errors -join '; ')" }
+          }
+      - name: Publish and test Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP "socksdeck-agent-publish"
+          dotnet publish src/SocksDeck.Agent/SocksDeck.Agent.csproj --configuration Release --runtime win-x64 --self-contained true --output $bundle
+          if ($LASTEXITCODE -ne 0) { throw "Windows agent publish failed." }
+          & ./deploy/windows/install.ps1 -BundlePath $bundle
+          $service = Get-CimInstance Win32_Service -Filter "Name='SocksDeckAgent'"
+          if ($null -eq $service) { throw "Windows agent service was not created." }
+          if ($service.StartName -ne "NT AUTHORITY\LocalService") { throw "Agent service is not running as LocalService." }
+          if ($service.StartMode -ne "Manual") { throw "Agent service must remain manual until enrollment." }
+          if ($service.State -ne "Stopped") { throw "Installer must not start the agent before enrollment." }
+          & ./deploy/windows/uninstall.ps1 -PurgeData
+          if (Get-Service -Name "SocksDeckAgent" -ErrorAction SilentlyContinue) { throw "Windows agent service was not removed." }
+          if (Test-Path (Join-Path $env:ProgramFiles "SocksDeck\Agent")) { throw "Windows agent binaries were not removed." }
+          if (Test-Path (Join-Path $env:ProgramData "SocksDeck\Agent")) { throw "Windows agent data was not purged." }
 
   postgres-integration:
     name: PostgreSQL integration tests
