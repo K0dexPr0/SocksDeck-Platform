@@ -223,7 +223,6 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
         Add(command, "password_hash", passwordHash);
         Add(command, "expires_at", request.ExpiresAt.HasValue ? request.ExpiresAt.Value : DBNull.Value);
         var created = await ReadOneAsync(command, cancellationToken);
-        await ApplySnapshotAsync(session.Connection, session.Transaction, cancellationToken);
         return created;
     }
 
@@ -243,7 +242,6 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
         Add(command, "proxy_user_id", proxyUserId);
         if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new KeyNotFoundException("Proxy user not found or its expiry has passed.");
-        await ApplySnapshotAsync(session.Connection, session.Transaction, cancellationToken);
     }
 
     public async Task RotatePasswordAsync(
@@ -267,7 +265,6 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
         Add(command, "proxy_user_id", proxyUserId);
         if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new KeyNotFoundException("Proxy user not found.");
-        await ApplySnapshotAsync(session.Connection, session.Transaction, cancellationToken);
     }
 
     public async Task ReconcileAsync(CancellationToken cancellationToken = default)
