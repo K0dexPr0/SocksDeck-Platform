@@ -9,7 +9,7 @@ This stage adds explicit install/uninstall workflows for the SocksDeck node agen
 Publish the agent for `linux-x64` or `linux-arm64`, extract its release bundle, then run:
 
 ```sh
-sudo bash deploy/installer/linux/install-agent.sh --payload ./publish
+sudo bash ./deploy/installer/linux/install-agent.sh --payload .
 sudo -u socksdeck-agent /opt/socksdeck-agent/SocksDeck.Agent enroll https://panel.example.com node-name
 sudo systemctl start socksdeck-agent.service
 ```
