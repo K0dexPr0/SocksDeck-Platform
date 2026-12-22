@@ -122,6 +122,7 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'UPDATE')
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_nodes'), 'DELETE')
             AND has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'SELECT')
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'UPDATE')
             AND NOT has_table_privilege('socksdeck_agent_enroller', to_regclass('public.socksdeck_tenant_audit'), 'DELETE');
         """;
