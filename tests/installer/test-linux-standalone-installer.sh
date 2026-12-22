@@ -23,6 +23,10 @@ printf '%s\n' "$PLAN" | grep -q '^plan=install_postgresql=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-012$'
 printf '%s\n' "$PLAN" | grep -q '^plan=authentication=local_cookie_session$'
 printf '%s\n' "$PLAN" | grep -q '^plan=host_service_executor=yes$'
+printf '%s\n' "$PLAN" | grep -q '^plan=proxy_executor=yes$'
+printf '%s\n' "$PLAN" | grep -q '^plan=install_3proxy=yes$'
+printf '%s\n' "$PLAN" | grep -q '^plan=start_socks5_port=1080$'
+printf '%s\n' "$PLAN" | grep -q '^plan=start_http_connect_port=3128$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 
 echo "Linux standalone installer dry-run contract tests passed."
