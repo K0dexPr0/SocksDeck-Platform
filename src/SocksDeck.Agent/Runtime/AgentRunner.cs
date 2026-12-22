@@ -171,6 +171,11 @@ public sealed class AgentRunner(
             logger.LogWarning("Host telemetry request timed out for node {NodeId}; heartbeat will continue.", nodeId);
             return true;
         }
+        catch (Exception exception) when (exception is ArgumentException or JsonException or CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(exception, "Host telemetry collection or signing failed for node {NodeId}; heartbeat will continue.", nodeId);
+            return true;
+        }
         finally
         {
             if (payload.Length > 0)
