@@ -81,6 +81,9 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_identity_resolver'') THEN
                         CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_enroller'') THEN
+                        CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
+                    END IF;
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
@@ -143,6 +146,14 @@ internal static class PostgresServiceOperationStoreTests
         await using var enrollmentAuditMigration = connection.CreateCommand();
         enrollmentAuditMigration.CommandText = await File.ReadAllTextAsync(enrollmentAuditMigrationPath);
         await enrollmentAuditMigration.ExecuteNonQueryAsync();
+
+        var agentEnrollmentMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "007_stage_1k_agent_enrollment.sql");
+        if (!File.Exists(agentEnrollmentMigrationPath))
+            throw new FileNotFoundException("Agent enrollment migration file was not found.", agentEnrollmentMigrationPath);
+        await using var agentEnrollmentMigration = connection.CreateCommand();
+        agentEnrollmentMigration.CommandText = await File.ReadAllTextAsync(agentEnrollmentMigrationPath);
+        await agentEnrollmentMigration.ExecuteNonQueryAsync();
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
