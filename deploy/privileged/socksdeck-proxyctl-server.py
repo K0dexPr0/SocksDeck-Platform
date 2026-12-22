@@ -177,6 +177,7 @@ def apply_config(request):
         raise ValueError("invalid_proxy_listener_ports")
 
     users = validate_users(request["users"])
+    ensure_config_directory()
     previous_config, previous_users = read_existing()
 
     # Keep one random, undisclosed credential when no tenant accounts exist.
