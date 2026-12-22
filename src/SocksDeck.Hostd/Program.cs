@@ -72,6 +72,26 @@ internal static class Program
     {
         if (args.Length == 1 && args[0] == "--self-test")
             return RunSelfTests();
+        if (args.Length == 4 && args[0] == "--emit-test-config")
+        {
+            if (!PasswordHashPattern.IsMatch(args[1]) ||
+                !int.TryParse(args[2], out var socksPort) ||
+                !int.TryParse(args[3], out var httpPort) ||
+                socksPort is < 1024 or > 65535 || httpPort is < 1024 or > 65535 ||
+                socksPort == httpPort)
+                return 64;
+            var testListeners = new[]
+            {
+                new HostdProxyListener("socks5", "127.0.0.1", socksPort),
+                new HostdProxyListener("http_connect", "127.0.0.1", httpPort)
+            };
+            var testClients = new[]
+            {
+                new HostdProxyClient("socksdeck-test", args[1], true, true, 1, 100)
+            };
+            Console.Write(Build3ProxyConfiguration(testListeners, testClients));
+            return 0;
+        }
 
         if (!OperatingSystem.IsLinux())
         {
@@ -157,7 +177,22 @@ internal static class Program
         Check(!UsernamePattern.IsMatch("proxy;stop"), "proxy usernames reject directive injection");
         Check(PasswordHashPattern.IsMatch("CR:$3$0123456789abcdef$./0123456789ABCDEFGHIJ"), "3proxy CR hashes are accepted");
         Check(!PasswordHashPattern.IsMatch("CR:$3$salt$hash\nproxy -p1"), "config directive injection is rejected");
-        Console.WriteLine("SocksDeck Hostd allowlist self-tests passed.");
+        var sampleConfig = Build3ProxyConfiguration(
+            [new HostdProxyListener("socks5", "127.0.0.1", 39081),
+             new HostdProxyListener("http_connect", "127.0.0.1", 39082)],
+            [new HostdProxyClient("proxy_user", "CR:$3$0123456789abcdef$./0123456789ABCDEFGHIJ",
+                true, true, 1, 100)]);
+        Check(sampleConfig.Contains("auth strong", StringComparison.Ordinal),
+            "proxy configuration requires strong authentication");
+        Check(sampleConfig.Contains("socks -u2 -p39081", StringComparison.Ordinal),
+            "SOCKS5 configuration enforces username/password authentication");
+        Check(sampleConfig.Contains("proxy -p39082", StringComparison.Ordinal),
+            "HTTP CONNECT listener is generated");
+        Check(sampleConfig.Contains("countall 1 D 100 proxy_user", StringComparison.Ordinal),
+            "daily traffic quota is emitted");
+        Check(!sampleConfig.Contains("cleartext", StringComparison.OrdinalIgnoreCase),
+            "proxy config does not contain cleartext passwords");
+        Console.WriteLine("SocksDeck Hostd allowlist and proxy config self-tests passed.");
         return 0;
     }
 
