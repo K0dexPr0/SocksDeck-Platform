@@ -177,6 +177,10 @@ if (persistence.Configured)
             !string.IsNullOrWhiteSpace(httpContext.Request.Headers.TransferEncoding))
             return Results.BadRequest(new { error = "heartbeat_body_not_allowed" });
 
+        var bodyProbe = new byte[1];
+        if (await httpContext.Request.Body.ReadAsync(bodyProbe.AsMemory(), cancellationToken) != 0)
+            return Results.BadRequest(new { error = "heartbeat_body_not_allowed" });
+
         var headers = new AgentHeartbeatHeaders(
             httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
             httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
