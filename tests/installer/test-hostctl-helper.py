@@ -45,7 +45,7 @@ class HostCtlHelperTests(unittest.TestCase):
         with mock.patch.object(MODULE.os, "geteuid", return_value=0), \
              mock.patch.object(MODULE.sys, "stdin", input_stream), \
              mock.patch.object(MODULE.sys, "stdout", output_stream), \
-             mock.patch.object(MODULE.syslog, "syslog"):
+             mock.patch.object(MODULE.sys, "stderr", io.StringIO()):
             code = MODULE.main()
         input_stream.detach()
         return code, json.loads(output_stream.getvalue())
