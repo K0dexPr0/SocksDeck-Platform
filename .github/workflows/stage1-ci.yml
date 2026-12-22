@@ -26,6 +26,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check web JavaScript syntax
+        run: |
+          node --check src/SocksDeck.Api/wwwroot/auth.js
+          node --check src/SocksDeck.Api/wwwroot/app.js
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
