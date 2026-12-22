@@ -112,7 +112,7 @@ public static class SocksDeckAuthenticationExtensions
                             string.IsNullOrWhiteSpace(subject) ||
                             string.IsNullOrWhiteSpace(stamp) ||
                             string.IsNullOrWhiteSpace(issuer) ||
-                            !Guid.TryParse(accountId, out var parsedAccountId) ||
+                            !Guid.TryParse(accountId, out _) ||
                             !string.Equals(accountId, subject, StringComparison.Ordinal))
                         {
                             context.RejectPrincipal();
