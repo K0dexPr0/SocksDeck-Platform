@@ -165,10 +165,10 @@ window.SocksDeckAuth = (() => {
     clearPending();
 
     try {
-      if (error) throw new Error("El proveedor OIDC rechazó el acceso: " + (query.get("error_description") || error));
       if (!pending || Date.now() - pending.createdAt > 10 * 60 * 1000 ||
           query.get("state") !== pending.state)
         throw new Error("La respuesta de inicio de sesión no coincide con esta sesión.");
+      if (error) throw new Error("El proveedor OIDC rechazó el acceso: " + (query.get("error_description") || error));
 
       const oidcDocument = await getDiscovery();
       const body = new URLSearchParams();
