@@ -5,7 +5,7 @@
 - PostgreSQL approval persistence using a unique plan ID and conflict-safe insert.
 - Atomic, single-statement approval consumption. The conditional UPDATE requires the expected binding hash, an unused approval and an unexpired approval; concurrent callers cannot both consume it.
 - Approval lifetime capped at 15 minutes and restricted to allowlisted mutating service operations.
-- PostgreSQL audit append in a serializable transaction, serialized with a transaction-scoped advisory lock.
+- PostgreSQL audit append in a read-committed transaction, serialized with a transaction-scoped advisory lock.
 - Tamper-evident audit hash chain: each event hash includes the previous event hash and canonical serialized event payload.
 - SQL schema with constraints and indexes.
 
