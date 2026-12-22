@@ -60,7 +60,9 @@ try {
         throw "Agent data directory cannot be a reparse point."
     }
 
-    & $IcaclsExe $DataDir /inheritance:r
+    & $IcaclsExe $DataDir /reset /T /C
+    if ($LASTEXITCODE -ne 0) { throw "Could not reset the dedicated agent data ACL." }
+    & $IcaclsExe $DataDir /inheritance:r /T /C
     if ($LASTEXITCODE -ne 0) { throw "Could not protect the agent data directory ACL." }
     $aclArguments = @(
         $DataDir, "/grant:r",
