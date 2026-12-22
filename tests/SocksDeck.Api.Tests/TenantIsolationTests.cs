@@ -8,7 +8,7 @@ internal static class TenantIsolationTests
     public static async Task RunAsync(ISocksDeckDbConnectionFactory factory)
     {
         await using var connection = (NpgsqlConnection)await factory.OpenConnectionAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
+        await using var transaction = (NpgsqlTransaction)await connection.BeginTransactionAsync();
 
         await ExecuteAsync(connection, transaction, "SET LOCAL ROLE socksdeck_runtime;");
         var tenantA = Guid.NewGuid();
@@ -53,7 +53,7 @@ internal static class TenantIsolationTests
         await transaction.CommitAsync();
 
         await using var noContextConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
-        await using var noContextTransaction = await noContextConnection.BeginTransactionAsync();
+        await using var noContextTransaction = (NpgsqlTransaction)await noContextConnection.BeginTransactionAsync();
         await ExecuteAsync(noContextConnection, noContextTransaction, "SET LOCAL ROLE socksdeck_runtime;");
         var hiddenWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_tenants;");
@@ -61,7 +61,7 @@ internal static class TenantIsolationTests
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
-        await using var crossTenantTransaction = await crossTenantConnection.BeginTransactionAsync();
+        await using var crossTenantTransaction = (NpgsqlTransaction)await crossTenantConnection.BeginTransactionAsync();
         await ExecuteAsync(crossTenantConnection, crossTenantTransaction, "SET LOCAL ROLE socksdeck_runtime;");
         await SetTenantAsync(crossTenantConnection, crossTenantTransaction, tenantA);
         var crossTenantWriteRejected = false;
