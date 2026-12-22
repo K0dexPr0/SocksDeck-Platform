@@ -17,19 +17,19 @@ usage() {
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install.sh --domain panel.example.com
+  sudo bash install.sh [--domain panel.example.com]
 
 Options:
-  --domain FQDN   Public DNS name for the HTTPS panel (required).
+  --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
   --dry-run       Validate platform, resources and ports without changing the VPS.
   --help          Show this help.
 
 Supported platform candidates:
-  Debian 12/13 and Ubuntu 22.04/24.04, x86_64 or aarch64, systemd.
+  Debian 12/13 and Ubuntu 22.04/24.04/26.04, x86_64 or aarch64, systemd.
 
-The installer provisions PostgreSQL, the standalone local administrator
-authentication, the SocksDeck API/panel and Caddy HTTPS reverse proxy.
-It does not change firewall rules or terminate processes.
+The installer provisions PostgreSQL, standalone local authentication, the
+SocksDeck API/panel, Caddy HTTPS, and the 3proxy SOCKS5/HTTP CONNECT engine.
+It does not change firewall rules or terminate unrelated processes.
 EOF
 }
 
@@ -48,7 +48,10 @@ while (($#)); do
   esac
 done
 
-[[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain" 64
+if [[ -z "$DOMAIN" && "$DRY_RUN" -eq 0 && -t 0 ]]; then
+  read -r -p "Dominio DNS público para el panel (ej. panel.example.com): " DOMAIN
+fi
+[[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain_or_interactive_prompt" 64
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
 [[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
