@@ -1,5 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SocksDeck.Agent.Inventory;
 using SocksDeck.Agent.Protocol;
 using SocksDeck.Agent.Security;
 
@@ -9,20 +14,24 @@ public sealed class AgentRunner(
     HttpClient httpClient,
     AgentKeyStore keyStore,
     AgentStateStore stateStore,
+    AgentTelemetryCollector telemetryCollector,
     ILogger<AgentRunner> logger)
 {
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan TelemetryInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromSeconds(60);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
         var state = stateStore.Load();
         using var privateKey = keyStore.LoadPrivateKey();
         var retryDelay = InitialRetryDelay;
+        var nextTelemetryAt = DateTimeOffset.MinValue;
 
         logger.LogInformation(
-            "SocksDeck Agent started for node {NodeId} against {ControlPlane}. Heartbeat interval: 30 seconds.",
+            "SocksDeck Agent started for node {NodeId} against {ControlPlane}. Heartbeat interval: 30 seconds; telemetry interval: 5 minutes.",
             state.NodeId, state.ServerUrl);
 
         while (!cancellationToken.IsCancellationRequested)
@@ -32,10 +41,7 @@ public sealed class AgentRunner(
                 var signed = AgentRequestSigner.CreateHeartbeat(privateKey, state.NodeId);
                 using var request = new HttpRequestMessage(
                     HttpMethod.Post, AgentRequestSigner.HeartbeatPath);
-                request.Headers.TryAddWithoutValidation("X-SocksDeck-Node-Id", state.NodeId.ToString("D"));
-                request.Headers.TryAddWithoutValidation("X-SocksDeck-Timestamp", signed.Timestamp);
-                request.Headers.TryAddWithoutValidation("X-SocksDeck-Nonce", signed.Nonce);
-                request.Headers.TryAddWithoutValidation("X-SocksDeck-Signature", signed.Signature);
+                AddAuthenticationHeaders(request, state.NodeId, signed.Timestamp, signed.Nonce, signed.Signature);
 
                 using var response = await httpClient.SendAsync(
                     request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -45,6 +51,21 @@ public sealed class AgentRunner(
                     retryDelay = InitialRetryDelay;
                     logger.LogDebug("Heartbeat accepted for node {NodeId} at {HeartbeatTime}.",
                         state.NodeId, DateTimeOffset.UtcNow);
+
+                    if (DateTimeOffset.UtcNow >= nextTelemetryAt)
+                    {
+                        var telemetryAccepted = await TrySendTelemetryAsync(
+                            privateKey, state.NodeId, cancellationToken);
+                        if (!telemetryAccepted)
+                        {
+                            logger.LogError(
+                                "Telemetry authentication rejected for node {NodeId}. The node may be disabled/revoked or its key is no longer valid. Stopping.",
+                                state.NodeId);
+                            return 2;
+                        }
+                        nextTelemetryAt = DateTimeOffset.UtcNow.Add(TelemetryInterval);
+                    }
+
                     await Task.Delay(AddJitter(HeartbeatInterval), cancellationToken);
                     continue;
                 }
@@ -104,6 +125,66 @@ public sealed class AgentRunner(
 
         logger.LogInformation("SocksDeck Agent stopped for node {NodeId}.", state.NodeId);
         return 0;
+    }
+
+    private async Task<bool> TrySendTelemetryAsync(
+        ECDsa privateKey, Guid nodeId, CancellationToken cancellationToken)
+    {
+        byte[] payload = [];
+        try
+        {
+            var snapshot = await telemetryCollector.CollectAsync(cancellationToken);
+            payload = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions);
+            var signed = AgentRequestSigner.CreateTelemetry(privateKey, nodeId, payload);
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post, AgentRequestSigner.TelemetryPath)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            AddAuthenticationHeaders(request, nodeId, signed.Timestamp, signed.Nonce, signed.Signature);
+
+            using var response = await httpClient.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+            if (response.StatusCode == HttpStatusCode.NoContent)
+            {
+                logger.LogDebug("Host telemetry accepted for node {NodeId}.", nodeId);
+                return true;
+            }
+
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return false;
+
+            logger.LogWarning(
+                "Host telemetry for node {NodeId} was not accepted (HTTP {StatusCode}); heartbeat will continue.",
+                nodeId, (int)response.StatusCode);
+            return true;
+        }
+        catch (HttpRequestException exception)
+        {
+            logger.LogWarning(exception, "Network error while sending host telemetry for node {NodeId}; heartbeat will continue.", nodeId);
+            return true;
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Host telemetry request timed out for node {NodeId}; heartbeat will continue.", nodeId);
+            return true;
+        }
+        finally
+        {
+            if (payload.Length > 0)
+                CryptographicOperations.ZeroMemory(payload);
+        }
+    }
+
+    private static void AddAuthenticationHeaders(
+        HttpRequestMessage request, Guid nodeId, string timestamp, string nonce, string signature)
+    {
+        request.Headers.TryAddWithoutValidation("X-SocksDeck-Node-Id", nodeId.ToString("D"));
+        request.Headers.TryAddWithoutValidation("X-SocksDeck-Timestamp", timestamp);
+        request.Headers.TryAddWithoutValidation("X-SocksDeck-Nonce", nonce);
+        request.Headers.TryAddWithoutValidation("X-SocksDeck-Signature", signature);
     }
 
     private static TimeSpan NextRetryDelay(TimeSpan current) =>
