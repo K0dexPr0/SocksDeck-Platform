@@ -46,7 +46,20 @@ public static class AgentEnrollmentRequestValidator
         try
         {
             tokenBytes = Convert.FromBase64String(base64);
-            return tokenBytes.Length == 32;
+            if (tokenBytes.Length != 32)
+            {
+                tokenBytes = [];
+                return false;
+            }
+
+            var canonical = Convert.ToBase64String(tokenBytes)
+                .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            if (!string.Equals(canonical, token, StringComparison.Ordinal))
+            {
+                tokenBytes = [];
+                return false;
+            }
+            return true;
         }
         catch (FormatException)
         {
