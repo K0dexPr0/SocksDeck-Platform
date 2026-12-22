@@ -1,5 +1,6 @@
 using Npgsql;
 using SocksDeck.Api.Operations;
+using SocksDeck.Api.Tenancy;
 
 namespace SocksDeck.Api.Tests;
 
@@ -82,7 +83,44 @@ internal static class TenantIsolationTests
         }
 
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
-        Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, missing context, stable external identity).");
+
+        var resolver = new TenantMembershipResolver(factory);
+        var membershipsA = await resolver.ListActiveAsync("https://id.example.test/", "user-alpha");
+        Check(membershipsA.Count == 1 && membershipsA[0].TenantId == tenantA &&
+            membershipsA[0].Role == "owner", "membership resolver returns only active memberships for the exact OIDC identity");
+
+        var sessionA = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (sessionA)
+        {
+            Check(sessionA.Membership.TenantId == tenantA, "tenant session binds the authorized tenant");
+            await using var scopedCommand = sessionA.Connection.CreateCommand();
+            scopedCommand.Transaction = sessionA.Transaction;
+            scopedCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
+            Check(Convert.ToInt32(await scopedCommand.ExecuteScalarAsync()) == 1,
+                "tenant session sets transaction-local RLS context before returning");
+        }
+
+        var wrongTenantRejected = false;
+        try
+        {
+            await using var invalidSession = await resolver.OpenTenantSessionAsync(
+                "https://id.example.test/", "user-alpha", tenantB);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            wrongTenantRejected = true;
+        }
+        Check(wrongTenantRejected, "a valid tenant ID cannot bypass the identity's membership check");
+
+        var membershipsB = await resolver.ListActiveAsync("https://id.example.test/", "user-bravo");
+        Check(membershipsB.Count == 1 && membershipsB[0].TenantId == tenantB,
+            "another identity resolves only its own tenant membership");
+
+        var emptyMemberships = await resolver.ListActiveAsync("https://id.example.test/", "unknown-subject");
+        Check(emptyMemberships.Count == 0, "unknown external identities receive no tenant memberships");
+
+        Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, membership resolution, validated tenant selection and transaction-scoped sessions).");
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId)
