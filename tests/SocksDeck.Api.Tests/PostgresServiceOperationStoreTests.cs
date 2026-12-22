@@ -286,7 +286,8 @@ internal static class PostgresServiceOperationStoreTests
         verifyCommand.CommandText = """
             SELECT b.installation_id, b.owner_account_id, b.initialized_at,
                    a.email_normalized, i.issuer, i.subject,
-                   count(m.identity_id) FILTER (WHERE m.role = 'owner')
+                   count(m.identity_id) FILTER (WHERE m.role = 'owner'),
+                   a.security_stamp
               FROM socksdeck_local_auth_bootstrap b
               JOIN socksdeck_local_accounts a ON a.account_id = b.owner_account_id
               JOIN socksdeck_external_identities i ON i.identity_id = a.identity_id
@@ -309,6 +310,7 @@ internal static class PostgresServiceOperationStoreTests
         Check(verifyReader.GetString(5) == verifyReader.GetGuid(1).ToString("D"),
             "local subject is bound to the created account identifier");
         Check(verifyReader.GetInt64(6) == 1, "the bootstrapped identity receives exactly one owner membership");
+        var ownerSecurityStamp = verifyReader.GetGuid(7);
 
         await using var loginLookupConnection = await factory.OpenConnectionAsync();
         await using (var setApiRole = loginLookupConnection.CreateCommand())
@@ -344,6 +346,54 @@ internal static class PostgresServiceOperationStoreTests
         }
         Check(directIdentityReadRejected,
             "API role cannot directly read the global external identity table");
+
+        var directPasswordReadRejected = false;
+        try
+        {
+            await using var directPasswordRead = loginLookupConnection.CreateCommand();
+            directPasswordRead.CommandText = "SELECT password_hash FROM socksdeck_local_accounts LIMIT 1;";
+            await directPasswordRead.ExecuteScalarAsync();
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        {
+            directPasswordReadRejected = true;
+        }
+        Check(directPasswordReadRejected,
+            "API role cannot directly read local password hashes");
+
+        await using var validateSession = loginLookupConnection.CreateCommand();
+        validateSession.CommandText = """
+            SELECT socksdeck_validate_local_session(
+                @account_id, @issuer, @subject, @security_stamp);
+            """;
+        validateSession.Parameters.AddWithValue("account_id", ownerAccountId);
+        validateSession.Parameters.AddWithValue("issuer", $"urn:socksdeck:local:{Guid.Empty}");
+        validateSession.Parameters.AddWithValue("subject", ownerAccountId.ToString("D"));
+        validateSession.Parameters.AddWithValue("security_stamp", ownerSecurityStamp);
+        Check(await validateSession.ExecuteScalarAsync() is false,
+            "session validation rejects an issuer from another installation");
+
+        await using var validateRealSession = loginLookupConnection.CreateCommand();
+        validateRealSession.CommandText = """
+            SELECT socksdeck_validate_local_session(
+                @account_id, @issuer, @subject, @security_stamp);
+            """;
+        validateRealSession.Parameters.AddWithValue("account_id", ownerAccountId);
+        validateRealSession.Parameters.AddWithValue("issuer", $"urn:socksdeck:local:{(await ReadInstallationIdAsync(factory)):D}");
+        validateRealSession.Parameters.AddWithValue("subject", ownerAccountId.ToString("D"));
+        validateRealSession.Parameters.AddWithValue("security_stamp", ownerSecurityStamp);
+        Check(await validateRealSession.ExecuteScalarAsync() is true,
+            "session validation accepts the correct installation identity and security stamp");
+    }
+
+    private static async Task<Guid> ReadInstallationIdAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT installation_id FROM socksdeck_local_auth_bootstrap WHERE singleton = TRUE;";
+        return (Guid)(await command.ExecuteScalarAsync()
+            ?? throw new InvalidOperationException("Local installation identifier is missing."));
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
