@@ -138,6 +138,7 @@ public sealed class ProtocolEngineService
     private const string VlessProtocol = "vless-reality";
     private const string ShadowsocksProtocol = "shadowsocks-2022";
     private const string ShadowsocksMethod = "2022-blake3-aes-128-gcm";
+    private const long MaximumActiveClients = 1000;
     private static readonly Regex DisplayNamePattern = new(
         "^[A-Za-z0-9][A-Za-z0-9_.-]{2,47}$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -201,6 +202,20 @@ public sealed class ProtocolEngineService
     {
         ValidateDisplayName(displayName);
         ValidateExpiry(expiresAt);
+        await using (var capacityLock = session.Connection.CreateCommand())
+        {
+            capacityLock.Transaction = session.Transaction;
+            capacityLock.CommandText = "SELECT pg_advisory_xact_lock(1397772110, 1);";
+            await capacityLock.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await using (var capacityCheck = session.Connection.CreateCommand())
+        {
+            capacityCheck.Transaction = session.Transaction;
+            capacityCheck.CommandText = "SELECT count(*) FROM public.socksdeck_protocol_config_snapshot();";
+            var activeCount = Convert.ToInt64(await capacityCheck.ExecuteScalarAsync(cancellationToken));
+            if (activeCount >= MaximumActiveClients)
+                throw new ProtocolClientCapacityException();
+        }
         var clientName = session.Membership.Slug + "." + displayName;
         if (clientName.Length > 112)
             throw new ArgumentException("Generated protocol client name exceeds the supported length.");
@@ -465,3 +480,6 @@ public sealed class ProtocolEngineExecutorUnavailableException()
 
 public sealed class ProtocolEngineExecutorException(string message)
     : Exception(message) { }
+
+public sealed class ProtocolClientCapacityException()
+    : Exception("The shared protocol engine reached its active-client capacity.") { }
