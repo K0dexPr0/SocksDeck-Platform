@@ -78,8 +78,18 @@ public static class ThreeProxyEndpointExtensions
                     new ThreeProxyCreateRequest(request.Username, request.Password, request.ExpiresAt),
                     cancellationToken);
                 await tenant.DatabaseSession.CommitAsync(cancellationToken);
-                return Results.Created(
-                    $"/api/v1/tenant/proxy/3proxy/users/{created.ProxyUserId:D}", created);
+                var location = $"/api/v1/tenant/proxy/3proxy/users/{created.ProxyUserId:D}";
+                try
+                {
+                    await proxy.ReconcileAsync(cancellationToken);
+                    return Results.Created(location, new { user = created, configuration = "applied" });
+                }
+                catch (Exception exception) when (
+                    exception is ThreeProxyExecutorUnavailableException or
+                    ThreeProxyExecutorException or System.Data.Common.DbException or TimeoutException)
+                {
+                    return Results.Accepted(location, new { user = created, configuration = "pending_reconciliation" });
+                }
             }
             catch (ArgumentException exception)
             {
@@ -143,7 +153,17 @@ public static class ThreeProxyEndpointExtensions
                 await proxy.RotatePasswordAsync(
                     tenant.DatabaseSession, proxyUserId, request.Password, cancellationToken);
                 await tenant.DatabaseSession.CommitAsync(cancellationToken);
-                return Results.NoContent();
+                try
+                {
+                    await proxy.ReconcileAsync(cancellationToken);
+                    return Results.NoContent();
+                }
+                catch (Exception exception) when (
+                    exception is ThreeProxyExecutorUnavailableException or
+                    ThreeProxyExecutorException or System.Data.Common.DbException or TimeoutException)
+                {
+                    return Results.Accepted(value: new { configuration = "pending_reconciliation" });
+                }
             }
             catch (ArgumentException)
             {
@@ -183,7 +203,17 @@ public static class ThreeProxyEndpointExtensions
         {
             await proxy.SetEnabledAsync(tenant.DatabaseSession, proxyUserId, enabled, cancellationToken);
             await tenant.DatabaseSession.CommitAsync(cancellationToken);
-            return Results.NoContent();
+            try
+            {
+                await proxy.ReconcileAsync(cancellationToken);
+                return Results.NoContent();
+            }
+            catch (Exception exception) when (
+                exception is ThreeProxyExecutorUnavailableException or
+                ThreeProxyExecutorException or System.Data.Common.DbException or TimeoutException)
+            {
+                return Results.Accepted(value: new { configuration = "pending_reconciliation" });
+            }
         }
         catch (KeyNotFoundException)
         {
