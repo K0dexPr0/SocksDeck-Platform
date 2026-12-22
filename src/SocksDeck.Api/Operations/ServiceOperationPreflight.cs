@@ -95,7 +95,11 @@ public sealed class ServiceOperationPreflight
             plan.Executable != AllowedExecutable ||
             expectedArguments is null ||
             plan.Arguments is null ||
-            !plan.Arguments.SequenceEqual(expectedArguments))
+            !plan.Arguments.SequenceEqual(expectedArguments) ||
+            plan.ExecutionEnabled ||
+            plan.RequiresExplicitApproval != IsMutating(plan.Operation) ||
+            plan.RequiresBackup != IsMutating(plan.Operation) ||
+            plan.RequiresRollbackPlan != IsMutating(plan.Operation))
         {
             blockers.Add(new("invalid-plan", "The operation plan does not match the server-side service and argument allowlist."));
         }
