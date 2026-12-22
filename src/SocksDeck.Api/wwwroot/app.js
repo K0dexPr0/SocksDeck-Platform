@@ -354,8 +354,10 @@
       : "El motivo quedará registrado en la auditoría de la organización.");
     byId("reason-input").value = "";
     byId("host-service-confirmation").value = "";
-    show(byId("host-service-confirmation-field"),
-      isHostService && (action.action === "stop" || action.action === "restart"));
+    const needsConfirmation = isHostService &&
+      (action.action === "stop" || action.action === "restart");
+    byId("host-service-confirmation").required = needsConfirmation;
+    show(byId("host-service-confirmation-field"), needsConfirmation);
     byId("reason-dialog").showModal();
     byId("reason-input").focus();
   }
