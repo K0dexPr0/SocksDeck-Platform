@@ -208,7 +208,7 @@ public sealed class AgentTelemetryCollector
             if (process.ExitCode != 0)
                 return new AgentSystemdTelemetry("unavailable", []);
 
-            var services = output.Split(['\\r', '\\n'], StringSplitOptions.RemoveEmptyEntries)
+            var services = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 .Where(columns => columns.Length >= 4 &&
                     columns[0].EndsWith(".service", StringComparison.Ordinal))
