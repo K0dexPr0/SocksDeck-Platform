@@ -1,0 +1,252 @@
+# SocksDeck Platform
+
+<p align="center">
+  <strong>A unified proxy infrastructure and server-management platform.</strong><br />
+  One control layer. Multiple proxy engines. Secure access at scale.
+</p>
+
+<p align="center">
+  <strong>Project status:</strong> Architecture and foundation phase · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
+</p>
+
+---
+
+## Overview
+
+**SocksDeck Platform** is the planned foundation for managing proxy infrastructure across standalone Linux servers and remotely connected Windows devices.
+
+The project brings together two operating modes:
+
+- **SocksDeck VPS** — a standalone server installation with proxy engines, an administrative CLI, diagnostics, certificates, firewall integration and service management.
+- **SocksDeck Cloud** — a multi-user control plane for managing multiple VPS nodes, Windows agents, proxy services, credentials, devices and usage from a web dashboard.
+
+The platform is designed around a strict separation between the **control plane** and the **data plane**. The control plane manages configuration and operations; proxy traffic should flow directly through the selected proxy node rather than being unnecessarily relayed through the central dashboard server.
+
+The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
+
+> **Development status:** This repository is at the architecture and foundation stage. Components described below are planned unless explicitly marked as implemented. No production-ready service or protocol support is implied by this document.
+
+## Product goals
+
+- Manage HTTP, HTTPS proxy (HTTP CONNECT over TLS), and SOCKS5 services.
+- Integrate specialized protocol engines where appropriate, including Xray and sing-box.
+- Support standalone VPS administration and centralized multi-node management.
+- Register and manage Windows devices without requiring inbound ports on their local networks.
+- Provide user credentials, access controls, expiration, revocation and usage visibility.
+- Preserve useful capabilities from the existing SocksDeck BAT and the two legacy Kodex administration projects.
+- Use safe installers, configuration backups, validation, rollback and regression tests.
+- Prevent unauthenticated or open proxy access by default.
+
+## Deployment modes
+
+| Capability | SocksDeck VPS | SocksDeck Cloud |
+|---|---|---|
+| Standalone Linux proxy node | Yes | Managed node |
+| Local administrative CLI | Yes | Node-side |
+| Central web dashboard | Optional/local | Core interface |
+| Multiple VPS nodes | Manual/independent | Centralized |
+| Windows agent management | Future integration | Core capability |
+| Multi-tenant users and roles | Local administration | Required |
+| Central usage and audit views | Limited/local | Required |
+
+## High-level architecture
+
+```mermaid
+flowchart TB
+    U[Administrators and customers] --> UI[Web dashboard]
+    CLI[Administrative CLI] --> API
+    UI --> API[ASP.NET Core control API]
+    API <--> DB[(PostgreSQL)]
+    API <--> HUB[Agent communication gateway]
+    HUB <-->|Outbound TLS connection| LA[Linux node agent]
+    HUB <-->|Outbound TLS connection| WA[Windows agent]
+    LA --> LP[Linux proxy engines]
+    WA --> WP[Windows-managed services]
+    LP --> T((Client traffic))
+    WP --> T
+```
+
+### Control plane
+
+Planned core technologies:
+
+- **ASP.NET Core** — API, authentication, authorization and orchestration.
+- **PostgreSQL** — persistent platform data and tenant-scoped records.
+- **SignalR / secure WebSocket transport** — agent status and command communication where appropriate.
+- **Caddy** — TLS termination and reverse proxy.
+- **Responsive web dashboard** — administration, node status, credentials, devices, usage and audit views.
+
+### Data plane
+
+Proxy engines run on the nodes that handle client traffic. The central control plane should not become a mandatory traffic relay.
+
+Candidate engine responsibilities:
+
+| Engine | Intended responsibility |
+|---|---|
+| 3proxy or validated equivalent | HTTP proxy, HTTPS CONNECT and SOCKS5 |
+| Xray | Supported VLESS, VMess, Trojan and other configured transports |
+| sing-box | Supported proxy protocols and transports |
+| OpenVPN | VPN service integration as a separate service |
+
+Actual protocol availability depends on the selected engine, version, configuration and interoperability tests. The platform must not advertise a protocol as supported until its implementation and authentication path have passed integration tests.
+
+**Terminology:** An HTTPS proxy generally means an HTTP proxy connection protected by TLS, including HTTP CONNECT. It is not synonymous with a VLESS or Trojan service that happens to use TLS.
+
+## Management model
+
+SocksDeck distinguishes the following objects. They are not interchangeable:
+
+- **Tenant** — an isolated customer or organization boundary.
+- **User** — a human identity with assigned roles and permissions.
+- **Credential / token** — an access credential used by a client or service.
+- **Device** — a registered installation or managed endpoint, such as a Windows agent.
+- **Node** — a VPS or machine running one or more managed services.
+- **Proxy service** — a configured listener or proxy instance on a node.
+- **Connection / session** — an active client connection, where observable by the engine.
+- **Usage record** — measured traffic attributed to a user, credential, service or time interval when the engine provides reliable accounting.
+
+A credential is not a device, and a device is not an active connection. Usage attribution must be based on reliable engine telemetry or an explicitly documented accounting mechanism.
+
+## Planned dashboard
+
+The Cloud dashboard is expected to include:
+
+- **Overview:** node health, service state, active connections and usage summaries.
+- **Nodes:** VPS and Windows agent registration, connectivity and health.
+- **Proxy services:** listeners, protocols, ports, status and configuration.
+- **Users and tenants:** accounts, roles, isolation and access policies.
+- **Credentials:** token creation, expiry, rotation, revocation and usage association.
+- **Devices:** registration, last-seen status, authorization and revocation.
+- **Analytics:** traffic and service metrics with clear attribution limits.
+- **Security and audit:** administrative actions, authentication events and configuration changes.
+
+## Security principles
+
+Security is a baseline requirement, not a later enhancement.
+
+1. **Default deny:** never expose an unauthenticated public proxy.
+2. **Tenant isolation:** enforce tenant boundaries in server-side authorization and data access.
+3. **Least privilege:** use role-based access control for administrators, operators and customers.
+4. **Credential hygiene:** store secrets securely, support rotation and revocation, and never write credentials to logs.
+5. **Secure agent channel:** Windows and Linux agents initiate authenticated outbound TLS connections. No inbound home-router port forwarding is required for agent control.
+6. **No arbitrary remote shell:** dashboard operations must use explicit, validated actions rather than unrestricted command execution.
+7. **Configuration safety:** validate changes, back up previous configurations and support rollback.
+8. **Web protections:** secure cookies, CSRF protection where applicable, input validation, rate limits and session controls.
+9. **Auditing:** record sensitive administrative actions without exposing secret values.
+10. **Network boundaries:** separate management access from public proxy listeners and restrict listeners to intended interfaces.
+
+## Legacy project integration
+
+The platform will evaluate and selectively integrate capabilities from:
+
+- [Kodex-DLC-ADM](https://github.com/K0dexPr0/Kodex-DLC-ADM)
+- [kodexdev](https://github.com/K0dexPr0/kodexdev)
+
+The goal is to retain useful administration features—not to copy defects or represent incomplete menu entries as working functionality.
+
+Areas identified for engineering review include:
+
+- Xray and sing-box detection, status and inbound inspection.
+- VLESS link export and QR generation.
+- Certificate issuance, installation and renewal.
+- Firewall, port and process diagnostics.
+- Logs, service restart and configuration validation.
+- Interactive and non-interactive CLI workflows.
+
+Known issues to address during migration include inconsistent module path resolution, installer download paths that do not match the repository layout, architecture assumptions in binary installation, incomplete menu actions, overlapping certificate implementations and the incorrect use of an interactive TUI as a systemd daemon.
+
+**Compatibility rule:** The existing SocksDeck BAT must remain available during migration. Changes should be developed against a copy, with regression tests for existing workflows. Do not replace or silently break the current BAT.
+
+Source reuse is subject to reviewing each upstream project's license and applicable third-party dependencies. No redistribution rights are assumed.
+
+## Repository structure
+
+The initial structure is planned as follows. Directories will be introduced as their corresponding components are implemented.
+
+```text
+SocksDeck-Platform/
+├── README.md
+├── LICENSE
+├── docs/
+│   ├── architecture/
+│   ├── security/
+│   ├── protocols/
+│   ├── operations/
+│   └── decisions/
+├── src/
+│   ├── control-plane/
+│   │   ├── api/
+│   │   ├── dashboard/
+│   │   └── database/
+│   ├── agents/
+│   │   ├── linux/
+│   │   └── windows/
+│   ├── engines/
+│   │   ├── http-proxy/
+│   │   ├── socks5/
+│   │   ├── xray/
+│   │   └── sing-box/
+│   ├── admin/
+│   │   ├── certificates/
+│   │   ├── firewall/
+│   │   ├── monitoring/
+│   │   └── diagnostics/
+│   └── cli/
+├── legacy/
+│   └── socksdeck-bat/
+├── installer/
+├── deploy/
+│   ├── caddy/
+│   ├── systemd/
+│   └── examples/
+└── tests/
+    ├── integration/
+    ├── security/
+    └── regression/
+```
+
+## Implementation roadmap
+
+| Stage | Scope | Exit criteria |
+|---|---|---|
+| 0 — Foundation | Repository structure, architecture decisions, threat model and compatibility baseline | Documented design and reproducible development setup |
+| 1 — VPS core | Linux service manager, CLI, diagnostics, secure configuration and backups | Reliable installation, status, restart and rollback tests |
+| 2 — Proxy engines | HTTP/HTTPS CONNECT and SOCKS5 engine integration | Authenticated protocol tests and isolation checks |
+| 3 — Local management | Local API or panel, users and credentials | Secure local administration and lifecycle management |
+| 4 — Cloud control plane | API, database, dashboard, tenants, RBAC and node registry | Multi-tenant authorization and audit tests |
+| 5 — Windows integration | Outbound agent, device registration and BAT compatibility bridge | Remote management without inbound home-network ports |
+| 6 — Commercial readiness | Metering, quotas, operational hardening, monitoring and deployment automation | Security review, load tests, recovery tests and documented support boundaries |
+
+Stages may overlap in design, but production exposure must be gated by the relevant security and integration tests.
+
+## Initial deployment targets
+
+- Ubuntu 24.04 LTS as the initial Linux target.
+- Linux x86-64 first; ARM64 after installer and engine validation.
+- Windows agent for managed Windows devices.
+- Caddy for HTTPS ingress.
+- PostgreSQL for persistent control-plane data.
+
+A small VPS with 1 GB RAM may be suitable for a lightweight proxy node, but it should not be assumed to have sufficient capacity for the complete commercial control plane, database and several proxy engines. Capacity must be measured before choosing a combined deployment.
+
+The existing domain's DNS and nameserver configuration must not be changed as part of initial setup. Cloud access should be introduced through a specifically configured subdomain and DNS records after inspecting the current DNS provider configuration.
+
+## Development standards
+
+- Prefer small, reviewable changes over monolithic installers.
+- Make installation and upgrade operations idempotent.
+- Detect operating system and CPU architecture before downloading binaries.
+- Verify release checksums and signatures where available.
+- Back up existing service configuration before modifying it.
+- Validate generated configuration before applying it.
+- Keep secrets out of source control, logs and diagnostic output.
+- Test failure paths, rollback and offline-agent behavior.
+- Document whether each feature is implemented, experimental or planned.
+- Preserve legacy behavior until a tested replacement is available.
+
+## License
+
+**License: not yet selected.**
+
+The project license will be chosen after reviewing the licensing terms of the legacy projects and all planned dependencies. Until then, this repository should be treated as private and all rights reserved by their respective owners.
