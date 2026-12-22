@@ -105,7 +105,6 @@ if (persistence.Configured)
         }
 
         var tokenHash = SHA256.HashData(tokenBytes);
-        var keyFingerprint = Convert.ToHexString(SHA256.HashData(publicKeySpki)).ToLowerInvariant();
 
         try
         {
