@@ -302,7 +302,10 @@
                 : "Vencimiento actualizado.",
                 Boolean(result && result.configuration === "pending_reconciliation"));
               await loadProtocolClients();
-            } catch (error) { notify(error.message, true); }
+            } catch (error) {
+              notify(error.message, true);
+              await loadProtocolClients();
+            }
           });
           actions.appendChild(renew);
         }
@@ -362,6 +365,7 @@
       await loadThreeProxy();
     } catch (error) {
       notify(error.message, true);
+      await loadProtocolClients();
     } finally {
       button.disabled = false;
     }
