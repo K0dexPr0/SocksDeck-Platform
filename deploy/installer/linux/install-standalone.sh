@@ -360,7 +360,7 @@ fi
 systemctl daemon-reload
 
 # Materialize only candidate service units that actually exist on this OS.
-ALLOWLIST_TMP="$(mktemp)"
+ALLOWLIST_TMP="$TEMP_DIR/managed-services.allowlist"
 while IFS= read -r unit; do
   [[ -z "$unit" || "$unit" == \#* ]] && continue
   if systemctl show --no-pager --property=LoadState "$unit" 2>/dev/null |
