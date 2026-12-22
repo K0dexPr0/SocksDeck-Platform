@@ -7,7 +7,7 @@ internal static class TenantIsolationTests
 {
     public static async Task RunAsync(ISocksDeckDbConnectionFactory factory)
     {
-        await using var connection = await factory.OpenConnectionAsync();
+        await using var connection = (NpgsqlConnection)await factory.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
 
         await ExecuteAsync(connection, transaction, "SET LOCAL ROLE socksdeck_runtime;");
@@ -52,7 +52,7 @@ internal static class TenantIsolationTests
 
         await transaction.CommitAsync();
 
-        await using var noContextConnection = await factory.OpenConnectionAsync();
+        await using var noContextConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
         await using var noContextTransaction = await noContextConnection.BeginTransactionAsync();
         await ExecuteAsync(noContextConnection, noContextTransaction, "SET LOCAL ROLE socksdeck_runtime;");
         var hiddenWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
@@ -60,7 +60,7 @@ internal static class TenantIsolationTests
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
-        await using var crossTenantConnection = await factory.OpenConnectionAsync();
+        await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
         await using var crossTenantTransaction = await crossTenantConnection.BeginTransactionAsync();
         await ExecuteAsync(crossTenantConnection, crossTenantTransaction, "SET LOCAL ROLE socksdeck_runtime;");
         await SetTenantAsync(crossTenantConnection, crossTenantTransaction, tenantA);
