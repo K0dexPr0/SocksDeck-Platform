@@ -81,7 +81,7 @@ The matrix is a test plan. Results must be recorded with Windows version, PowerS
 
 ## Outstanding evidence required
 
-- Obtain and archive the exact Stage 1.2 BAT artifact in this repository or a controlled release archive.
+- [x] Archive the Stage 1.2 BAT source at `legacy/socksdeck-bat/SocksDeck_4.0_Stage1.2_DualQR.bat`. The archived text is sourced from the Library artifact; the original artifact SHA-256 is recorded above.
 - Confirm the exact source revision currently used by the user.
 - Record Windows versions and PowerShell versions supported in practice.
 - Execute the regression matrix and attach test results.
