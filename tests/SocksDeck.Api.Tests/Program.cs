@@ -1,4 +1,5 @@
 using SocksDeck.Api.Inventory;
+using SocksDeck.Agent.Inventory;
 using SocksDeck.Api.Tests;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
@@ -34,8 +35,9 @@ try
     AgentEnrollmentRequestValidatorTests.Run();
     AgentHeartbeatServiceTests.Run();
     AgentRuntimeTests.Run();
+    await AgentTelemetryCollectorTests.RunAsync();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
-    Console.WriteLine("API, agent runtime, authentication, tenant isolation and security tests passed.");
+    Console.WriteLine("API, agent runtime, telemetry, authentication, tenant isolation and security tests passed.");
 }
 catch (Exception exception)
 {
