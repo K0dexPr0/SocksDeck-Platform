@@ -12,11 +12,19 @@ permissions:
 jobs:
   publish-agent:
     name: Agent (\${{ matrix.rid }})
-    runs-on: ubuntu-latest
+    runs-on: \${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        rid: [linux-x64, linux-arm64, win-x64, win-arm64]
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: linux-arm64
+            os: ubuntu-latest
+          - rid: win-x64
+            os: windows-latest
+          - rid: win-arm64
+            os: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -24,31 +32,38 @@ jobs:
           dotnet-version: 10.0.x
       - name: Publish self-contained agent
         run: dotnet publish src/SocksDeck.Agent/SocksDeck.Agent.csproj --configuration Release --runtime \${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/agent
-      - name: Smoke test CLI
+      - name: Smoke test Linux CLI
+        if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: |
-          if [[ "\${{ matrix.rid }}" == win-* ]]; then
-            ./out/agent/SocksDeck.Agent.exe --help
-          else
-            chmod +x ./out/agent/SocksDeck.Agent
-            ./out/agent/SocksDeck.Agent --help
-          fi
-      - name: Package and checksum
+          chmod +x ./out/agent/SocksDeck.Agent
+          ./out/agent/SocksDeck.Agent --help
+      - name: Smoke test Windows CLI
+        if: startsWith(matrix.rid, 'win-')
+        shell: pwsh
+        run: |
+          & ./out/agent/SocksDeck.Agent.exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'Windows agent CLI smoke test failed.' }
+      - name: Package Linux bundle
+        if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: |
           mkdir -p ./dist
-          if [[ "\${{ matrix.rid }}" == win-* ]]; then
-            cd out/agent && zip -qr "../../dist/SocksDeck-Agent-\${{ matrix.rid }}.zip" .
-          else
-            tar -C out/agent -czf "dist/SocksDeck-Agent-\${{ matrix.rid }}.tar.gz" .
-          fi
+          tar -C out/agent -czf "dist/SocksDeck-Agent-\${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
+      - name: Package Windows bundle
+        if: startsWith(matrix.rid, 'win-')
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ./dist | Out-Null
+          Compress-Archive -Path ./out/agent/* -DestinationPath "./dist/SocksDeck-Agent-\${{ matrix.rid }}.zip"
+          $hash = (Get-FileHash "./dist/SocksDeck-Agent-\${{ matrix.rid }}.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SocksDeck-Agent-\${{ matrix.rid }}.zip" | Set-Content ./dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: SocksDeck-Agent-\${{ matrix.rid }}
-          path: |
-            dist/*
+          path: dist/*
           if-no-files-found: error
 
   publish-control-plane:
@@ -75,6 +90,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SocksDeck-ControlPlane-\${{ matrix.rid }}
-          path: |
-            dist/*
+          path: dist/*
           if-no-files-found: error
