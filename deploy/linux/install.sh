@@ -149,6 +149,11 @@ fi
 
 if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
   CURRENT_GROUP="$(id -gn "$SERVICE_USER")"
+  EXISTING_SHELL="$(getent passwd "$SERVICE_USER" | awk -F: '{print $7}')"
+  if [[ "$EXISTING_SHELL" != "$NOLOGIN" && "$EXISTING_SHELL" != "/sbin/nologin" && "$EXISTING_SHELL" != "/usr/sbin/nologin" ]]; then
+    echo "Existing $SERVICE_USER account must use a nologin shell." >&2
+    exit 1
+  fi
   if [[ "$CURRENT_GROUP" != "$SERVICE_GROUP" ]]; then
     echo "Existing $SERVICE_USER account must use primary group $SERVICE_GROUP." >&2
     exit 1
