@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-role="\${1:-}"
+role="${1:-}"
 case "$role" in
   control-plane) min_memory_mb=2048; min_cpu=2; min_disk_mb=10240 ;;
   agent) min_memory_mb=512; min_cpu=1; min_disk_mb=2048 ;;
