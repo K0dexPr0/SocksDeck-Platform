@@ -10,6 +10,8 @@ ALLOWLIST = "/etc/socksdeck/managed-services.allowlist"
 SYSTEMCTL = "/usr/bin/systemctl"
 MAX_REQUEST = 4096
 MAX_DETAIL = 600
+MAX_ALLOWLIST_BYTES = 16384
+MAX_SERVICES = 64
 ALLOWED_OPERATIONS = {"status", "start", "stop", "restart"}
 UNIT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@:-]*\.service$")
 
@@ -25,15 +27,19 @@ def load_allowlist():
     try:
         metadata = os.fstat(descriptor)
         if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or
-                metadata.st_mode & 0o022):
+                metadata.st_mode & 0o022 or metadata.st_size > MAX_ALLOWLIST_BYTES):
             raise PermissionError("allowlist_must_be_root_owned_and_not_group_or_world_writable")
         with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
             descriptor = -1
-            return {
+            services = {
                 line.strip()
                 for line in stream
                 if line.strip() and not line.lstrip().startswith("#")
+                and UNIT_PATTERN.fullmatch(line.strip())
             }
+            if len(services) > MAX_SERVICES:
+                raise PermissionError("allowlist_service_count_exceeded")
+            return services
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -99,10 +105,10 @@ def main():
 
     operation = request.get("operation")
     unit = request.get("service")
-    if operation not in ALLOWED_OPERATIONS:
+    if not isinstance(operation, str) or operation not in ALLOWED_OPERATIONS:
         respond({"ok": False, "error": "operation_not_allowed"})
         return 64
-    if not isinstance(unit, str) or not UNIT_PATTERN.fullmatch(unit):
+    if not isinstance(unit, str) or len(unit) > 160 or not UNIT_PATTERN.fullmatch(unit):
         respond({"ok": False, "error": "invalid_service_name"})
         return 64
 
