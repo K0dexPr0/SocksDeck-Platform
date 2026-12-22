@@ -106,6 +106,7 @@ jobs:
       - name: Include host operations broker
         shell: bash
         run: |
+          mkdir -p ./out/api/deploy/systemd
           cp ./out/hostd/SocksDeck.Hostd ./out/api/SocksDeck.Hostd
           cp deploy/systemd/socksdeck-hostd.service.example ./out/api/deploy/systemd/
       - name: Package and checksum
