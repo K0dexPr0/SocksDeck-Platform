@@ -61,6 +61,16 @@ class HostCtlHelperTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 MODULE.load_allowlist()
 
+    def test_systemd_socket_and_executor_are_restricted(self):
+        socket_unit = (ROOT / "deploy" / "systemd" / "socksdeck-hostctl.socket").read_text(encoding="utf-8")
+        service_unit = (ROOT / "deploy" / "systemd" / "socksdeck-hostctl@.service.example").read_text(encoding="utf-8")
+        self.assertIn("Accept=yes", socket_unit)
+        self.assertIn("SocketGroup=socksdeck-api", socket_unit)
+        self.assertIn("SocketMode=0660", socket_unit)
+        self.assertIn("NoNewPrivileges=true", service_unit)
+        self.assertIn("CapabilityBoundingSet=", service_unit)
+        self.assertIn("RestrictAddressFamilies=AF_UNIX", service_unit)
+
     def test_allowlisted_status_returns_structured_state(self):
         code, response = self.invoke({"operation": "status", "service": "nginx.service"})
         self.assertEqual(code, 0)
