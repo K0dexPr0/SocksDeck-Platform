@@ -68,7 +68,8 @@ jobs:
           test ! -e /opt/socksdeck-agent
           test ! -e /etc/systemd/system/socksdeck-agent.service
           test ! -e /var/lib/socksdeck-agent
-          ! getent passwd socksdeck-agent
+          getent passwd socksdeck-agent
+          getent group socksdeck-agent
       - name: Validate Windows installer scripts
         if: runner.os == 'Windows'
         shell: pwsh
