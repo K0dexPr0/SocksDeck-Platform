@@ -52,7 +52,7 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyAuditChainAsync(factory, events.Length);
         await TenantIsolationTests.RunAsync(factory);
 
-        Console.WriteLine("PostgreSQL integration tests passed (operation migration, approval concurrency, audit chain, tenant RLS and external identity resolution).");
+        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment token hashing, agent public-key enrollment and replay protection).");
     }
 
     private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
