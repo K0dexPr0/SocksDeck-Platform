@@ -61,6 +61,7 @@ jobs:
           sh tests/installer/test-linux-dependency-preflight.sh
           sh tests/installer/test-linux-agent-installer.sh
           sh tests/installer/test-linux-control-plane-installer.sh
+          bash tests/installer/test-linux-standalone-installer.sh
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
