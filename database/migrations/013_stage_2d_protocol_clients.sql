@@ -91,3 +91,40 @@ REVOKE CREATE ON SCHEMA public FROM socksdeck_protocol_configurator;
 
 -- Runtime can write encrypted credentials and read tenant metadata, but cannot
 -- directly SELECT credential_protected or bypass tenant RLS.
+
+
+-- A tenant-scoped lookup lets an authorized tenant administrator recover a
+-- share link after a pending config reconciliation without granting direct
+-- SELECT access to the encrypted credential column.
+CREATE OR REPLACE FUNCTION public.socksdeck_get_protocol_client_credential(
+    p_protocol_client_id UUID
+)
+RETURNS TABLE (
+    engine VARCHAR(16),
+    protocol VARCHAR(32),
+    display_name VARCHAR(48),
+    client_name VARCHAR(112),
+    credential_protected VARCHAR(4096),
+    is_enabled BOOLEAN,
+    expires_at TIMESTAMPTZ
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT p.engine, p.protocol, p.display_name, p.client_name,
+           p.credential_protected, p.is_enabled, p.expires_at
+      FROM public.socksdeck_protocol_clients AS p
+     WHERE p.protocol_client_id = p_protocol_client_id
+       AND p.tenant_id = NULLIF(current_setting('socksdeck.tenant_id', TRUE), '')::uuid;
+$$;
+
+REVOKE ALL ON FUNCTION public.socksdeck_get_protocol_client_credential(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.socksdeck_get_protocol_client_credential(UUID)
+    TO socksdeck_runtime;
+
+GRANT CREATE ON SCHEMA public TO socksdeck_protocol_configurator;
+ALTER FUNCTION public.socksdeck_get_protocol_client_credential(UUID)
+    OWNER TO socksdeck_protocol_configurator;
+REVOKE CREATE ON SCHEMA public FROM socksdeck_protocol_configurator;
