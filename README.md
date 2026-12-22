@@ -36,6 +36,7 @@ The Stage 0 architecture and security baseline is documented here:
 - [SocksDeck BAT compatibility baseline](docs/compatibility/socksdeck-bat.md)
 - [Legacy source review and reuse policy](docs/compatibility/legacy-source-review.md)
 - [Development environment baseline](docs/operations/development-environment.md)
+- [VPS deployment and recovery runbook (draft)](docs/operations/vps-deployment-recovery.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
