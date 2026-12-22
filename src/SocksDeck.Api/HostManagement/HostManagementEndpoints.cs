@@ -17,6 +17,8 @@ public static class HostManagementEndpoints
             HostdClient hostd,
             CancellationToken cancellationToken) =>
         {
+            if (!hostd.IsStandalone)
+                return Results.NotFound();
             try
             {
                 var result = await hostd.ListAsync(cancellationToken);
@@ -54,6 +56,8 @@ public static class HostManagementEndpoints
             System.Security.Claims.ClaimsPrincipal principal,
             CancellationToken cancellationToken) =>
         {
+            if (!hostd.IsStandalone)
+                return Results.NotFound();
             if (!HostdClient.IsMutableUnit(unit) ||
                 operation is not ("start" or "stop" or "restart"))
                 return Results.BadRequest(new { error = "host_service_operation_not_allowlisted" });
