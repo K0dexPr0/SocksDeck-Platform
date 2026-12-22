@@ -8,6 +8,11 @@ on:
       - "v*"
     paths:
       - ".github/workflows/release-packaging.yml"
+      - "src/SocksDeck.Agent/**"
+      - "src/SocksDeck.Api/**"
+      - "deploy/**"
+      - "database/**"
+      - "docs/operations/stage-1v-control-plane-installation.md"
   workflow_dispatch:
 
 concurrency:
