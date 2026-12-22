@@ -38,7 +38,7 @@ By default, binaries and the service unit are removed while the local node ident
 
     sudo bash deploy/linux/uninstall.sh --purge-data
 
-Revoke the node in the control panel separately before purging a permanently retired device.
+The dedicated Linux service account/group are preserved even with --purge-data to avoid deleting a pre-existing OS identity. Revoke the node in the control panel separately before purging a permanently retired device.
 
 ## Windows
 
