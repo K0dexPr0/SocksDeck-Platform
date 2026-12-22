@@ -31,7 +31,7 @@ public static class AgentCommandDispatcher
                 "enroll" => await EnrollAsync(args, keyStore, stateStore),
                 "recover" => Recover(args, keyStore, stateStore),
                 "status" => ShowStatus(keyStore, stateStore),
-                "run" => await RunAgentAsync(keyStore, stateStore),
+                "run" => await RunAgentAsync(),
                 _ => UnknownCommand()
             };
         }
@@ -194,27 +194,8 @@ public static class AgentCommandDispatcher
         return 0;
     }
 
-    private static async Task<int> RunAgentAsync(AgentKeyStore keyStore, AgentStateStore stateStore)
-    {
-        using var client = CreateHttpClient(
-            ValidateServerUri(stateStore.Load().ServerUrl));
-        using var cancellation = new CancellationTokenSource();
-        ConsoleCancelEventHandler handler = (_, eventArgs) =>
-        {
-            eventArgs.Cancel = true;
-            cancellation.Cancel();
-        };
-        Console.CancelKeyPress += handler;
-        try
-        {
-            var runner = new AgentRunner(client, keyStore, stateStore);
-            return await runner.RunAsync(cancellation.Token);
-        }
-        finally
-        {
-            Console.CancelKeyPress -= handler;
-        }
-    }
+    private static Task<int> RunAgentAsync() =>
+        AgentHost.RunAsync();
 
     private static HttpClient CreateHttpClient(Uri serverUri)
     {
