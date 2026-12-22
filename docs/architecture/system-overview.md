@@ -115,7 +115,7 @@ DNS changes must be scoped to a dedicated subdomain and must not require changin
 - [x] Initial technology baseline documented.
 - [x] Node connectivity and offline behavior specified.
 - [x] Core domain entities and desired-state workflow specified.
-- [ ] Legacy BAT source and behavior captured as a regression baseline.
+- [x] Legacy BAT source and behavior captured as a regression baseline (automated regression execution remains pending).
 - [ ] Original repositories' licenses and third-party dependencies reviewed.
 - [ ] Threat model reviewed and security acceptance criteria agreed.
 - [ ] Initial deployment and recovery runbooks drafted.
