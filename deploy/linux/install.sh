@@ -197,6 +197,10 @@ for state_file in agent-key.p8 agent.json; do
     echo "Refusing symbolic link in agent data directory: $state_path" >&2
     exit 1
   fi
+  if [[ -e "$state_path" && ! -f "$state_path" ]]; then
+    echo "Agent state path exists but is not a regular file: $state_path" >&2
+    exit 1
+  fi
   if [[ -f "$state_path" ]]; then
     chown "$SERVICE_USER:$SERVICE_GROUP" "$state_path"
     chmod 0600 "$state_path"
