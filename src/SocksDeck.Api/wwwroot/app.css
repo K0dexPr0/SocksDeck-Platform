@@ -98,6 +98,15 @@ tbody tr:last-child td { border-bottom: 0; }
 .empty-icon { width: 48px; height: 48px; display: grid; place-items: center; margin: 0 auto 16px; color: var(--accent); border: 1px solid #2d5663; border-radius: 14px; font-size: 24px; }
 .enrollment-form { display: grid; grid-template-columns: minmax(220px, 1fr) 160px auto; gap: 12px; align-items: end; }
 .field { display: grid; gap: 7px; }
+.proxy-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.proxy-form { display: grid; align-content: start; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8,18,27,.35); }
+.proxy-form h3 { margin: 0 0 2px; }
+.proxy-options { display: flex; flex-wrap: wrap; gap: 18px; }
+.proxy-options label { display: inline-flex; align-items: center; gap: 8px; }
+.proxy-options input[type="checkbox"] { width: 16px; min-height: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.proxy-subsection { margin-top: 24px; }
+.proxy-subsection .section-heading { margin-bottom: 8px; }
+
 .role-chip { border: 1px solid #365568; color: var(--accent); border-radius: 999px; padding: 6px 10px; font-size: 9px; font-weight: 800; letter-spacing: .1em; }
 .token-result { margin-top: 18px; padding: 16px; border: 1px solid rgba(82,199,216,.3); border-radius: 12px; background: rgba(82,199,216,.06); display: grid; gap: 12px; }
 .token-result p { margin: 4px 0 0; }
