@@ -210,6 +210,7 @@
 
   async function loadThreeProxy() {
     show(byId("proxy-card"), true);
+    show(byId("proxy-user-form"), currentRole === "owner" || currentRole === "admin");
     show(byId("proxy-error"), false);
     try {
       proxyStatus = await api("/api/v1/tenant/proxy/3proxy/status", {}, selectedTenantId);
@@ -338,6 +339,9 @@
 
   async function loadProtocolClients() {
     show(byId("protocols-card"), true);
+    const canManageProtocols = currentRole === "owner" || currentRole === "admin";
+    show(byId("xray-client-form"), canManageProtocols);
+    show(byId("singbox-client-form"), canManageProtocols);
     show(byId("protocols-error"), false);
     try {
       const status = await api("/api/v1/tenant/protocols/status", {}, selectedTenantId);
