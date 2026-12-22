@@ -53,6 +53,7 @@ internal static class PostgresServiceOperationStoreTests
         await TenantIsolationTests.RunAsync(factory);
 
         await VerifyLocalOwnerBootstrapAsync(factory);
+        await VerifyHostServiceAuditAsync(factory);
 
         Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
     }
@@ -101,6 +102,7 @@ internal static class PostgresServiceOperationStoreTests
         {
             tenantReset.CommandText = """
                 DROP FUNCTION IF EXISTS socksdeck_bootstrap_local_owner(UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR);
+                DROP TABLE IF EXISTS socksdeck_host_service_audit CASCADE;
                 DROP TABLE IF EXISTS socksdeck_local_auth_bootstrap CASCADE;
                 DROP TABLE IF EXISTS socksdeck_local_accounts CASCADE;
                 DROP FUNCTION IF EXISTS socksdeck_record_agent_telemetry(UUID, BYTEA, JSONB);
@@ -238,6 +240,15 @@ internal static class PostgresServiceOperationStoreTests
         localAuthMigration.CommandText = await File.ReadAllTextAsync(localAuthMigrationPath);
         Console.WriteLine("Applying PostgreSQL migration 010 (local owner bootstrap)...");
         await localAuthMigration.ExecuteNonQueryAsync();
+
+        var hostServiceAuditMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "011_stage_2b_host_service_management.sql");
+        if (!File.Exists(hostServiceAuditMigrationPath))
+            throw new FileNotFoundException("Host service audit migration file was not found.", hostServiceAuditMigrationPath);
+        await using var hostServiceAuditMigration = connection.CreateCommand();
+        hostServiceAuditMigration.CommandText = await File.ReadAllTextAsync(hostServiceAuditMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 011 (host service audit)...");
+        await hostServiceAuditMigration.ExecuteNonQueryAsync();
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
@@ -385,6 +396,55 @@ internal static class PostgresServiceOperationStoreTests
         validateRealSession.Parameters.AddWithValue("security_stamp", ownerSecurityStamp);
         Check(await validateRealSession.ExecuteScalarAsync() is true,
             "session validation accepts the correct installation identity and security stamp");
+    }
+
+    private static async Task VerifyHostServiceAuditAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using (var setApiRole = connection.CreateCommand())
+        {
+            setApiRole.CommandText = "SET ROLE socksdeck_api;";
+            await setApiRole.ExecuteNonQueryAsync();
+        }
+
+        var eventId = Guid.NewGuid();
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = """
+                INSERT INTO socksdeck_host_service_audit (
+                    event_id, occurred_at, actor_issuer, actor_subject,
+                    operation, service_name, reason, outcome, detail_code
+                ) VALUES (
+                    @event_id, now(), 'urn:socksdeck:test', 'test-owner',
+                    'restart', 'nginx.service', 'CI audit test', 'requested', NULL
+                );
+                """;
+            insert.Parameters.AddWithValue("event_id", eventId);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        await using (var read = connection.CreateCommand())
+        {
+            read.CommandText = "SELECT count(*) FROM socksdeck_host_service_audit WHERE event_id = @event_id;";
+            read.Parameters.AddWithValue("event_id", eventId);
+            Check(Convert.ToInt64(await read.ExecuteScalarAsync()) == 1,
+                "API role can read append-only host service audit events");
+        }
+
+        var updateRejected = false;
+        try
+        {
+            await using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE socksdeck_host_service_audit SET outcome = 'succeeded' WHERE event_id = @event_id;";
+            update.Parameters.AddWithValue("event_id", eventId);
+            await update.ExecuteNonQueryAsync();
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        {
+            updateRejected = true;
+        }
+        Check(updateRejected, "API role cannot alter append-only host service audit events");
     }
 
     private static async Task<Guid> ReadInstallationIdAsync(TestConnectionFactory factory)
