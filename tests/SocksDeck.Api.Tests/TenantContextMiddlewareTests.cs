@@ -14,9 +14,16 @@ internal static class TenantContextMiddlewareTests
         var middleware = new TenantContextMiddleware(httpContext =>
         {
             nextCalled = true;
-            Check(requestContext.IsResolved, "tenant context exists before endpoint authorization and execution");
-            Check(requestContext.Membership.TenantId == authorizedTenantId,
-                "middleware binds the database-verified tenant membership");
+            if (httpContext.Request.Path.StartsWithSegments("/api/v1/tenant"))
+            {
+                Check(requestContext.IsResolved, "tenant context exists before endpoint authorization and execution");
+                Check(requestContext.Membership.TenantId == authorizedTenantId,
+                    "middleware binds the database-verified tenant membership");
+            }
+            else
+            {
+                Check(!requestContext.IsResolved, "non-tenant endpoints do not receive tenant context");
+            }
             return Task.CompletedTask;
         });
 
