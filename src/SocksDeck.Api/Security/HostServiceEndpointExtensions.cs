@@ -35,6 +35,7 @@ public static class HostServiceEndpointExtensions
             }
         })
         .RequireAuthorization("SocksDeckPlatformHostServicesRead")
+        .RequireRateLimiting("host-operations")
         .WithName("ListManagedHostServices");
 
         group.MapGet("/audit", async (
@@ -54,6 +55,7 @@ public static class HostServiceEndpointExtensions
             }
         })
         .RequireAuthorization("SocksDeckPlatformHostServicesRead")
+        .RequireRateLimiting("host-operations")
         .WithName("ListHostServiceAudit");
 
         group.MapPost("/{serviceName}/{operation}", async (
