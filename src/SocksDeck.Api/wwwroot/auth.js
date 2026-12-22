@@ -7,6 +7,9 @@ window.SocksDeckAuth = (() => {
   let accessToken = null;
   let expiresAt = 0;
   let idTokenClaims = null;
+  let authMode = null;
+  let localClaims = null;
+  let csrfToken = null;
 
   function base64UrlEncode(bytes) {
     let binary = "";
@@ -46,6 +49,9 @@ window.SocksDeckAuth = (() => {
     accessToken = null;
     expiresAt = 0;
     idTokenClaims = null;
+    authMode = null;
+    localClaims = null;
+    csrfToken = null;
   }
 
   async function getDiscovery() {
@@ -200,6 +206,7 @@ window.SocksDeckAuth = (() => {
       accessToken = tokens.access_token;
       expiresAt = Date.now() + (tokens.expires_in * 1000);
       idTokenClaims = claims;
+      authMode = "oidc";
       window.history.replaceState({}, window.document.title, window.location.pathname);
       return true;
     } catch (errorDuringCallback) {
@@ -214,11 +221,69 @@ window.SocksDeckAuth = (() => {
   }
 
   function isAuthenticated() {
-    return Boolean(accessToken && expiresAt > Date.now() + 15000);
+    return authMode === "local" || Boolean(accessToken && expiresAt > Date.now() + 15000);
   }
 
   function getClaims() {
-    return idTokenClaims;
+    return authMode === "local" ? localClaims : idTokenClaims;
+  }
+
+  async function refreshCsrfToken() {
+    const response = await fetch("/api/v1/local-auth/csrf", {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" }
+    });
+    if (!response.ok) throw new Error("No fue posible inicializar la protección de sesión.");
+    const payload = await response.json();
+    if (!payload.requestToken) throw new Error("El servidor no devolvió el token de protección CSRF.");
+    csrfToken = payload.requestToken;
+  }
+
+  async function checkLocalSession() {
+    const response = await fetch("/api/v1/local-auth/session", {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" }
+    });
+    if (!response.ok) return false;
+    localClaims = await response.json();
+    authMode = "local";
+    await refreshCsrfToken();
+    return true;
+  }
+
+  async function postLocalCredentials(path, payload) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error"
+    });
+    if (!response.ok) {
+      let detail = null;
+      try { detail = await response.json(); } catch (_) { }
+      if (response.status === 429) throw new Error("Demasiados intentos. Espera antes de volver a intentarlo.");
+      if (response.status === 401) throw new Error("Correo o contraseña incorrectos.");
+      if (response.status === 409) throw new Error("La configuración inicial ya fue completada o existe un conflicto.");
+      if (response.status >= 500) throw new Error("El servicio de autenticación no está disponible.");
+      throw new Error(detail && detail.error === "invalid_local_bootstrap_request"
+        ? "Revisa el correo, la contraseña y los datos de la instalación."
+        : "No fue posible completar la autenticación.");
+    }
+    if (!await checkLocalSession()) throw new Error("El servidor no pudo establecer la sesión segura.");
+  }
+
+  async function loginLocal(email, password) {
+    await postLocalCredentials("/api/v1/local-auth/login", { email, password });
+  }
+
+  async function bootstrapLocal(email, password, tenantSlug, tenantDisplayName) {
+    await postLocalCredentials("/api/v1/local-auth/bootstrap", {
+      email, password, tenantSlug, tenantDisplayName
+    });
   }
 
   async function apiFetch(path, options, tenantId) {
@@ -229,9 +294,26 @@ window.SocksDeckAuth = (() => {
     }
     const requestOptions = options || {};
     const headers = new Headers(requestOptions.headers || {});
-    headers.set("Authorization", "Bearer " + accessToken);
     headers.set("Accept", "application/json");
     if (tenantId) headers.set("X-SocksDeck-Tenant", tenantId);
+
+    if (authMode === "local") {
+      const method = String(requestOptions.method || "GET").toUpperCase();
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+        if (!csrfToken) await refreshCsrfToken();
+        headers.set("X-SocksDeck-CSRF", csrfToken);
+      }
+      const response = await fetch(path, {
+        ...requestOptions,
+        headers: headers,
+        cache: "no-store",
+        credentials: "same-origin"
+      });
+      if (response.status === 401) clearLocalSession();
+      return response;
+    }
+
+    headers.set("Authorization", "Bearer " + accessToken);
     const response = await fetch(path, {
       ...requestOptions,
       headers: headers,
@@ -242,7 +324,22 @@ window.SocksDeckAuth = (() => {
     return response;
   }
 
-  function logout() {
+  async function logout() {
+    if (authMode === "local") {
+      try {
+        if (!csrfToken) await refreshCsrfToken();
+        await fetch("/api/v1/local-auth/logout", {
+          method: "POST",
+          headers: { "X-SocksDeck-CSRF": csrfToken, "Accept": "application/json" },
+          cache: "no-store",
+          credentials: "same-origin"
+        });
+      } finally {
+        clearLocalSession();
+        window.location.replace("/");
+      }
+      return;
+    }
     clearLocalSession();
     window.location.replace("/");
   }
@@ -250,6 +347,9 @@ window.SocksDeckAuth = (() => {
   return {
     configure: configure,
     login: login,
+    loginLocal: loginLocal,
+    bootstrapLocal: bootstrapLocal,
+    checkLocalSession: checkLocalSession,
     handleCallback: handleCallback,
     isAuthenticated: isAuthenticated,
     getClaims: getClaims,
