@@ -44,12 +44,16 @@ rollback() {
   if [[ "$CREATED_DATA" -eq 1 ]]; then rm -rf -- "$DATA_DIR"; fi
   if [[ "$DATA_PREEXISTED" -eq 0 && "$CREATED_USER" -eq 1 ]]; then userdel "$SERVICE_USER" >/dev/null 2>&1 || true; fi
   if [[ "$DATA_PREEXISTED" -eq 0 && "$CREATED_GROUP" -eq 1 ]]; then groupdel "$SERVICE_GROUP" >/dev/null 2>&1 || true; fi
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
-    systemctl daemon-reload >/dev/null 2>&1 || true
+  local systemd_state=""
+  if command -v systemctl >/dev/null 2>&1; then
+    systemd_state="$(systemctl is-system-running 2>/dev/null || true)"
+    case "$systemd_state" in
+      running|degraded|starting|maintenance) systemctl daemon-reload >/dev/null 2>&1 || true ;;
+    esac
   fi
-  exit "$status"
 }
-trap rollback ERR
+trap rollback EXIT
+trap 'exit 130' INT TERM
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -194,11 +198,11 @@ UNIT_SOURCE="$SCRIPT_DIR/../systemd/socksdeck-agent.service.example"
 install -m 0644 "$UNIT_SOURCE" "$UNIT_PATH"
 CREATED_UNIT=1
 
-if systemctl is-system-running >/dev/null 2>&1; then
-  systemctl daemon-reload
-else
-  echo "systemd is installed but not running in this environment; run systemctl daemon-reload after boot."
-fi
+SYSTEMD_STATE="$(systemctl is-system-running 2>/dev/null || true)"
+case "$SYSTEMD_STATE" in
+  running|degraded|starting|maintenance) systemctl daemon-reload ;;
+  *) echo "systemd is installed but not running in this environment; run systemctl daemon-reload after boot." ;;
+esac
 
 SUCCESS=1
 echo "SocksDeck Agent installed."
