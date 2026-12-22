@@ -20,6 +20,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_agent_enroller') THEN
         CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_agent_authenticator') THEN
+        CREATE ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
+    END IF;
 END
 $;
 
@@ -28,9 +31,11 @@ GRANT USAGE, CREATE ON SCHEMA public TO socksdeck_migrator;
 
 ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
+ALTER ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
 GRANT socksdeck_runtime TO socksdeck_api;
 GRANT socksdeck_identity_resolver TO socksdeck_migrator;
 GRANT socksdeck_agent_enroller TO socksdeck_migrator;
+GRANT socksdeck_agent_authenticator TO socksdeck_migrator;
 
 -- The database administrator must separately:
 -- 1. Create the dedicated SocksDeck database.
@@ -42,5 +47,5 @@ GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 --    Its BYPASSRLS capability is restricted to the two SECURITY DEFINER resolver functions;
 --    it has only SELECT on tenant/membership tables and INSERT+SELECT on external identities.
 -- 7. Apply migrations 003–007 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
--- 8. Keep both resolver/enroller roles NOLOGIN and never grant them to socksdeck_api.
---    socksdeck_agent_enroller may SELECT/UPDATE enrollment tokens and INSERT nodes/audit rows only.
+-- 8. Keep resolver/enroller/authenticator roles NOLOGIN and never grant them to socksdeck_api.
+--    socksdeck_agent_enroller may SELECT/UPDATE enrollment tokens and INSERT nodes/audit rows only. socksdeck_agent_authenticator may SELECT/UPDATE node heartbeat fields and maintain replay nonces only.
