@@ -10,6 +10,7 @@ on:
       - "v*"
     paths:
       - ".github/workflows/release-packaging.yml"
+      - "install.sh"
       - "src/SocksDeck.Agent/**"
       - "src/SocksDeck.Api/**"
       - "deploy/**"
