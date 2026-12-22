@@ -10,6 +10,8 @@
   let pendingLifecycle = null;
   let proxyUsers = [];
   let proxyStatus = null;
+  let protocolClients = [];
+  let lastProtocolShareLink = "";
 
   function show(element, visible) {
     element.classList.toggle("hidden", !visible);
@@ -109,6 +111,7 @@
     await loadNodes();
     await loadHostServices();
     await loadThreeProxy();
+    await loadProtocolClients();
     show(byId("enrollment-card"), currentRole === "owner" || currentRole === "admin");
   }
 
@@ -326,6 +329,150 @@
         ? "Usuario guardado; el motor proxy está pendiente de sincronización."
         : "Usuario proxy creado y configurado.", pending);
       await loadThreeProxy();
+    } catch (error) {
+      notify(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function loadProtocolClients() {
+    show(byId("protocols-card"), true);
+    show(byId("protocols-error"), false);
+    try {
+      const status = await api("/api/v1/tenant/protocols/status", {}, selectedTenantId);
+      setText("xray-engine-status", "Estado: " + status.xray.status + " · TCP " + status.xray.port);
+      setText("singbox-engine-status", "Estado: " + status.singBox.status + " · TCP/UDP " + status.singBox.port);
+    } catch (error) {
+      setText("xray-engine-status", "Estado no disponible.");
+      setText("singbox-engine-status", "Estado no disponible.");
+      setText("protocols-error", error.message);
+      show(byId("protocols-error"), true);
+    }
+    try {
+      protocolClients = await api("/api/v1/tenant/protocols/clients", {}, selectedTenantId);
+      renderProtocolClients();
+    } catch (error) {
+      protocolClients = [];
+      renderProtocolClients();
+      setText("protocols-error", "No fue posible cargar los clientes: " + error.message);
+      show(byId("protocols-error"), true);
+    }
+  }
+
+  function renderProtocolClients() {
+    const body = byId("protocol-clients-body");
+    body.replaceChildren();
+    protocolClients.forEach((client) => {
+      const row = document.createElement("tr");
+      const engine = document.createElement("td");
+      engine.textContent = client.engine === "xray"
+        ? "Xray · VLESS + REALITY"
+        : "sing-box · Shadowsocks 2022";
+      const name = document.createElement("td");
+      name.textContent = client.displayName + " (" + client.clientName + ")";
+      const state = document.createElement("td");
+      const expired = client.expiresAt && new Date(client.expiresAt).getTime() <= Date.now();
+      const badge = document.createElement("span");
+      badge.className = "status " + (client.isEnabled && !expired ? "status-online" : "status-offline");
+      badge.textContent = expired ? "Vencido" : client.isEnabled ? "Activo" : "Deshabilitado";
+      state.appendChild(badge);
+      const expiry = document.createElement("td");
+      expiry.textContent = client.expiresAt ? formatDate(client.expiresAt) : "Sin vencimiento";
+      const actionsCell = document.createElement("td");
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      if (currentRole === "owner" || currentRole === "admin") {
+        const share = document.createElement("button");
+        share.type = "button";
+        share.className = "button button-small button-secondary";
+        share.textContent = "Enlace";
+        share.addEventListener("click", async () => {
+          try {
+            const result = await api("/api/v1/tenant/protocols/clients/" +
+              encodeURIComponent(client.protocolClientId) + "/share-link", {}, selectedTenantId);
+            showProtocolShareLink(result.shareLink);
+          } catch (error) { notify(error.message, true); }
+        });
+        actions.appendChild(share);
+
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "button button-small button-secondary";
+        toggle.textContent = client.isEnabled ? "Deshabilitar" : "Habilitar";
+        toggle.addEventListener("click", async () => {
+          try {
+            const result = await api("/api/v1/tenant/protocols/clients/" +
+              encodeURIComponent(client.protocolClientId) +
+              (client.isEnabled ? "/disable" : "/enable"), { method: "POST" }, selectedTenantId);
+            notify(result && result.configuration === "pending_reconciliation"
+              ? "Cambio guardado; los motores están pendientes de sincronización."
+              : "Estado del cliente actualizado.",
+              Boolean(result && result.configuration === "pending_reconciliation"));
+            await loadProtocolClients();
+          } catch (error) { notify(error.message, true); }
+        });
+        actions.appendChild(toggle);
+
+        const rotate = document.createElement("button");
+        rotate.type = "button";
+        rotate.className = "button button-small button-secondary";
+        rotate.textContent = "Rotar credencial";
+        rotate.addEventListener("click", async () => {
+          if (!window.confirm("La credencial anterior dejará de funcionar. ¿Continuar?")) return;
+          try {
+            const result = await api("/api/v1/tenant/protocols/clients/" +
+              encodeURIComponent(client.protocolClientId) + "/rotate-credential",
+              { method: "POST" }, selectedTenantId);
+            if (result && result.shareLink) showProtocolShareLink(result.shareLink);
+            notify(result && result.configuration === "pending_reconciliation"
+              ? "Credencial guardada; sincronización pendiente."
+              : "Credencial rotada. Comparte el nuevo enlace con el cliente.",
+              Boolean(result && result.configuration === "pending_reconciliation"));
+            await loadProtocolClients();
+          } catch (error) { notify(error.message, true); }
+        });
+        actions.appendChild(rotate);
+      }
+      actionsCell.appendChild(actions);
+      row.append(engine, name, state, expiry, actionsCell);
+      body.appendChild(row);
+    });
+    show(byId("protocol-clients-empty"), protocolClients.length === 0);
+    show(byId("protocol-clients-table"), protocolClients.length > 0);
+  }
+
+  function showProtocolShareLink(link) {
+    lastProtocolShareLink = link || "";
+    byId("protocol-share-link").value = lastProtocolShareLink;
+    show(byId("protocol-share-result"), Boolean(lastProtocolShareLink));
+  }
+
+  async function createProtocolClient(event, engine) {
+    event.preventDefault();
+    const isXray = engine === "xray";
+    const nameId = isXray ? "xray-client-name" : "singbox-client-name";
+    const expiryId = isXray ? "xray-client-expires" : "singbox-client-expires";
+    const button = byId(isXray ? "xray-client-create" : "singbox-client-create");
+    button.disabled = true;
+    const expiryValue = byId(expiryId).value;
+    const expiresAt = expiryValue ? new Date(expiryValue).toISOString() : null;
+    const endpoint = isXray
+      ? "/api/v1/tenant/protocols/xray/vless-reality/clients"
+      : "/api/v1/tenant/protocols/sing-box/shadowsocks-2022/clients";
+    try {
+      const result = await api(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: byId(nameId).value.trim(), expiresAt: expiresAt })
+      }, selectedTenantId);
+      byId(isXray ? "xray-client-form" : "singbox-client-form").reset();
+      if (result && result.shareLink) showProtocolShareLink(result.shareLink);
+      notify(result && result.configuration === "pending_reconciliation"
+        ? "Cliente guardado; configuración pendiente. Usa «Enlace» cuando termine la sincronización."
+        : "Cliente creado. Copia y entrega el enlace de conexión.",
+        Boolean(result && result.configuration === "pending_reconciliation"));
+      await loadProtocolClients();
     } catch (error) {
       notify(error.message, true);
     } finally {
@@ -679,6 +826,20 @@
   byId("host-services-refresh").addEventListener("click", loadHostServices);
   byId("proxy-refresh").addEventListener("click", loadThreeProxy);
   byId("proxy-user-form").addEventListener("submit", createProxyUser);
+  byId("protocols-refresh").addEventListener("click", loadProtocolClients);
+  byId("xray-client-form").addEventListener("submit", (event) => createProtocolClient(event, "xray"));
+  byId("singbox-client-form").addEventListener("submit", (event) => createProtocolClient(event, "sing-box"));
+  byId("protocol-share-copy").addEventListener("click", async () => {
+    if (!lastProtocolShareLink) return;
+    try {
+      await navigator.clipboard.writeText(lastProtocolShareLink);
+      notify("Enlace copiado al portapapeles.", false);
+    } catch (error) {
+      byId("protocol-share-link").focus();
+      byId("protocol-share-link").select();
+      notify("Selecciona el enlace y cópialo manualmente.", false);
+    }
+  });
 
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
