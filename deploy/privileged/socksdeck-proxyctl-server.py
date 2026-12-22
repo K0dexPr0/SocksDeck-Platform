@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Narrow root helper for SocksDeck's 3proxy password hashing and config reload."""
+import grp
 import json
 import os
 import re
@@ -76,17 +77,35 @@ def validate_users(users):
     return normalized
 
 
-def atomic_write(path, content, group_name="socksdeck-proxy"):
-    os.makedirs(CONFIG_DIR, mode=0o750, exist_ok=True)
-    os.chown(CONFIG_DIR, 0, __import__("grp").getgrnam(group_name).gr_gid)
-    os.chmod(CONFIG_DIR, 0o750)
+def ensure_config_directory():
+    try:
+        os.mkdir(CONFIG_DIR, 0o750)
+    except FileExistsError:
+        pass
+    directory_fd = os.open(
+        CONFIG_DIR,
+        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+    )
+    try:
+        metadata = os.fstat(directory_fd)
+        if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != 0 or
+                metadata.st_mode & 0o022):
+            raise PermissionError("proxy_config_directory_must_be_root_owned_and_not_writable")
+        os.fchown(directory_fd, 0, grp.getgrnam("socksdeck-proxy").gr_gid)
+        os.fchmod(directory_fd, 0o750)
+    finally:
+        os.close(directory_fd)
+
+
+def atomic_write(path, content):
+    ensure_config_directory()
+    group_id = grp.getgrnam("socksdeck-proxy").gr_gid
     descriptor, temporary = tempfile.mkstemp(prefix=".socksdeck-proxy-", dir=CONFIG_DIR)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        group_id = __import__("grp").getgrnam(group_name).gr_gid
         os.chown(temporary, 0, group_id)
         os.chmod(temporary, 0o640)
         os.replace(temporary, path)
@@ -101,6 +120,7 @@ def atomic_write(path, content, group_name="socksdeck-proxy"):
 
 
 def get_dummy_hash():
+    ensure_config_directory()
     try:
         descriptor = os.open(DUMMY_HASH_PATH, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         try:
@@ -152,7 +172,8 @@ def apply_config(request):
     if (not isinstance(socks_port, int) or isinstance(socks_port, bool) or
             not 1024 <= socks_port <= 65535 or
             not isinstance(http_port, int) or isinstance(http_port, bool) or
-            not 1024 <= http_port <= 65535 or socks_port == http_port):
+            not 1024 <= http_port <= 65535 or
+            socks_port != 1080 or http_port != 3128):
         raise ValueError("invalid_proxy_listener_ports")
 
     users = validate_users(request["users"])
@@ -193,10 +214,9 @@ def apply_config(request):
             "changed": False,
         }
 
-    atomic_write(USERS_PATH, users_content)
-    atomic_write(CONFIG_PATH, config_content)
-
     try:
+        atomic_write(USERS_PATH, users_content)
+        atomic_write(CONFIG_PATH, config_content)
         active = run_systemctl("is-active", "--quiet", "socksdeck-3proxy.service").returncode == 0
         operation = "restart" if active else "start"
         started = run_systemctl(operation, "socksdeck-3proxy.service")
