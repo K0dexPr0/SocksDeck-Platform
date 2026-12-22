@@ -2,19 +2,24 @@ using Npgsql;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
+using SocksDeck.Api.Tenancy;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
 builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
+builder.Services.AddSocksDeckTenantAuthorization();
 
 var app = builder.Build();
 var authentication = app.Services.GetRequiredService<AuthenticationConfigurationStatus>();
+var persistence = app.Services.GetRequiredService<PostgresPersistenceStatus>();
 
 if (authentication.Configured)
 {
     app.UseAuthentication();
+    if (persistence.Configured)
+        app.UseMiddleware<TenantContextMiddleware>();
     app.UseAuthorization();
 }
 
@@ -61,6 +66,29 @@ else
         Results.Json(new { status = "unavailable", reason = "authentication_not_configured" },
             statusCode: StatusCodes.Status503ServiceUnavailable))
         .WithName("GetHostInventoryUnavailable").WithTags("Host").AllowAnonymous();
+}
+
+if (authentication.Configured && persistence.Configured)
+{
+    var tenantApi = app.MapGroup("/api/v1/tenant")
+        .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
+
+    tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
+    {
+        tenantId = tenant.Membership.TenantId,
+        slug = tenant.Membership.Slug,
+        displayName = tenant.Membership.DisplayName,
+        role = tenant.Membership.Role
+    }))
+    .WithName("GetCurrentTenantContext").WithTags("Tenant");
+}
+else
+{
+    app.MapGet("/api/v1/tenant/context", () =>
+        Results.Json(new { status = "unavailable", reason = !authentication.Configured
+            ? "authentication_not_configured" : "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .WithName("GetTenantContextUnavailable").WithTags("Tenant").AllowAnonymous();
 }
 
 app.Run();
