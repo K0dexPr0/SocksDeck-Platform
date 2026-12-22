@@ -46,12 +46,14 @@ systemctl is-system-running >/dev/null 2>&1 || {
   [[ "$state" == "degraded" ]] || { echo "error=systemd_not_running" >&2; exit 3; }
 }
 [[ ! -e "$UNIT" ]] || { echo "error=service_unit_already_exists; refusing_to_overwrite" >&2; exit 4; }
-[[ ! -e "$PREFIX/SocksDeck.Agent" ]] || { echo "error=agent_binary_already_exists; use_upgrade_workflow" >&2; exit 4; }
-
-if ! getent group socksdeck-agent >/dev/null; then groupadd --system socksdeck-agent; fi
-if ! id socksdeck-agent >/dev/null 2>&1; then
-  useradd --system --gid socksdeck-agent --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin socksdeck-agent
+[[ ! -e "$PREFIX" ]] || { echo "error=install_directory_already_exists; use_upgrade_workflow" >&2; exit 4; }
+[[ ! -e "$DATA" ]] || { echo "error=agent_data_directory_already_exists; refusing_to_adopt_identity" >&2; exit 4; }
+if getent group socksdeck-agent >/dev/null || id socksdeck-agent >/dev/null 2>&1; then
+  echo "error=service_account_already_exists; refusing_to_reuse_unverified_account" >&2
+  exit 4
 fi
+groupadd --system socksdeck-agent
+useradd --system --gid socksdeck-agent --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin socksdeck-agent
 install -d -o root -g root -m 0755 "$PREFIX"
 install -d -o socksdeck-agent -g socksdeck-agent -m 0700 "$DATA"
 install -o root -g root -m 0755 "$BINARY" "$PREFIX/SocksDeck.Agent"
