@@ -150,6 +150,7 @@ public sealed class ProtocolEngineService
     private readonly ProtocolEngineExecutor _executor;
     private readonly IDataProtector _protector;
     private readonly string _publicHost;
+    private readonly SemaphoreSlim _reconcileGate = new(1, 1);
 
     public ProtocolEngineService(
         ISocksDeckDbConnectionFactory connections,
@@ -356,34 +357,42 @@ public sealed class ProtocolEngineService
     public async Task<ProtocolEngineRuntimeInfo> ReconcileAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _connections.OpenConnectionAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT engine, protocol, client_name, credential_protected
-              FROM public.socksdeck_protocol_config_snapshot();
-            """;
-        var xray = new List<XrayVlessClientConfig>();
-        var singBox = new List<SingBoxShadowsocksUserConfig>();
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        await _reconcileGate.WaitAsync(cancellationToken);
+        try
         {
-            while (await reader.ReadAsync(cancellationToken))
+            await using var connection = await _connections.OpenConnectionAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT engine, protocol, client_name, credential_protected
+                  FROM public.socksdeck_protocol_config_snapshot();
+                """;
+            var xray = new List<XrayVlessClientConfig>();
+            var singBox = new List<SingBoxShadowsocksUserConfig>();
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
             {
-                var engine = reader.GetString(0);
-                var protocol = reader.GetString(1);
-                var clientName = reader.GetString(2);
-                var credential = _protector.Unprotect(reader.GetString(3));
-                if (engine == "xray" && protocol == VlessProtocol)
-                    xray.Add(new XrayVlessClientConfig(credential, clientName));
-                else if (engine == "sing-box" && protocol == ShadowsocksProtocol)
-                    singBox.Add(new SingBoxShadowsocksUserConfig(clientName, credential));
-                else
-                    throw new InvalidOperationException("Unsupported protocol client record in configuration snapshot.");
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    var engine = reader.GetString(0);
+                    var protocol = reader.GetString(1);
+                    var clientName = reader.GetString(2);
+                    var credential = _protector.Unprotect(reader.GetString(3));
+                    if (engine == "xray" && protocol == VlessProtocol)
+                        xray.Add(new XrayVlessClientConfig(credential, clientName));
+                    else if (engine == "sing-box" && protocol == ShadowsocksProtocol)
+                        singBox.Add(new SingBoxShadowsocksUserConfig(clientName, credential));
+                    else
+                        throw new InvalidOperationException("Unsupported protocol client record in configuration snapshot.");
+                }
             }
-        }
 
-        var xrayResult = await _executor.ApplyXrayVlessAsync(xray, cancellationToken);
-        var singBoxResult = await _executor.ApplySingBoxShadowsocksAsync(singBox, cancellationToken);
-        return new ProtocolEngineRuntimeInfo(xrayResult, singBoxResult);
+            var xrayResult = await _executor.ApplyXrayVlessAsync(xray, cancellationToken);
+            var singBoxResult = await _executor.ApplySingBoxShadowsocksAsync(singBox, cancellationToken);
+            return new ProtocolEngineRuntimeInfo(xrayResult, singBoxResult);
+        }
+        finally
+        {
+            _reconcileGate.Release();
+        }
     }
 
     public string BuildShareLink(
