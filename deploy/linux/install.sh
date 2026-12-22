@@ -123,7 +123,7 @@ elif command -v yum >/dev/null 2>&1; then PACKAGE_MANAGER="yum"
 elif command -v zypper >/dev/null 2>&1; then PACKAGE_MANAGER="zypper"
 fi
 
-for command_name in systemctl useradd groupadd getent install cp find chmod chown; do
+for command_name in systemctl useradd groupadd getent install cp find chmod chown awk; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "Required system command is missing: $command_name" >&2
     exit 1
