@@ -320,7 +320,23 @@ public static class ProxyManagementEndpoints
     {
         await using var session = await resolver.OpenTenantSessionAsync(
             issuer, subject, tenantId, cancellationToken);
-        var result = await proxies.ReconcileAsync(session, tenantId, cancellationToken);
+        HostServiceResponse result;
+        try
+        {
+            result = await proxies.ReconcileAsync(session, tenantId, cancellationToken);
+        }
+        catch (SocketException)
+        {
+            result = new HostServiceResponse(false, "host_operations_broker_unavailable");
+        }
+        catch (IOException)
+        {
+            result = new HostServiceResponse(false, "host_operations_broker_unavailable");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            result = new HostServiceResponse(false, "host_operations_broker_timeout");
+        }
         await session.CommitAsync(cancellationToken);
         return result;
     }
