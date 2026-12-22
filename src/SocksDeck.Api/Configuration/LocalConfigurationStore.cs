@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SocksDeck.Api.Configuration;
@@ -128,6 +129,148 @@ public sealed class LocalConfigurationStore
         await WriteAtomicallyAsync(_configurationPath, bytes, cancellationToken);
     }
 
+    /// <summary>
+    /// Creates a protected, fixed-location recovery snapshot of the current validated
+    /// configuration. The caller cannot choose a backup path.
+    /// </summary>
+    public async Task<LocalConfigurationBackupResult> CreateRecoveryBackupAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(_configurationPath))
+            throw new FileNotFoundException("SocksDeck configuration was not found.", _configurationPath);
+
+        var content = await File.ReadAllBytesAsync(_configurationPath, cancellationToken);
+        ValidateConfigurationBytes(content);
+
+        var contentSha256 = Convert.ToHexString(SHA256.HashData(content));
+        var envelope = new LocalConfigurationBackupDocument
+        {
+            BackupSchemaVersion = 1,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            ContentSha256 = contentSha256,
+            ContentBase64 = Convert.ToBase64String(content)
+        };
+
+        var backupBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
+        await WriteAtomicallyAsync(_configurationPath + ".recovery", backupBytes, cancellationToken);
+
+        return new LocalConfigurationBackupResult(
+            envelope.CreatedAtUtc,
+            contentSha256,
+            content.Length,
+            _configurationPath + ".recovery");
+    }
+
+    /// <summary>
+    /// Restores only the fixed recovery snapshot, after checking its expected SHA-256,
+    /// envelope integrity and configuration schema. The current file is preserved
+    /// at a fixed pre-restore path before the atomic replacement.
+    /// </summary>
+    public async Task<LocalConfigurationRestoreResult> RestoreRecoveryBackupAsync(
+        string expectedContentSha256,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(expectedContentSha256) ||
+            expectedContentSha256.Length != 64 ||
+            !expectedContentSha256.All(Uri.IsHexDigit))
+            throw new ArgumentException("A 64-character SHA-256 fingerprint is required.", nameof(expectedContentSha256));
+
+        var backupPath = _configurationPath + ".recovery";
+        if (!File.Exists(backupPath))
+            throw new FileNotFoundException("SocksDeck recovery backup was not found.", backupPath);
+
+        var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken);
+        LocalConfigurationBackupDocument envelope;
+        try
+        {
+            envelope = JsonSerializer.Deserialize<LocalConfigurationBackupDocument>(backupBytes, JsonOptions)
+                ?? throw new InvalidDataException("SocksDeck recovery backup is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException("SocksDeck recovery backup is not valid JSON.", exception);
+        }
+
+        if (envelope.BackupSchemaVersion != 1 ||
+            string.IsNullOrWhiteSpace(envelope.ContentSha256) ||
+            envelope.ContentSha256.Length != 64 ||
+            !envelope.ContentSha256.All(Uri.IsHexDigit) ||
+            string.IsNullOrWhiteSpace(envelope.ContentBase64))
+            throw new InvalidDataException("SocksDeck recovery backup metadata is invalid.");
+
+        byte[] content;
+        try
+        {
+            content = Convert.FromBase64String(envelope.ContentBase64);
+        }
+        catch (FormatException exception)
+        {
+            throw new InvalidDataException("SocksDeck recovery backup payload is invalid.", exception);
+        }
+
+        var actualSha256 = Convert.ToHexString(SHA256.HashData(content));
+        var expectedBytes = Convert.FromHexString(expectedContentSha256);
+        var envelopeHashBytes = Convert.FromHexString(envelope.ContentSha256);
+        var actualHashBytes = Convert.FromHexString(actualSha256);
+
+        if (!CryptographicOperations.FixedTimeEquals(actualHashBytes, expectedBytes) ||
+            !CryptographicOperations.FixedTimeEquals(actualHashBytes, envelopeHashBytes))
+            throw new InvalidDataException("SocksDeck recovery backup SHA-256 verification failed.");
+
+        ValidateConfigurationBytes(content);
+
+        string? preRestoreSha256 = null;
+        if (File.Exists(_configurationPath))
+        {
+            var currentBytes = await File.ReadAllBytesAsync(_configurationPath, cancellationToken);
+            preRestoreSha256 = Convert.ToHexString(SHA256.HashData(currentBytes));
+            await WriteAtomicallyAsync(_configurationPath + ".pre-restore", currentBytes, cancellationToken);
+        }
+
+        await WriteAtomicallyAsync(_configurationPath, content, cancellationToken);
+
+        return new LocalConfigurationRestoreResult(
+            actualSha256,
+            preRestoreSha256,
+            _configurationPath);
+    }
+
+    private static void ValidateConfigurationBytes(byte[] bytes)
+    {
+        LocalConfigurationDocument document;
+        try
+        {
+            document = JsonSerializer.Deserialize<LocalConfigurationDocument>(bytes, JsonOptions)
+                ?? throw new InvalidDataException("SocksDeck configuration is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException("SocksDeck configuration is not valid JSON.", exception);
+        }
+
+        SocksDeckLocalConfiguration configuration;
+        if (document.SchemaVersion == 0)
+        {
+            configuration = new SocksDeckLocalConfiguration(
+                CurrentSchemaVersion,
+                document.InstanceId is { } id && id != Guid.Empty ? id : Guid.NewGuid(),
+                document.DataDirectory ?? throw new InvalidDataException("The legacy configuration has no dataDirectory."));
+        }
+        else if (document.SchemaVersion == CurrentSchemaVersion)
+        {
+            configuration = new SocksDeckLocalConfiguration(
+                document.SchemaVersion,
+                document.InstanceId ?? Guid.Empty,
+                document.DataDirectory ?? string.Empty);
+        }
+        else
+        {
+            throw new InvalidDataException($"Unsupported SocksDeck configuration schema version: {document.SchemaVersion}.");
+        }
+
+        Validate(configuration);
+    }
+
     private static void Validate(SocksDeckLocalConfiguration configuration)
     {
         if (configuration.SchemaVersion != CurrentSchemaVersion)
@@ -199,7 +342,17 @@ public sealed class LocalConfigurationStore
         public Guid? InstanceId { get; init; }
         public string? DataDirectory { get; init; }
     }
+
+    private sealed class LocalConfigurationBackupDocument
+    {
+        public int BackupSchemaVersion { get; init; }
+        public DateTimeOffset CreatedAtUtc { get; init; }
+        public string ContentSha256 { get; init; } = string.Empty;
+        public string ContentBase64 { get; init; } = string.Empty;
+    }
 }
 
 public sealed record SocksDeckLocalConfiguration(int SchemaVersion, Guid InstanceId, string DataDirectory);
 public sealed record LocalConfigurationLoadResult(SocksDeckLocalConfiguration Configuration, bool RequiresMigration);
+public sealed record LocalConfigurationBackupResult(DateTimeOffset CreatedAtUtc, string ContentSha256, int ContentLength, string BackupPath);
+public sealed record LocalConfigurationRestoreResult(string RestoredContentSha256, string? PreRestoreContentSha256, string ConfigurationPath);
