@@ -23,14 +23,14 @@ Uninstall removes the service and binaries but preserves enrollment data by defa
 Run elevated PowerShell with a published `win-x64` or `win-arm64` bundle:
 
 ```powershell
-.\Install-Agent.ps1 -PayloadDirectory .\publish
+.\deploy\installer\windows\Install-Agent.ps1 -PayloadDirectory .
 & "$env:ProgramFiles\SocksDeck\Agent\SocksDeck.Agent.exe" enroll https://panel.example.com node-name
 Start-Service SocksDeckAgent
 ```
 
 The Windows service runs as LocalService, matching the agent key store's protected ACL. Enrollment is separate; the service is created in Manual start mode and is not started until enrollment completes.
 
-Uninstall preserves `%ProgramData%\SocksDeck\Agent` by default. Use `-Purge` only when intentionally destroying the node identity.
+Uninstall preserves `%ProgramData%\SocksDeck\Agent` by default. Use `-Purge` only when intentionally destroying the node identity. The installer and uninstaller are included under `deploy/installer/windows/` in the extracted bundle.
 
 ## Safety and current limitations
 
