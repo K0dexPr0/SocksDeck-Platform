@@ -1,0 +1,11 @@
+# Only non-core services managed through the SocksDeck platform UI.
+# SSH, networking, firewall, PostgreSQL, Caddy and the SocksDeck API are excluded.
+apache2.service
+nginx.service
+docker.service
+containerd.service
+fail2ban.service
+redis-server.service
+3proxy.service
+xray.service
+sing-box.service
