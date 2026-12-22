@@ -79,7 +79,8 @@ CREATE OR REPLACE FUNCTION socksdeck_bootstrap_local_owner(
 ) RETURNS TABLE (
     installation_id UUID,
     account_id UUID,
-    issuer VARCHAR(512)
+    issuer VARCHAR(512),
+    security_stamp UUID
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -147,7 +148,9 @@ BEGIN
            initialized_at = now()
      WHERE singleton = TRUE;
 
-    RETURN QUERY SELECT v_installation_id, p_account_id, v_issuer;
+    RETURN QUERY SELECT v_installation_id, p_account_id, v_issuer, a.security_stamp
+      FROM public.socksdeck_local_accounts AS a
+     WHERE a.account_id = p_account_id;
 END;
 $$;
 
