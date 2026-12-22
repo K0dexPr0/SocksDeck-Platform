@@ -156,10 +156,22 @@ internal static class PostgresServiceOperationStoreTests
             "database", "migrations", "007_stage_1k_agent_enrollment.sql");
         if (!File.Exists(agentEnrollmentMigrationPath))
             throw new FileNotFoundException("Agent enrollment migration file was not found.", agentEnrollmentMigrationPath);
-        await using var agentEnrollmentMigration = connection.CreateCommand();
-        agentEnrollmentMigration.CommandText = await File.ReadAllTextAsync(agentEnrollmentMigrationPath);
-        Console.WriteLine("Applying PostgreSQL migration 007...");
-        await agentEnrollmentMigration.ExecuteNonQueryAsync();
+        var agentEnrollmentSql = await File.ReadAllTextAsync(agentEnrollmentMigrationPath);
+        var agentEnrollmentStatements = agentEnrollmentSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var agentEnrollmentStatementNumber = 0;
+        foreach (var statement in agentEnrollmentStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            agentEnrollmentStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 007 statement {agentEnrollmentStatementNumber}...");
+            await using var agentEnrollmentCommand = connection.CreateCommand();
+            agentEnrollmentCommand.CommandText = commandText;
+            await agentEnrollmentCommand.ExecuteNonQueryAsync();
+        }
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
