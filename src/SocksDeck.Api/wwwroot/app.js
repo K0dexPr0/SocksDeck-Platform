@@ -8,6 +8,8 @@
   let currentRole = null;
   let nodes = [];
   let pendingLifecycle = null;
+  let proxyUsers = [];
+  let proxyStatus = null;
 
   function show(element, visible) {
     element.classList.toggle("hidden", !visible);
@@ -106,6 +108,7 @@
     currentRole = context.role;
     await loadNodes();
     await loadHostServices();
+    await loadThreeProxy();
     show(byId("enrollment-card"), currentRole === "owner" || currentRole === "admin");
   }
 
@@ -200,6 +203,129 @@
     });
     show(byId("host-services-empty"), hostServices.length === 0);
     show(byId("host-services-table"), hostServices.length > 0);
+  }
+
+  async function loadThreeProxy() {
+    show(byId("proxy-card"), true);
+    show(byId("proxy-error"), false);
+    try {
+      proxyStatus = await api("/api/v1/tenant/proxy/3proxy/status", {}, selectedTenantId);
+      const state = proxyStatus.status === "active" ? "Activo" :
+        proxyStatus.status === "not_installed" ? "No instalado" : "Inactivo";
+      setText("proxy-status", "3proxy: " + state + " · SOCKS5 TCP " +
+        proxyStatus.socks5Port + " · HTTP CONNECT TCP " + proxyStatus.httpConnectPort);
+      const host = window.location.hostname;
+      setText("proxy-endpoints", "SOCKS5: " + host + ":" + proxyStatus.socks5Port +
+        " · HTTP CONNECT: " + host + ":" + proxyStatus.httpConnectPort);
+    } catch (error) {
+      proxyStatus = null;
+      setText("proxy-status", "Estado del motor no disponible.");
+      setText("proxy-endpoints", "");
+      setText("proxy-error", error.message);
+      show(byId("proxy-error"), true);
+    }
+
+    try {
+      proxyUsers = await api("/api/v1/tenant/proxy/3proxy/users", {}, selectedTenantId);
+      renderProxyUsers();
+    } catch (error) {
+      proxyUsers = [];
+      renderProxyUsers();
+      setText("proxy-error", "No fue posible cargar los usuarios proxy: " + error.message);
+      show(byId("proxy-error"), true);
+    }
+  }
+
+  function renderProxyUsers() {
+    const body = byId("proxy-users-body");
+    body.replaceChildren();
+    proxyUsers.forEach((user) => {
+      const row = document.createElement("tr");
+      const display = document.createElement("td");
+      display.textContent = user.displayUsername;
+      const credential = document.createElement("td");
+      credential.textContent = user.proxyUsername;
+      const state = document.createElement("td");
+      const status = document.createElement("span");
+      const expired = user.expiresAt && new Date(user.expiresAt).getTime() <= Date.now();
+      status.className = "status " + (user.isEnabled && !expired ? "status-online" : "status-offline");
+      status.textContent = expired ? "Vencido" : user.isEnabled ? "Activo" : "Deshabilitado";
+      state.appendChild(status);
+      const expiry = document.createElement("td");
+      expiry.textContent = user.expiresAt ? formatDate(user.expiresAt) : "Sin vencimiento";
+      const actionsCell = document.createElement("td");
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      if (currentRole === "owner" || currentRole === "admin") {
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "button button-small button-secondary";
+        toggle.textContent = user.isEnabled ? "Deshabilitar" : "Habilitar";
+        toggle.addEventListener("click", async () => {
+          try {
+            await api("/api/v1/tenant/proxy/3proxy/users/" + encodeURIComponent(user.proxyUserId) +
+              (user.isEnabled ? "/disable" : "/enable"), { method: "POST" }, selectedTenantId);
+            notify("Estado del usuario proxy actualizado.", false);
+            await loadThreeProxy();
+          } catch (error) { notify(error.message, true); }
+        });
+        actions.appendChild(toggle);
+
+        const rotate = document.createElement("button");
+        rotate.type = "button";
+        rotate.className = "button button-small button-secondary";
+        rotate.textContent = "Cambiar contraseña";
+        rotate.addEventListener("click", async () => {
+          const password = window.prompt("Nueva contraseña (16–128 caracteres):");
+          if (password === null) return;
+          try {
+            await api("/api/v1/tenant/proxy/3proxy/users/" + encodeURIComponent(user.proxyUserId) +
+              "/rotate-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ password: password })
+              }, selectedTenantId);
+            notify("Contraseña actualizada. Configuración del proxy reconciliada.", false);
+            await loadThreeProxy();
+          } catch (error) { notify(error.message, true); }
+        });
+        actions.appendChild(rotate);
+      }
+      actionsCell.appendChild(actions);
+      row.append(display, credential, state, expiry, actionsCell);
+      body.appendChild(row);
+    });
+    show(byId("proxy-users-empty"), proxyUsers.length === 0);
+    show(byId("proxy-users-table"), proxyUsers.length > 0);
+  }
+
+  async function createProxyUser(event) {
+    event.preventDefault();
+    const button = byId("proxy-create");
+    button.disabled = true;
+    const expiresInput = byId("proxy-expires").value;
+    const expiresAt = expiresInput ? new Date(expiresInput).toISOString() : null;
+    try {
+      const result = await api("/api/v1/tenant/proxy/3proxy/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: byId("proxy-username").value.trim(),
+          password: byId("proxy-password").value,
+          expiresAt: expiresAt
+        })
+      }, selectedTenantId);
+      byId("proxy-user-form").reset();
+      const pending = result && result.configuration === "pending_reconciliation";
+      notify(pending
+        ? "Usuario guardado; el motor proxy está pendiente de sincronización."
+        : "Usuario proxy creado y configurado.", pending);
+      await loadThreeProxy();
+    } catch (error) {
+      notify(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function updateStats(items) {
@@ -545,7 +671,7 @@
     catch (error) { setText("dashboard-error", error.message); show(byId("dashboard-error"), true); }
   });
 
-  byId("host-services-refresh").addEventListener("click", loadHostServices);
+  byId("host-services-refresh").addEventListener("click", loadHostServices);\n  byId("proxy-refresh").addEventListener("click", loadThreeProxy);\n  byId("proxy-user-form").addEventListener("submit", createProxyUser);
 
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
