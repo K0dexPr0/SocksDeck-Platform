@@ -9,9 +9,9 @@ The installed agent now reports a bounded host snapshot to the control plane eve
 - Hostname, operating-system description and Linux distribution/version where available.
 - CPU logical-processor count and normalized architecture.
 - Physical memory total and available values.
-- Up to 16 fixed disks/volumes with mount point, filesystem, total bytes and available bytes.
+- Up to 8 fixed disks/volumes with mount point, filesystem, total bytes and available bytes.
 - Network-interface count only; no interface IP or MAC addresses.
-- On Linux systemd hosts, up to 100 running service-unit names. Windows reports systemd as not applicable.
+- On Linux systemd hosts, up to 40 running service-unit names. Windows reports systemd as not applicable.
 
 The agent does not collect process command lines, environment variables, credentials, file contents, public IP addresses or arbitrary host data. Collection is read-only and does not invoke a shell.
 
