@@ -118,7 +118,7 @@ for binary in caddy 3proxy 3proxy_crypt; do
     fail "preexisting_binary_refusing_to_overwrite:$binary" 4
   fi
 done
-[[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
+[[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_refusing_to_overwrite_manual_recovery_required" 4
 [[ ! -e /etc/socksdeck-proxy ]] || fail "preexisting_socksdeck_proxy_configuration_refusing_to_modify_it" 4
 for account in socksdeck-proxy socksdeck-xray socksdeck-sing-box; do
   if getent passwd "$account" >/dev/null 2>&1; then
