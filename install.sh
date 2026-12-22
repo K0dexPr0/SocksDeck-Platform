@@ -165,7 +165,7 @@ groupadd --system socksdeck-hostd
 log "Creating private PostgreSQL CA and loopback server certificate"
 install -d -o root -g root -m 0700 /root/.socksdeck-ca
 install -d -o root -g postgres -m 0750 "$PG_CERT_DIR"
-install -d -o root -g "$SERVICE_GROUP" -m 0750 "$CONFIG_DIR" 2>/dev/null || true
+install -d -o root -g "$SERVICE_GROUP" -m 0750 "$CONFIG_DIR"
 CA_KEY="/root/.socksdeck-ca/ca.key"
 CA_CERT="/etc/socksdeck/postgres-ca.crt"
 SERVER_KEY="$PG_CERT_DIR/server.key"
