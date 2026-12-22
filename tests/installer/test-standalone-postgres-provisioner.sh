@@ -40,9 +40,10 @@ if bash "$SCRIPT" --invalid >/dev/null 2>&1; then
   echo "Unknown argument was accepted." >&2
   exit 1
 fi
-rm -rf "$FIXTURE/database/migrations"
-if bash "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh" --dry-run >/dev/null 2>&1; then
-  echo "Provisioner accepted a missing migrations directory." >&2
+rm "$FIXTURE/database/migrations/008_stage_1l_signed_agent_heartbeat.sql"
+if bash "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh" --dry-run > "$TMP/missing-migration.out" 2>&1; then
+  echo "Provisioner accepted an incomplete migration set." >&2
   exit 1
 fi
+grep -q 'error=required_migration_missing:008_stage_1l_signed_agent_heartbeat.sql' "$TMP/missing-migration.out"
 echo "Standalone PostgreSQL provisioner tests passed."
