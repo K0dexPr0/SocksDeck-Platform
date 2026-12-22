@@ -60,7 +60,7 @@ public sealed class ProtocolEngineExecutor(IConfiguration configuration)
             throw new ProtocolEngineExecutorUnavailableException();
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
         try
         {
             var payload = JsonSerializer.SerializeToUtf8Bytes(
