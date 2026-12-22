@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
-using System.IO;
 using System.Runtime.Versioning;
 
 namespace SocksDeck.Agent.Security;
@@ -28,7 +26,7 @@ public sealed class AgentKeyStore
 
     public AgentKeyStore(string? rootPath = null)
     {
-        RootPath = rootPath ?? GetDefaultRootPath();
+        RootPath = Path.GetFullPath(rootPath ?? GetDefaultRootPath());
     }
 
     public string RootPath { get; }
@@ -53,8 +51,14 @@ public sealed class AgentKeyStore
                 ? pkcs8PrivateKey.ToArray()
                 : throw new PlatformNotSupportedException("SocksDeck Agent currently supports Windows and Linux.");
 
-        WriteSecureFile(PrivateKeyPath, storedBytes);
-        CryptographicOperations.ZeroMemory(storedBytes);
+        try
+        {
+            WriteSecureFile(PrivateKeyPath, storedBytes);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(storedBytes);
+        }
     }
 
     public ECDsa LoadPrivateKey()
@@ -99,6 +103,17 @@ public sealed class AgentKeyStore
             throw new PlatformNotSupportedException("SocksDeck Agent currently supports Windows and Linux.");
 
         EnsureSecureDirectory();
+        var fullPath = Path.GetFullPath(path);
+        var rootPrefix = RootPath.EndsWith(Path.DirectorySeparatorChar)
+            ? RootPath
+            : RootPath + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(rootPrefix, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new ArgumentException("Secure state files must remain inside the agent data directory.", nameof(path));
+        if (File.Exists(fullPath) &&
+            (File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("SocksDeck Agent refuses to replace a reparse-point file.");
+
         var temporaryPath = Path.Combine(RootPath, ".socksdeck-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
@@ -126,15 +141,20 @@ public sealed class AgentKeyStore
         if (!File.Exists(path))
             throw new FileNotFoundException("SocksDeck Agent state file is missing.", path);
 
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("SocksDeck Agent refuses to read a reparse-point key or state file.");
+        if (!Directory.Exists(RootPath) ||
+            (File.GetAttributes(RootPath) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("SocksDeck Agent refuses reparse-point or missing data paths.");
 
         if (OperatingSystem.IsLinux())
         {
-            var mode = File.GetUnixFileMode(path);
-            var forbidden = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-                            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-            if ((mode & forbidden) != 0)
+            var directoryMode = File.GetUnixFileMode(RootPath);
+            var fileMode = File.GetUnixFileMode(path);
+            var sharedPermissions = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+                                    UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+            if ((directoryMode & sharedPermissions) != 0)
+                throw new UnauthorizedAccessException("Agent data directory permissions must be owner-only (0700).");
+            if ((fileMode & sharedPermissions) != 0 || (fileMode & UnixFileMode.UserExecute) != 0)
                 throw new UnauthorizedAccessException("Agent key/state file permissions must be owner-only (0600).");
         }
 
@@ -190,11 +210,11 @@ public sealed class AgentKeyStore
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "DPAPI could not protect the agent key.");
 
             try { return CopyBlob(outputBlob); }
-            finally { LocalFree(outputBlob.Data); }
+            finally { ZeroAndLocalFree(outputBlob); }
         }
         finally
         {
-            Marshal.FreeHGlobal(inputBlob.Data);
+            ZeroAndFreeHGlobal(inputBlob.Data, inputBlob.Length);
         }
     }
 
@@ -248,6 +268,20 @@ public sealed class AgentKeyStore
         var pointer = Marshal.AllocHGlobal(bytes.Length);
         Marshal.Copy(bytes, 0, pointer, bytes.Length);
         return new DataBlob { Length = bytes.Length, Data = pointer };
+    }
+
+    private static void ZeroAndFreeHGlobal(IntPtr pointer, int length)
+    {
+        if (pointer == IntPtr.Zero) return;
+        if (length > 0) Marshal.Copy(new byte[length], 0, pointer, length);
+        Marshal.FreeHGlobal(pointer);
+    }
+
+    private static void ZeroAndLocalFree(DataBlob blob)
+    {
+        if (blob.Data == IntPtr.Zero) return;
+        if (blob.Length > 0) Marshal.Copy(new byte[blob.Length], 0, blob.Data, blob.Length);
+        LocalFree(blob.Data);
     }
 
     private static byte[] CopyBlob(DataBlob blob)
