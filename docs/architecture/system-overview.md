@@ -119,8 +119,8 @@ DNS changes must be scoped to a dedicated subdomain and must not require changin
 - [x] Windows CI integrity check passed against the original BAT SHA-256; runtime regression matrix remains pending.
 - [ ] Full license and third-party dependency review completed (initial repository metadata/file-name scan documented; redistribution clearance remains unresolved).
 - [x] Static Stage 0 security review and acceptance gates documented.
-- [ ] Threat model accepted by project owner; implementation-level security tests remain pending.
+- [x] Threat model and security baseline accepted by project owner on 2026-12-22; implementation-level security tests remain pending.
 - [x] Initial VPS deployment and recovery runbook drafted (environment-specific approval and execution remain pending).
 - [x] Development toolchain and repository conventions documented; clean-machine verification remains pending.
 
-Stage 1 implementation should begin only after the remaining Stage 0 items have been resolved or explicitly accepted as tracked risks.
+Stage 1 repository implementation is authorized under ADR 0002. Remaining Stage 0 items—licensing/provenance, BAT runtime regression and clean-machine verification—remain tracked gates. Production deployment and public exposure remain prohibited until their applicable acceptance criteria pass.
