@@ -1,126 +1,91 @@
-# Stage 0 — Architecture baseline
+# SocksDeck Platform — System architecture
 
-**Status:** Proposed baseline for review  
+**Status:** Accepted architectural direction; implementation staged and gated
 **Last updated:** 2026-12-22
 
-## 1. Purpose
+## 1. Product purpose
 
-SocksDeck Platform will provide a secure management layer for proxy services running on Linux VPS nodes and managed Windows devices. It has two deployment modes:
+SocksDeck is a **VPS Administration Manager (ADM)** with a web control panel. It is intended to be installed on a management VPS and used to administer one or many VPS servers, their proxy services, protocols, credentials, users, devices and operational health.
 
-- **Standalone VPS:** local administration and proxy services on one Linux node.
-- **Cloud-managed:** a central control plane coordinates multiple independently operating nodes.
+Two complementary deployment modes are required:
 
-The platform must preserve the useful behavior of the existing SocksDeck BAT while replacing unsafe or non-scalable mechanisms incrementally.
+- **SocksDeck VPS (standalone):** installed on a Linux VPS to manage that server locally, including proxy engines, protocols, users and credentials, certificates, firewall integration, monitoring and service lifecycle.
+- **SocksDeck Cloud (multi-node):** a central installation with a web dashboard to register and administer multiple Linux VPS nodes and Windows devices, including nodes running their own proxy services.
 
-## 2. Architectural boundary
+A single VPS may initially host both the management/control plane and proxy data-plane workloads, subject to resource limits and security boundaries. As deployment grows, these roles can be separated. SocksDeck must never require all client proxy traffic to pass through the central management VPS.
 
-### Control plane
+The existing SocksDeck BAT remains a compatibility requirement and must continue to work during migration.
 
-The control plane owns identity, authorization, desired configuration, orchestration, inventory, audit records and aggregated telemetry. It does not carry ordinary customer proxy traffic.
+## 2. Control plane — management system
 
-Proposed components:
+The installed control plane provides:
 
-- ASP.NET Core API.
-- PostgreSQL persistence.
-- Responsive web dashboard.
-- Authenticated agent communication endpoint using TLS and an outbound agent connection.
-- Caddy as the initial reverse proxy and TLS ingress.
+- Responsive web dashboard and ASP.NET Core API.
+- Authentication, roles, permissions and tenant isolation.
+- VPS/node registration, inventory, health and connectivity status.
+- Proxy service and protocol lifecycle management.
+- User, credential/token, device and access-policy management.
+- Configuration templates, validation, versioning, backup and rollback.
+- Monitoring, logs, usage metrics, audit trail and operational alerts.
+- Agent enrollment, secure command delivery and desired-state reconciliation.
 
-### Data plane
+Initial technology baseline: ASP.NET Core, PostgreSQL, responsive web dashboard, Caddy HTTPS ingress, and authenticated agent communication.
 
-The data plane consists of proxy engines and related services on the VPS or Windows machine that handles the client connection. Traffic should flow directly to that node.
+## 3. Data plane — proxy execution
 
-Candidate engines:
+The data plane runs on the VPS or Windows node that serves the client connection. Client traffic flows directly through the selected node and proxy engine. The control plane configures and monitors these services but is not a mandatory traffic relay.
 
-- 3proxy or another validated engine for HTTP proxy, HTTP CONNECT and SOCKS5.
-- Xray and sing-box for supported protocol families and transports.
+Candidate engine families:
+
+- 3proxy or validated equivalent for HTTP proxy, HTTP CONNECT/HTTPS proxy and SOCKS5.
+- Xray for supported proxy protocols and transports, including VLESS, VMess and Trojan configurations where validated.
+- sing-box for supported proxy protocols and transports.
 - OpenVPN as a separately managed VPN service.
 
-An engine is not considered supported until the platform has tested installation, configuration validation, authentication, isolation, telemetry and lifecycle operations for the exact engine/version combination.
+A protocol is not supported until installation, configuration, authentication, isolation, telemetry and lifecycle tests pass for the exact engine/version. HTTPS proxy (HTTP over TLS / CONNECT) is not synonymous with a separate TLS-based proxy protocol.
 
-## 3. Node connectivity
+## 4. Node topology
 
-Managed agents initiate outbound authenticated TLS connections to the control plane. The design must not require inbound port forwarding on a Windows device's home or office router.
+A managed node may be the same Linux VPS hosting standalone SocksDeck, a separate Linux VPS administered by the central panel, or a Windows machine managed through an agent.
 
-Agent behavior requirements:
+Linux and Windows agents initiate authenticated outbound TLS connections to the control plane. Windows management must not require inbound port forwarding on a home or office router. Managed Linux VPS nodes expose only explicitly required management/agent and proxy ports according to their role and firewall policy.
 
-- Authenticate using a unique, revocable device identity.
-- Reconnect with bounded exponential backoff and jitter.
-- Send heartbeats and health information.
-- Validate and acknowledge desired configuration revisions.
-- Reject unknown, expired or unauthorized commands.
-- Persist only the minimum local state required for safe operation.
-- Continue running the last known-good proxy configuration during temporary control-plane outages.
-- Reconcile safely after reconnect; never apply stale commands blindly.
+Agents use unique, revocable identities, reconnect with bounded backoff, report health, validate versioned instructions and reject unknown, expired or unauthorized operations. During a control-plane outage, proxy services continue with the last known-good configuration and reconcile safely after reconnect.
 
-The agent protocol and command allowlist must be versioned.
+## 5. Management model and workflow
 
-## 4. Core domain model
+Core entities: Tenant, User, Node, Agent identity, Proxy service, Protocol, Credential/token, Device, Session, Usage record and Audit event. These are distinct objects; tenant scope is enforced server-side.
 
-| Entity | Responsibility |
-|---|---|
-| Tenant | Customer or organizational isolation boundary |
-| User | Human identity and assigned roles |
-| Node | Managed VPS or Windows host |
-| Device identity | Revocable identity for one agent installation |
-| Proxy service | Engine instance or listener managed on a node |
-| Credential | Client authentication material |
-| Session | Active connection, only where observable |
-| Usage record | Measured bytes and attribution metadata |
-| Audit event | Record of a security-relevant action |
+For a change, the panel validates permissions and engine capability, stores a versioned desired configuration and audit event, then sends a narrowly scoped instruction. The node validates it, backs up current configuration, applies it through an engine adapter, runs health/exposure checks and reports the applied revision. Failure triggers rollback to the last known-good configuration.
 
-All tenant-owned records must carry a tenant scope or be reachable only through a tenant-scoped parent. Authorization must be enforced server-side, not by dashboard filtering.
+The panel distinguishes desired, pending, applied, failed and unknown states. No arbitrary shell commands are exposed; operations use typed, versioned, allow-listed contracts with validation, expiry, idempotency, replay protection and audit.
 
-A token, device, session and usage record are distinct concepts.
+## 6. Deployment and access
 
-## 5. Desired-state workflow
+The deployable product runs as managed Linux services (systemd and/or a validated container deployment). A typical management VPS installation includes API, dashboard, PostgreSQL, HTTPS reverse proxy and node-management services. Installation, upgrades and removal must be versioned, repeatable, backed up and recoverable.
 
-1. An authorized user changes a setting through the API.
-2. The API validates the request against tenant permissions, policy and supported engine capabilities.
-3. The control plane stores a versioned desired configuration.
-4. The target agent receives a narrowly scoped, authenticated instruction.
-5. The agent validates the configuration locally and creates a backup.
-6. The agent applies the change using an engine-specific adapter.
-7. The agent performs a health check and reports the applied revision.
-8. On failure, the agent restores the last known-good configuration and reports the failure.
+The production web panel is remotely reachable through a dedicated hostname and HTTPS. The API prototype in Stage 1 is deliberately bound to loopback for local development only. This is a temporary development safeguard, not the final deployment topology.
 
-The API must distinguish **desired**, **pending**, **applied**, **failed** and **unknown** states. A successful API request is not proof that a node applied the change.
-
-## 6. Initial technology baseline
-
-| Area | Baseline | Qualification |
-|---|---|---|
-| Control API | ASP.NET Core | Version selection during implementation |
-| Persistence | PostgreSQL | Migrations and tenant isolation required |
-| Agent transport | TLS + SignalR/WebSocket or versioned HTTPS polling | Select after reconnect and delivery tests |
-| Linux service management | systemd | No interactive TUI process as a daemon |
-| Reverse proxy | Caddy | TLS and ingress configuration |
-| Windows agent | .NET Worker Service | Outbound-only management channel |
-| Dashboard | Web application | Framework selection is an implementation decision |
-| Proxy engines | 3proxy/equivalent, Xray, sing-box | Exact support gated by integration tests |
-
-This is a technology baseline, not a claim that these components have been implemented.
-
-## 7. Deployment topology
-
-For the first Cloud deployment, keep the control plane and data plane logically separate. A single VPS may be used for a controlled development environment, but production sizing must account for database, API, dashboard, agent connections and proxy workloads independently.
-
-The previously discussed 2-vCPU/1-GB VPS must not be assumed sufficient for the complete commercial control plane plus database and multiple proxy engines. Measure memory, CPU, connection count and throughput before consolidating roles.
+A managed VPS may run both management and proxy workloads in a small standalone deployment. The previously discussed 2-vCPU/1-GB VPS must be measured before assigning it the complete commercial control plane, database and multiple proxy engines. Capacity limits must be explicit. The control plane must not become a bandwidth relay.
 
 DNS changes must be scoped to a dedicated subdomain and must not require changing the domain's nameservers.
 
-## 8. Stage 0 exit criteria
+## 7. Security gates
 
-- [x] Product modes and control/data-plane boundary documented.
-- [x] Initial technology baseline documented.
-- [x] Node connectivity and offline behavior specified.
-- [x] Core domain entities and desired-state workflow specified.
-- [x] Legacy BAT source and behavior captured as a regression baseline.
-- [x] Windows CI integrity check passed against the original BAT SHA-256; runtime regression matrix remains pending.
-- [ ] Full license and third-party dependency review completed (initial repository metadata/file-name scan documented; redistribution clearance remains unresolved).
-- [x] Static Stage 0 security review and acceptance gates documented.
-- [x] Threat model and security baseline accepted by project owner on 2026-12-22; implementation-level security tests remain pending.
-- [x] Initial VPS deployment and recovery runbook drafted (environment-specific approval and execution remain pending).
-- [x] Development toolchain and repository conventions documented; clean-machine verification remains pending.
+- No unauthenticated public proxy listener.
+- Tenant isolation enforced in API and persistence.
+- Unique node identity, enrollment, rotation and revocation.
+- No secrets in source, logs, URLs or diagnostics.
+- No arbitrary remote shell; only allow-listed operations.
+- Secure web sessions, CSRF protections where applicable, rate limits and audit.
+- Configuration validation, backup, health checks and rollback.
+- Explicit least-privilege firewall policy.
+- No billing until engine-level usage accounting is proven accurate.
 
-Stage 1 repository implementation is authorized under ADR 0002. Remaining Stage 0 items—licensing/provenance, BAT runtime regression and clean-machine verification—remain tracked gates. Production deployment and public exposure remain prohibited until their applicable acceptance criteria pass.
+## 8. Stage boundaries
+
+Repository work and local prototypes are permitted before touching the contracted VPS. This does not mean SocksDeck is intended to remain local-only. The intended end state is an installable VPS administration service with a remotely accessible web panel.
+
+Installation on the contracted VPS is a planned deployment milestone. It will occur after the installer, service account, ports, authentication, backups, rollback, capacity and recovery procedure have been validated and the exact deployment change is approved.
+
+Production exposure and customer workloads remain gated by security and integration acceptance tests.
