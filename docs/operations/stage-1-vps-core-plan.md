@@ -1,96 +1,110 @@
-# Stage 1 — VPS core implementation plan
+# Stage 1 — VPS core and installable management foundation
 
-- **Status:** Authorized; implementation not yet validated
+- **Status:** Authorized; implementation in progress
 - **Date:** 2026-12-22
-- **Branch:** `stage-1/vps-core-foundation`
-- **Scope:** Non-production VPS core foundation
+- **Target OS:** Ubuntu 24.04 LTS, x86-64 initially
+- **Product goal:** Installable VPS Administration Manager with remotely accessible web panel
 
 ## Objective
 
-Build a modular, testable Linux VPS administration core without changing the existing VPS, opening network listeners or installing proxy engines during the initial development slice.
+Build SocksDeck as a real VPS administration product—not merely a local CLI or localhost API. The intended installation runs on a management VPS and provides a web panel to administer that VPS and, as multi-node capabilities are implemented, additional VPS nodes and Windows devices.
 
-The first deliverable is a read-only CLI and diagnostics foundation. Privileged service changes, installers, firewall changes and public proxy listeners are explicitly out of scope for this first slice.
+The first development slices are deliberately read-only/local so the foundations can be validated safely. This is a sequencing decision, not a restriction on the final product. Installation and configuration of the contracted VPS is a planned milestone after installer, security, capacity and recovery checks pass.
+
+## Deployment model
+
+1. **Management VPS:** hosts the control API, web dashboard, persistent database, HTTPS ingress and management services.
+2. **Managed Linux VPS:** runs an authenticated SocksDeck agent and assigned proxy engines. A node may also host the management plane in a small standalone deployment.
+3. **Managed Windows device:** runs an outbound-only agent; the existing BAT remains supported during migration.
+4. **Proxy data plane:** HTTP proxy, HTTPS proxy/HTTP CONNECT, SOCKS5 and additional validated protocols run on the selected node. Customer traffic does not have to transit the central control plane.
 
 ## Stage 1A — Read-only CLI foundation
 
-1. Create a .NET 10 solution with a CLI entry point and separately testable core library.
-2. Define command parsing and stable exit-code conventions.
-3. Implement `version` and `doctor` commands.
-4. Make diagnostics read-only: report OS/runtime information and the availability of required host utilities without modifying the machine.
-5. Ensure diagnostics redact environment values and never print secrets.
-6. Add automated tests for command parsing, output contracts, exit codes and redaction.
-7. Add CI build and test jobs on Linux and Windows.
+- Maintain the existing .NET 10 solution and stable CLI command contract.
+- help, version and doctor remain safe and read-only.
+- Diagnostics never print secrets or execute arbitrary input.
+- CI builds and tests on Linux and Windows.
 
-### Initial command contract
+## Stage 1B — Local control API prototype
 
-| Command | Behavior | Side effects |
-|---|---|---|
-| `socksdeck version` | Prints product and build version | None |
-| `socksdeck doctor` | Reports OS/runtime and required-tool availability | Read-only |
-| `socksdeck help` | Prints supported commands | None |
+- Add ASP.NET Core API to the existing solution.
+- Expose a minimal liveness endpoint.
+- Bind explicitly to 127.0.0.1:5080 during local development.
+- Keep this API free of production claims: no public authentication, tenant management, agent enrollment, proxy provisioning or customer traffic yet.
+- Document how the local prototype transitions into the installed service.
 
-Unknown commands and invalid arguments must return a documented non-zero exit code without executing host commands.
+The loopback binding is temporary for development. The eventual installed product must provide remote HTTPS dashboard/API access through a hardened reverse proxy and authenticated sessions.
 
-## Stage 1B — Safe local state
+## Stage 1C — VPS host inventory and local state
 
-After Stage 1A passes:
+- Define versioned, validated application configuration.
+- Add read-only Linux host inventory: OS, architecture, CPU, memory, disk, network interfaces, systemd and relevant service state.
+- Inspect service status using fixed executable paths and argument arrays.
+- Exclude secrets and sensitive environment values from diagnostics.
+- Test missing tools, permission errors, malformed output and unsupported OS versions.
 
-- Define a versioned configuration schema.
-- Store non-secret application state under an OS-appropriate application directory.
-- Keep secrets out of the initial configuration format.
-- Add schema validation and migration tests.
-- Add atomic write behavior and restrictive file permissions.
-- Add backup/restore primitives with integrity verification and path-traversal protection.
+## Stage 1D — Safe local service operations
 
-## Stage 1C — Service inventory (read-only)
-
-- Detect supported systemd services without starting, stopping or modifying them.
-- Inspect process/service status using fixed executable paths and argument arrays.
-- Never construct shell command strings from user input.
-- Add fixtures and tests for missing tools, permission errors and malformed output.
-
-## Stage 1D — Controlled service lifecycle
-
-This phase requires a separate security review before implementation:
+After a dedicated security review:
 
 - Explicit allowlist of supported service identifiers and operations.
-- No arbitrary service name or command execution from untrusted input.
-- Preflight checks and configuration validation.
-- Backup before change; health check after change; rollback on failure.
+- No arbitrary service names or command execution from untrusted input.
+- Preflight checks and engine-specific configuration validation.
+- Protected backup before change; health check after change; rollback on failure.
 - Audit log for every privileged operation.
 - Least-privilege service account and narrowly scoped privileged helper, if required.
 
-## Explicit non-goals for Stage 1A
+## Stage 1E — Installer and system service
 
-- No production deployment or VPS mutation.
-- No public HTTP/API/dashboard endpoint.
+After local behavior and security tests pass:
+
+- Create a versioned, idempotent Ubuntu 24.04 installer and uninstaller.
+- Create dedicated service accounts and restrictive file permissions.
+- Install and manage SocksDeck through systemd.
+- Define safe upgrade, backup, restore and rollback paths.
+- Verify package/download integrity and architecture before installation.
+- Do not silently change existing SSH, firewall, DNS, Caddy or unrelated VPS services.
+- Produce an explicit preflight report and require approval before applying host changes.
+
+## Stage 1F — Web management access
+
+- Evolve the API into an authenticated management service.
+- Add a responsive web dashboard for the installed VPS.
+- Provide secure HTTPS ingress and session protections.
+- Start with host health, service inventory and audited local operations.
+- Keep public proxy listeners closed until a separately reviewed proxy-service stage.
+- Do not claim multi-tenant or multi-node management until those controls exist and pass tests.
+
+## Boundaries for the current local development slice
+
+- No production deployment or mutation of the contracted VPS from the current prototype branch.
+- No public API/dashboard listener in the local prototype.
 - No public proxy listener or open proxy.
-- No firewall, DNS, nameserver or TLS certificate changes.
-- No Xray, sing-box, 3proxy or OpenVPN installation.
+- No firewall, DNS, nameserver or TLS certificate changes in this development slice.
+- No proxy engine installation in this development slice.
 - No arbitrary shell or remote command execution.
-- No customer accounts, multi-tenancy, billing or payment processing.
+- No customer billing or payment processing.
 - No reuse of unlicensed legacy source code.
+
+These are boundaries for the current slice, not permanent exclusions from the SocksDeck product roadmap.
 
 ## Acceptance criteria
 
-Stage 1A is complete only when:
-
 - [ ] .NET solution builds from a clean checkout with the pinned SDK.
 - [ ] Automated tests pass on Linux and Windows.
-- [ ] `version`, `doctor` and `help` match their documented contracts.
-- [ ] Diagnostics are demonstrably read-only.
-- [ ] No secret values are emitted in normal, verbose or error output.
-- [ ] Invalid input cannot invoke arbitrary host commands.
-- [ ] CI artifacts and test results are available from GitHub Actions.
+- [ ] CLI commands match documented contracts and remain read-only.
+- [ ] API prototype binds only to loopback during local development.
+- [ ] Host inventory is read-only and redacts secrets.
+- [ ] Privileged operations use typed allowlists, backups, validation, rollback and audit.
+- [ ] Installer is repeatable, integrity-checked and tested on disposable Ubuntu 24.04.
+- [ ] Service recovery and upgrade paths are tested before installation on the contracted VPS.
+- [ ] Remote panel requires authenticated HTTPS access and passes web security tests.
 - [ ] Documentation distinguishes implemented behavior from planned behavior.
+
+## Deployment gate for the contracted VPS
+
+The contracted VPS is a real target for SocksDeck installation, not an excluded environment. Before installation, produce a preflight report covering OS, architecture, CPU, memory, disk, existing services, ports, firewall, DNS assumptions, backup and recovery. Review resource fit for control-plane and proxy workloads. Then present the exact changes and rollback plan for approval. Do not change unrelated services or DNS/nameserver settings.
 
 ## Rollback
 
-Stage 1A is repository-only. Revert the feature branch or its pull request; no host rollback is required because no host changes are permitted.
-
-## Outstanding gates
-
-- Legacy source licensing and provenance review.
-- Manual BAT runtime regression on supported Windows versions.
-- Selection of production authentication, agent identity and secret-management mechanisms before their respective implementation stages.
-- Capacity validation before any combined production deployment.
+Repository prototypes can be reverted without host impact. Once an installer exists, rollback must restore the prior service/configuration state and must never remove unrelated VPS data or services.
