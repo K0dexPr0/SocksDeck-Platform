@@ -145,6 +145,8 @@ window.SocksDeckAuth = (() => {
     if (claims.iss !== document.issuer ||
         !audiences.includes(config.clientId) ||
         (audiences.length > 1 && claims.azp !== config.clientId) ||
+        typeof claims.sub !== "string" || claims.sub.length === 0 ||
+        !Number.isFinite(claims.iat) || claims.iat > now + 60 ||
         !Number.isFinite(claims.exp) || claims.exp <= now ||
         (Number.isFinite(claims.nbf) && claims.nbf > now + 60) ||
         claims.nonce !== expectedNonce) {
