@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using SocksDeck.Api.Security;
 
 namespace SocksDeck.Api.Tests;
@@ -37,6 +38,19 @@ internal static class LocalAuthenticationInputValidatorTests
             "tenant display name is accepted");
         Check(!LocalAuthenticationInputValidator.IsTenantDisplayNameAcceptable("   "),
             "empty tenant display name is rejected");
+
+        var passwordHasher = new PasswordHasher<LocalPasswordSubject>();
+        var passwordSubject = new LocalPasswordSubject(Guid.NewGuid());
+        const string samplePassword = "Strong-Unique-Password-2026";
+        var encodedHash = passwordHasher.HashPassword(passwordSubject, samplePassword);
+        Check(encodedHash != samplePassword && encodedHash.Length > 30,
+            "password is stored only as a vetted encoded hash");
+        Check(passwordHasher.VerifyHashedPassword(passwordSubject, encodedHash, samplePassword) ==
+            PasswordVerificationResult.Success,
+            "password hasher accepts the correct password");
+        Check(passwordHasher.VerifyHashedPassword(passwordSubject, encodedHash, "Wrong-Password-2026") ==
+            PasswordVerificationResult.Failed,
+            "password hasher rejects an incorrect password");
     }
 
     private static void Check(bool condition, string description)
