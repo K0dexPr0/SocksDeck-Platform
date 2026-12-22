@@ -3,8 +3,8 @@
 # This script never installs packages, changes services, opens ports or edits files.
 set -eu
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
-DETECT="$ROOT_DIR/linux/detect-platform.sh"
-RESOURCES="$ROOT_DIR/linux/check-resources.sh"
+DETECT="$ROOT_DIR/deploy/installer/linux/detect-platform.sh"
+RESOURCES="$ROOT_DIR/deploy/installer/linux/check-resources.sh"
 fail() { printf 'status=preflight_failed\nerror=%s\n' "$1"; exit 2; }
 [ -x "$DETECT" ] || [ -r "$DETECT" ] || fail "platform_detector_missing"
 [ -r "$RESOURCES" ] || fail "resource_checker_missing"
