@@ -23,7 +23,7 @@ internal static class PostgresPersistenceRegistrationTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [PostgresPersistenceServiceCollectionExtensions.ConnectionStringConfigurationKey] =
-                    "Host=db.example.test;Database=socksdeck;Username=socksdeck_api;Password=secret;SSL Mode=Require;Trust Server Certificate=true"
+                    "Host=db.example.test;Database=socksdeck;Username=socksdeck_api;Password=secret;SSL Mode=Require"
             }).Build();
         var rejected = false;
         try
@@ -34,13 +34,13 @@ internal static class PostgresPersistenceRegistrationTests
         {
             rejected = true;
         }
-        Check(rejected, "PostgreSQL provider rejects non-verified TLS configuration");
+        Check(rejected, "PostgreSQL provider rejects TLS without full certificate and hostname verification");
 
         var secureConfiguration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [PostgresPersistenceServiceCollectionExtensions.ConnectionStringConfigurationKey] =
-                    "Host=db.example.test;Database=socksdeck;Username=socksdeck_api;Password=integration-secret;SSL Mode=VerifyFull;Trust Server Certificate=false"
+                    "Host=db.example.test;Database=socksdeck;Username=socksdeck_api;Password=integration-secret;SSL Mode=VerifyFull"
             }).Build();
         var secureServices = new ServiceCollection();
         secureServices.AddSocksDeckPostgresPersistence(secureConfiguration);
