@@ -285,15 +285,17 @@ internal static class Program
             return new HostdResponse(false, "invalid_proxy_configuration");
 
         var ports = new HashSet<int>();
+        var normalizedListeners = new List<HostdProxyListener>(listeners.Count);
         foreach (var listener in listeners)
         {
             if (listener.Protocol is not ("socks5" or "http_connect") ||
                 listener.Port is < 1024 or > 65535 ||
                 !ports.Add(listener.Port) ||
                 !IPAddress.TryParse(listener.ListenAddress, out var address) ||
-                address.IsIPv4MappedToIPv6 ||
-                address.IsMulticast())
+                IsInvalidListenAddress(address))
                 return new HostdResponse(false, "invalid_proxy_listener");
+
+            normalizedListeners.Add(listener with { ListenAddress = address.ToString() });
         }
 
         var usernames = new HashSet<string>(StringComparer.Ordinal);
@@ -309,7 +311,7 @@ internal static class Program
                 return new HostdResponse(false, "invalid_proxy_client");
         }
 
-        var config = Build3ProxyConfiguration(listeners, clients);
+        var config = Build3ProxyConfiguration(normalizedListeners, clients);
         var configDirectory = Path.GetDirectoryName(ThreeProxyConfigPath)!;
         if (!Directory.Exists(configDirectory))
             return new HostdResponse(false, "proxy_config_directory_missing");
@@ -375,6 +377,16 @@ internal static class Program
             try { File.Delete(tempPath); }
             catch (IOException) { }
         }
+    }
+
+    private static bool IsInvalidListenAddress(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6 || address.IsIPv6Multicast)
+            return true;
+
+        var bytes = address.GetAddressBytes();
+        return address.AddressFamily == AddressFamily.InterNetwork &&
+            ((bytes[0] is >= 224 and <= 239) || bytes.All(value => value == 255));
     }
 
     private static string Build3ProxyConfiguration(
