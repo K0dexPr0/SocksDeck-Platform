@@ -15,13 +15,23 @@ printf '%s\n' 'validation_candidate=true' 'systemd_active=true' 'package_manager
 MOCK
 chmod +x "$FIXTURE/deploy/installer/linux/detect-platform.sh"
 printf '%s\n' '-- role fixture --' > "$FIXTURE/database/provisioning/001_create_roles.example.sql"
-printf '%s\n' '-- migration fixture --' > "$FIXTURE/database/migrations/001_initial.sql"
+for migration in \
+  001_stage_1d_operation_security.sql \
+  002_runtime_role_grants.sql \
+  003_stage_1e_tenant_identity_isolation.sql \
+  004_stage_1g_membership_resolution.sql \
+  005_stage_1i_node_registry.sql \
+  006_stage_1j_enrollment_audit.sql \
+  007_stage_1k_agent_enrollment.sql \
+  008_stage_1l_signed_agent_heartbeat.sql; do
+  printf '%s\n' '-- migration fixture --' > "$FIXTURE/database/migrations/$migration"
+done
 
 HELP_OUTPUT="$(bash "$SCRIPT" --help)"
 grep -q 'does not start the SocksDeck API' <<<"$HELP_OUTPUT"
 DRY_RUN="$(bash "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh" --dry-run)"
 grep -qx 'plan=database:socksdeck' <<<"$DRY_RUN"
-grep -qx 'plan=apply_migrations:1' <<<"$DRY_RUN"
+grep -qx 'plan=apply_migrations:8' <<<"$DRY_RUN"
 grep -qx 'network_listen=disabled_by_this_script' <<<"$DRY_RUN"
 grep -qx 'api_service=not_started' <<<"$DRY_RUN"
 grep -qx 'status=dry_run_validated_inputs_only' <<<"$DRY_RUN"
