@@ -3,6 +3,11 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/deploy/installer/linux/provision-local-postgres.sh"
 bash -n "$SCRIPT"
+grep -q 'SSL Mode=VerifyFull' "$SCRIPT"
+grep -q 'Root Certificate=%s' "$SCRIPT"
+grep -q 'ALTER SYSTEM SET ssl = .on.' "$SCRIPT"
+grep -q 'chmod 0640 "$DB_SECRET_DIR/control-plane.env"' "$SCRIPT"
+grep -q 'chown root:socksdeck-api "$DB_SECRET_DIR/control-plane.env"' "$SCRIPT"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
