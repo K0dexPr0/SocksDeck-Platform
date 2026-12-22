@@ -214,6 +214,7 @@ public static class PostgresSchemaReadiness
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'SELECT')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'INSERT')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'DELETE')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'SELECT')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'INSERT')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'UPDATE')
@@ -227,6 +228,16 @@ public static class PostgresSchemaReadiness
                 SELECT 1 FROM pg_class
                  WHERE oid = to_regclass('public.socksdeck_proxy_clients')
                    AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_proxy_inbounds'
+                   AND policyname = 'socksdeck_proxy_inbounds_tenant_isolation'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_proxy_clients'
+                   AND policyname = 'socksdeck_proxy_clients_tenant_isolation'
             )
             AND has_sequence_privilege('socksdeck_runtime',
                 'public.socksdeck_proxy_clients_counter_index_seq', 'USAGE')
