@@ -93,6 +93,9 @@ public static class PostgresSchemaReadiness
             AND NOT has_schema_privilege('socksdeck_protocol_configurator', 'public', 'CREATE')
             AND has_function_privilege('socksdeck_runtime',
                 to_regprocedure('public.socksdeck_protocol_config_snapshot()'), 'EXECUTE')
+            AND to_regprocedure('public.socksdeck_get_protocol_client_credential(uuid)') IS NOT NULL
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_get_protocol_client_credential(uuid)'), 'EXECUTE')
             AND has_table_privilege('socksdeck_protocol_configurator',
                 to_regclass('public.socksdeck_protocol_clients'), 'SELECT')
             AND NOT has_table_privilege('socksdeck_runtime',
