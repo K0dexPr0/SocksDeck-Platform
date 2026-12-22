@@ -240,6 +240,35 @@ internal static class TenantIsolationTests
         }
         Check(duplicateIssueRejected, "only one active enrollment token can exist for a tenant/node name");
 
+        var concurrentSessionOne = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        var concurrentSessionTwo = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (concurrentSessionOne)
+        await using (concurrentSessionTwo)
+        {
+            async Task<bool> TryIssueConcurrentAsync(TenantDatabaseSession session)
+            {
+                try
+                {
+                    await enrollmentService.IssueAsync(
+                        session, "https://id.example.test/", "user-alpha", "edge-concurrent", 15);
+                    await session.CommitAsync();
+                    return true;
+                }
+                catch (NodeEnrollmentConflictException)
+                {
+                    return false;
+                }
+            }
+
+            var outcomes = await Task.WhenAll(
+                TryIssueConcurrentAsync(concurrentSessionOne),
+                TryIssueConcurrentAsync(concurrentSessionTwo));
+            Check(outcomes.Count(success => success) == 1,
+                "concurrent token issuance for the same tenant/node name has exactly one winner");
+        }
+
         var invalidNameRejected = false;
         var invalidNameSession = await resolver.OpenTenantSessionAsync(
             "https://id.example.test/", "user-alpha", tenantA);
@@ -290,7 +319,7 @@ internal static class TenantIsolationTests
                 "newly registered node records begin in pending state");
             var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
-            Check(tenantATokens == 2, "enrollment-token hashes are visible only within tenant A context");
+            Check(tenantATokens == 3, "enrollment-token hashes are visible only within tenant A context");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
