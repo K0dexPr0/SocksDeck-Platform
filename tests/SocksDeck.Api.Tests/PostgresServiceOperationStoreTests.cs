@@ -79,6 +79,7 @@ internal static class PostgresServiceOperationStoreTests
                 DROP TABLE IF EXISTS socksdeck_tenant_memberships CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenants CASCADE;
                 DROP TABLE IF EXISTS socksdeck_external_identities CASCADE;
+                DROP FUNCTION IF EXISTS socksdeck_list_active_memberships(VARCHAR, VARCHAR);
                 DROP FUNCTION IF EXISTS socksdeck_resolve_external_identity(VARCHAR, VARCHAR);
                 """;
             await tenantReset.ExecuteNonQueryAsync();
@@ -99,6 +100,14 @@ internal static class PostgresServiceOperationStoreTests
         await using var tenantMigration = connection.CreateCommand();
         tenantMigration.CommandText = await File.ReadAllTextAsync(tenantMigrationPath);
         await tenantMigration.ExecuteNonQueryAsync();
+
+        var membershipMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "004_stage_1g_membership_resolution.sql");
+        if (!File.Exists(membershipMigrationPath))
+            throw new FileNotFoundException("Tenant membership migration file was not found.", membershipMigrationPath);
+        await using var membershipMigration = connection.CreateCommand();
+        membershipMigration.CommandText = await File.ReadAllTextAsync(membershipMigrationPath);
+        await membershipMigration.ExecuteNonQueryAsync();
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
