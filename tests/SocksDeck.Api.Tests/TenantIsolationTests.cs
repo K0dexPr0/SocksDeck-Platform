@@ -39,6 +39,13 @@ internal static class TenantIsolationTests
             VALUES (@enrollment_id, @tenant_id, 'edge-03', @token_hash, now() + interval '10 minutes');
             """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantA),
             ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_node_enrollment_tokens
+                (enrollment_id, tenant_id, node_name, token_hash, created_at, expires_at)
+            VALUES (@enrollment_id, @tenant_id, 'edge-expired', @token_hash,
+                    now() - interval '2 hours', now() - interval '1 hour');
+            """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantA),
+            ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
 
         var identityA = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-alpha");
         await ExecuteAsync(connection, transaction, """
@@ -107,9 +114,12 @@ internal static class TenantIsolationTests
             "SELECT count(*) FROM socksdeck_nodes;");
         var hiddenTokensWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+        var hiddenAuditWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_tenant_audit;");
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
         Check(hiddenNodesWithoutContext == 0, "RLS denies node visibility when no tenant context is set");
         Check(hiddenTokensWithoutContext == 0, "RLS denies enrollment-token visibility when no tenant context is set");
+        Check(hiddenAuditWithoutContext == 0, "RLS denies tenant audit visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
@@ -157,6 +167,30 @@ internal static class TenantIsolationTests
         }
         Check(crossTenantNodeWriteRejected, "node RLS rejects cross-tenant writes");
 
+        await using var crossAuditConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
+        await using var crossAuditTransaction = (NpgsqlTransaction)await crossAuditConnection.BeginTransactionAsync();
+        await ExecuteAsync(crossAuditConnection, crossAuditTransaction, "SET LOCAL ROLE socksdeck_runtime;");
+        await SetTenantAsync(crossAuditConnection, crossAuditTransaction, tenantA);
+        var crossTenantAuditWriteRejected = false;
+        try
+        {
+            await ExecuteAsync(crossAuditConnection, crossAuditTransaction, """
+                INSERT INTO socksdeck_tenant_audit
+                    (audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata)
+                VALUES (@audit_id, @tenant_id, @actor_id, 'test.cross_tenant', 'test', @resource_id, '{}'::jsonb);
+                """, ("audit_id", Guid.NewGuid()), ("tenant_id", tenantB),
+                ("actor_id", identityA), ("resource_id", Guid.NewGuid()));
+        }
+        catch (PostgresException exception) when (exception.SqlState == "42501")
+        {
+            crossTenantAuditWriteRejected = true;
+        }
+        finally
+        {
+            await crossAuditTransaction.RollbackAsync();
+        }
+        Check(crossTenantAuditWriteRejected, "tenant audit RLS rejects cross-tenant writes");
+
         var runtimeFactory = new RuntimeRoleConnectionFactory(factory);
         await using (var runtimeReadinessConnection = await runtimeFactory.OpenConnectionAsync())
         {
@@ -164,6 +198,152 @@ internal static class TenantIsolationTests
                 "restricted runtime role can evaluate schema readiness without elevated privileges");
         }
         var resolver = new TenantMembershipResolver(runtimeFactory);
+        var enrollmentService = new NodeEnrollmentTokenService(resolver);
+        IssuedNodeEnrollmentToken issuedEnrollment;
+        var issueSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (issueSession)
+        {
+            issuedEnrollment = await enrollmentService.IssueAsync(
+                issueSession, "https://id.example.test/", "user-alpha", "edge-enroll-01", 15);
+            await issueSession.CommitAsync();
+        }
+
+        Check(issuedEnrollment.Token.Length == 43 &&
+            issuedEnrollment.Token.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'),
+            "enrollment secret is a 256-bit base64url token");
+        Check(issuedEnrollment.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(4) &&
+            issuedEnrollment.ExpiresAt < DateTimeOffset.UtcNow.AddMinutes(16),
+            "enrollment token expiry is bounded by the requested lifetime");
+
+        var decodedToken = DecodeBase64Url(issuedEnrollment.Token);
+        Check(decodedToken.Length == 32, "enrollment token decodes to 32 cryptographically random bytes");
+        var expectedTokenHash = SHA256.HashData(decodedToken);
+
+        var verifyEnrollmentSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (verifyEnrollmentSession)
+        {
+            await using var storedHashCommand = verifyEnrollmentSession.Connection.CreateCommand();
+            storedHashCommand.Transaction = verifyEnrollmentSession.Transaction;
+            storedHashCommand.CommandText = """
+                SELECT token_hash FROM socksdeck_node_enrollment_tokens
+                 WHERE enrollment_id = @enrollment_id;
+                """;
+            AddParameter(storedHashCommand, "enrollment_id", issuedEnrollment.EnrollmentId);
+            var storedHash = (byte[]?)await storedHashCommand.ExecuteScalarAsync();
+            Check(storedHash is not null && storedHash.SequenceEqual(expectedTokenHash),
+                "database stores only SHA-256(token bytes), not the raw enrollment token");
+
+            await using var auditCommand = verifyEnrollmentSession.Connection.CreateCommand();
+            auditCommand.Transaction = verifyEnrollmentSession.Transaction;
+            auditCommand.CommandText = """
+                SELECT count(*) FROM socksdeck_tenant_audit
+                 WHERE tenant_id = @tenant_id
+                   AND actor_identity_id = socksdeck_resolve_external_identity(@issuer, @subject)
+                   AND action = 'node.enrollment_token.created'
+                   AND resource_id = @resource_id
+                   AND metadata::text NOT LIKE '%' || @raw_token || '%';
+                """;
+            AddParameter(auditCommand, "tenant_id", tenantA);
+            AddParameter(auditCommand, "issuer", "https://id.example.test/");
+            AddParameter(auditCommand, "subject", "user-alpha");
+            AddParameter(auditCommand, "resource_id", issuedEnrollment.EnrollmentId);
+            AddParameter(auditCommand, "raw_token", issuedEnrollment.Token);
+            Check(Convert.ToInt32(await auditCommand.ExecuteScalarAsync()) == 1,
+                "tenant audit records actor and enrollment event without storing the raw token");
+        }
+
+        var duplicateIssueRejected = false;
+        var duplicateIssueSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (duplicateIssueSession)
+        {
+            try
+            {
+                await enrollmentService.IssueAsync(
+                    duplicateIssueSession, "https://id.example.test/", "user-alpha", "edge-enroll-01", 15);
+            }
+            catch (NodeEnrollmentConflictException)
+            {
+                duplicateIssueRejected = true;
+            }
+        }
+        Check(duplicateIssueRejected, "only one active enrollment token can exist for a tenant/node name");
+
+        var expiredReplacementSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (expiredReplacementSession)
+        {
+            await enrollmentService.IssueAsync(
+                expiredReplacementSession, "https://id.example.test/", "user-alpha", "edge-expired", 15);
+            await expiredReplacementSession.CommitAsync();
+        }
+
+        var expiredVerificationSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (expiredVerificationSession)
+        {
+            var revokedExpired = await ScalarIntAsync(expiredVerificationSession.Connection, expiredVerificationSession.Transaction, """
+                SELECT count(*) FROM socksdeck_node_enrollment_tokens
+                 WHERE node_name = 'edge-expired' AND revoked_at IS NOT NULL
+                   AND consumed_at IS NULL;
+                """);
+            var activeReplacement = await ScalarIntAsync(expiredVerificationSession.Connection, expiredVerificationSession.Transaction, """
+                SELECT count(*) FROM socksdeck_node_enrollment_tokens
+                 WHERE node_name = 'edge-expired' AND revoked_at IS NULL
+                   AND consumed_at IS NULL AND expires_at > clock_timestamp();
+                """);
+            Check(revokedExpired == 1 && activeReplacement == 1,
+                "expired enrollment token is revoked before a replacement becomes active");
+        }
+
+        var concurrentSessionOne = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        var concurrentSessionTwo = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (concurrentSessionOne)
+        await using (concurrentSessionTwo)
+        {
+            async Task<bool> TryIssueConcurrentAsync(TenantDatabaseSession session)
+            {
+                try
+                {
+                    await enrollmentService.IssueAsync(
+                        session, "https://id.example.test/", "user-alpha", "edge-concurrent", 15);
+                    await session.CommitAsync();
+                    return true;
+                }
+                catch (NodeEnrollmentConflictException)
+                {
+                    return false;
+                }
+            }
+
+            var outcomes = await Task.WhenAll(
+                TryIssueConcurrentAsync(concurrentSessionOne),
+                TryIssueConcurrentAsync(concurrentSessionTwo));
+            Check(outcomes.Count(success => success) == 1,
+                "concurrent token issuance for the same tenant/node name has exactly one winner");
+        }
+
+        var invalidNameRejected = false;
+        var invalidNameSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (invalidNameSession)
+        {
+            try
+            {
+                await enrollmentService.IssueAsync(
+                    invalidNameSession, "https://id.example.test/", "user-alpha", "invalid node name", 15);
+            }
+            catch (ArgumentException)
+            {
+                invalidNameRejected = true;
+            }
+        }
+        Check(invalidNameRejected, "invalid node names are rejected before token creation");
+
         await using (var restrictedConnection = await runtimeFactory.OpenConnectionAsync())
         {
             var directIdentityReadDenied = false;
@@ -197,7 +377,10 @@ internal static class TenantIsolationTests
                 "newly registered node records begin in pending state");
             var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
-            Check(tenantATokens == 1, "enrollment-token hashes are visible only within tenant A context");
+            var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
+                "SELECT count(*) FROM socksdeck_tenant_audit;");
+            Check(tenantATokens == 5, "enrollment-token hashes are visible only within tenant A context");
+            Check(tenantAAudit == 3, "successful token issuances append exactly three tenant audit events");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
@@ -209,7 +392,10 @@ internal static class TenantIsolationTests
                 "node inventory returns only nodes belonging to tenant B");
             var tenantBTokens = await ScalarIntAsync(sessionB.Connection, sessionB.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            var tenantBAudit = await ScalarIntAsync(sessionB.Connection, sessionB.Transaction,
+                "SELECT count(*) FROM socksdeck_tenant_audit;");
             Check(tenantBTokens == 1, "enrollment-token hashes are isolated to tenant B context");
+            Check(tenantBAudit == 0, "tenant audit records are isolated from other organizations");
         }
 
         await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
@@ -248,6 +434,21 @@ internal static class TenantIsolationTests
         await TenantContextMiddlewareTests.RunAsync(resolver, tenantA, tenantB, "user-viewer");
 
         Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, membership resolution, validated tenant selection and transaction-scoped sessions).");
+    }
+
+    private static byte[] DecodeBase64Url(string token)
+    {
+        var base64 = token.Replace('-', '+').Replace('_', '/');
+        base64 += new string('=', (4 - base64.Length % 4) % 4);
+        return Convert.FromBase64String(base64);
+    }
+
+    private static void AddParameter(System.Data.Common.DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId)

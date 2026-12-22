@@ -14,6 +14,8 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.socksdeck_external_identities') IS NOT NULL
             AND to_regclass('public.socksdeck_nodes') IS NOT NULL
             AND to_regclass('public.socksdeck_node_enrollment_tokens') IS NOT NULL
+            AND to_regclass('public.socksdeck_tenant_audit') IS NOT NULL
+            AND to_regclass('public.ux_socksdeck_node_enrollment_active_name') IS NOT NULL
             AND EXISTS (
                 SELECT 1 FROM pg_class
                  WHERE oid = to_regclass('public.socksdeck_nodes')
@@ -34,6 +36,20 @@ public static class PostgresSchemaReadiness
                  WHERE schemaname = 'public' AND tablename = 'socksdeck_node_enrollment_tokens'
                    AND policyname = 'socksdeck_node_enrollment_tenant_scope'
             )
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_tenant_audit')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_tenant_audit'
+                   AND policyname = 'socksdeck_tenant_audit_scope'
+            )
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_tenant_audit'), 'SELECT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_tenant_audit'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_tenant_audit'), 'DELETE')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_nodes'), 'SELECT')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_node_enrollment_tokens'), 'SELECT')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_nodes'), 'DELETE')

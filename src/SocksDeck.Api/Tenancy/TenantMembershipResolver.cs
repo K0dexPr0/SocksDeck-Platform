@@ -27,6 +27,23 @@ public sealed class TenantMembershipResolver(ISocksDeckDbConnectionFactory conne
         return await ReadMembershipsAsync(command, cancellationToken);
     }
 
+    public async Task<Guid> ResolveIdentityIdAsync(
+        TenantDatabaseSession session, string issuer, string subject,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ValidateExternalIdentity(issuer, subject);
+        await using var command = session.Connection.CreateCommand();
+        command.Transaction = session.Transaction;
+        command.CommandText = "SELECT socksdeck_resolve_external_identity(@issuer, @subject);";
+        Add(command, "issuer", issuer);
+        Add(command, "subject", subject);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is Guid identityId
+            ? identityId
+            : throw new InvalidOperationException("The validated external identity could not be resolved.");
+    }
+
     public async Task<TenantDatabaseSession> OpenTenantSessionAsync(
         string issuer, string subject, Guid selectedTenantId,
         CancellationToken cancellationToken = default)
