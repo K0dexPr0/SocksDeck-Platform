@@ -35,7 +35,7 @@ def load_allowlist():
                 line.strip()
                 for line in stream
                 if line.strip() and not line.lstrip().startswith("#")
-                and UNIT_PATTERN.fullmatch(line.strip())
+                and len(line.strip()) <= 160 and UNIT_PATTERN.fullmatch(line.strip())
             }
             if len(services) > MAX_SERVICES:
                 raise PermissionError("allowlist_service_count_exceeded")
