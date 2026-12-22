@@ -69,6 +69,11 @@ public static class LocalAuthenticationEndpointExtensions
                 return Results.Json(new { error = "local_authentication_unavailable" },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
+            catch (TimeoutException)
+            {
+                return Results.Json(new { error = "local_authentication_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
         })
         .AllowAnonymous()
         .RequireRateLimiting("local-auth")
@@ -99,6 +104,11 @@ public static class LocalAuthenticationEndpointExtensions
                 return Results.Ok(new { authenticated = true });
             }
             catch (System.Data.Common.DbException)
+            {
+                return Results.Json(new { error = "local_authentication_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (TimeoutException)
             {
                 return Results.Json(new { error = "local_authentication_unavailable" },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -144,6 +154,13 @@ public static class LocalAuthenticationEndpointExtensions
             }
             catch (System.Data.Common.DbException)
             {
+                await context.SignOutAsync(SocksDeckAuthenticationExtensions.LocalCookieScheme);
+                return Results.Json(new { error = "local_authentication_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (TimeoutException)
+            {
+                await context.SignOutAsync(SocksDeckAuthenticationExtensions.LocalCookieScheme);
                 return Results.Json(new { error = "local_authentication_unavailable" },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
