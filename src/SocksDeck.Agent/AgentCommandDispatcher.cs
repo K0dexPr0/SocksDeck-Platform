@@ -157,6 +157,8 @@ public static class AgentCommandDispatcher
             throw new ArgumentException("Recovered node name is invalid.");
 
         using var key = keyStore.LoadPrivateKey();
+        if (key.KeySize != 256)
+            throw new CryptographicException("The existing agent private key is invalid.");
         stateStore.Save(new AgentState(
             serverUri.GetLeftPart(UriPartial.Authority) + "/",
             nodeId,
