@@ -80,7 +80,8 @@ The UI must distinguish online, offline, pending, revoked, unknown and telemetry
 
 The current branch adds the first server-side command channel slice:
 
-- Migration 014 creates a tenant-scoped command queue with a composite tenant/node foreign key, forced RLS, bounded typed operations, command expiry and leases.
+- Migration 014 creates a tenant-scoped command queue with a composite tenant/node foreign key, forced RLS, per-node idempotency keys, bounded typed operations, command expiry and leases.
+- `POST /api/v1/tenant/nodes/{nodeId}/commands` queues allowlisted read-only operations for tenant members with Operate permission; the server assigns the command ID, sequence, payload hash and five-minute expiry, and writes an audit event.
 - Atomic node-bound claim uses the existing enrolled P-256 key identity, the shared replay-protected nonce store, a single-node lock and `SKIP LOCKED` queue selection.
 - Expired leases can be reclaimed before command expiry; expired commands become terminal and cannot be claimed.
 - Result transitions are constrained to forward-only states and bound to node ID, command ID and the stored command payload hash.
