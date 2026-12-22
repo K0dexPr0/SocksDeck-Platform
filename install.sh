@@ -69,6 +69,7 @@ PAYLOAD_DIR="$(realpath "$PAYLOAD_DIR")"
 [[ -f "$PAYLOAD_DIR/database/provisioning/001_create_roles.example.sql" ]] || fail "database_role_provisioning_missing"
 [[ -f "$PAYLOAD_DIR/deploy/systemd/socksdeck-api.service.example" ]] || fail "systemd_unit_missing"
 [[ -f "$PAYLOAD_DIR/deploy/systemd/socksdeck-hostd.service.example" ]] || fail "hostd_systemd_unit_missing"
+[[ -f "$PAYLOAD_DIR/deploy/systemd/3proxy.service.example" ]] || fail "3proxy_systemd_unit_missing"
 [[ -f "$PAYLOAD_DIR/deploy/installer/linux/detect-platform.sh" ]] || fail "platform_detector_missing"
 [[ -f "$PAYLOAD_DIR/deploy/installer/linux/check-resources.sh" ]] || fail "resource_preflight_missing"
 [[ -f "$PAYLOAD_DIR/deploy/installer/linux/check-ports.sh" ]] || fail "port_preflight_missing"
@@ -117,15 +118,20 @@ command -v systemctl >/dev/null 2>&1 || fail "systemd_required" 3
 SYSTEM_STATE="$(systemctl is-system-running 2>/dev/null || true)"
 [[ "$SYSTEM_STATE" == "running" || "$SYSTEM_STATE" == "degraded" ]] || fail "systemd_not_active" 3
 
-for path in "$PREFIX" "/opt/socksdeck-hostd" "$CONFIG_DIR" "$PG_CERT_DIR" "/etc/systemd/system/socksdeck-api.service" "/etc/systemd/system/socksdeck-hostd.service" "/etc/caddy/socksdeck"; do
+for path in "$PREFIX" "/opt/socksdeck-hostd" "$CONFIG_DIR" "$PG_CERT_DIR" \
+  "/etc/socksdeck-proxy" "/var/lib/socksdeck-proxy" "/var/log/socksdeck-proxy" \
+  "/opt/socksdeck-proxy" "/etc/systemd/system/socksdeck-api.service" \
+  "/etc/systemd/system/socksdeck-hostd.service" "/etc/systemd/system/3proxy.service" \
+  "/etc/caddy/socksdeck"; do
   [[ ! -e "$path" ]] || fail "existing_path_refusing_to_overwrite:$path" 4
 done
 if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" postgres 2>/dev/null | grep -qx 1; then
   fail "database_already_exists_refusing_to_reuse"
 fi
 if getent passwd "$SERVICE_USER" >/dev/null || getent group "$SERVICE_GROUP" >/dev/null ||
-   getent group socksdeck-hostd >/dev/null; then
-  fail "service_account_or_hostd_group_already_exists_refusing_to_reuse"
+   getent group socksdeck-hostd >/dev/null || getent passwd socksdeck-proxy >/dev/null ||
+   getent group socksdeck-proxy >/dev/null; then
+  fail "service_account_or_proxy_group_already_exists_refusing_to_reuse"
 fi
 
 if [[ "$ASSUME_YES" -ne 1 ]]; then
@@ -140,13 +146,28 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-contrib iproute2 debian-keyring debian-archive-keyring apt-transport-https
 
+systemctl mask --runtime 3proxy.service
+curl -fsSL https://3proxy.org/repo/3proxy-release-key.asc \
+  -o /usr/share/keyrings/3proxy-release-key.asc
+cat > /etc/apt/sources.list.d/3proxy.sources <<'EOF'
+Types: deb
+URIs: https://3proxy.org/repo/deb
+Suites: current
+Components: main
+Signed-By: /usr/share/keyrings/3proxy-release-key.asc
+EOF
+
 install -d -m 0755 /usr/share/keyrings
 curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
   gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt |
   tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
 apt-get update
-apt-get install -y caddy
+apt-get install -y caddy 3proxy
+systemctl unmask --runtime 3proxy.service
+systemctl disable --now 3proxy.service
+command -v /usr/bin/3proxy >/dev/null 2>&1 || fail "3proxy_binary_missing"
+command -v /usr/bin/3proxy_crypt >/dev/null 2>&1 || fail "3proxy_password_hasher_missing"
 
 systemctl enable --now postgresql
 command -v runuser >/dev/null 2>&1 || fail "runuser_missing"
@@ -161,6 +182,21 @@ if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = 
 fi
 groupadd --system "$SERVICE_GROUP"
 groupadd --system socksdeck-hostd
+groupadd --system socksdeck-proxy
+useradd --system --gid socksdeck-proxy --home-dir /var/lib/socksdeck-proxy \
+  --create-home --shell /usr/sbin/nologin socksdeck-proxy
+install -d -o root -g socksdeck-proxy -m 2750 /etc/socksdeck-proxy
+install -d -o socksdeck-proxy -g socksdeck-proxy -m 0750 \
+  /var/lib/socksdeck-proxy /var/log/socksdeck-proxy
+cat > /etc/socksdeck-proxy/3proxy.cfg <<'EOF'
+maxconn 1024
+nscache 65536
+timeouts 1 5 30 60 180 1800 15 60
+log /var/log/socksdeck-proxy/3proxy.log D
+counter /var/lib/socksdeck-proxy/counter.dat D /var/log/socksdeck-proxy/traffic-%Y%m%d.log
+EOF
+chown root:socksdeck-proxy /etc/socksdeck-proxy/3proxy.cfg
+chmod 0640 /etc/socksdeck-proxy/3proxy.cfg
 
 log "Creating private PostgreSQL CA and loopback server certificate"
 install -d -o root -g root -m 0700 /root/.socksdeck-ca
@@ -270,6 +306,9 @@ install -o root -g root -m 0755 "$PAYLOAD_DIR/SocksDeck.Hostd" /opt/socksdeck-ho
 install -o root -g root -m 0644 \
   "$PAYLOAD_DIR/deploy/systemd/socksdeck-hostd.service.example" \
   /etc/systemd/system/socksdeck-hostd.service
+install -o root -g root -m 0644 \
+  "$PAYLOAD_DIR/deploy/systemd/3proxy.service.example" \
+  /etc/systemd/system/3proxy.service
 install -o root -g root -m 0755 "$PAYLOAD_DIR/SocksDeck.Api" "$PREFIX/SocksDeck.Api"
 cp -a "$PAYLOAD_DIR/wwwroot" "$PREFIX/wwwroot"
 install -d -o root -g root -m 0755 "$PREFIX/database/migrations" "$PREFIX/database/provisioning"
