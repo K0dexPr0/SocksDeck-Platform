@@ -75,7 +75,7 @@ consumed AS (
        AND token.revoked_at IS NULL
        AND token.expires_at > clock_timestamp()
        AND token.created_by_identity_id IS NOT NULL
-    RETURNING token.tenant_id, token.created_by_identity_id
+    RETURNING token.tenant_id, token.created_by_identity_id, gen_random_uuid() AS node_id
 ),
 created AS (
     INSERT INTO public.socksdeck_nodes (
@@ -84,19 +84,19 @@ created AS (
         agent_public_key_spki, agent_key_fingerprint
     )
     SELECT
-        gen_random_uuid(), consumed.tenant_id, p_node_name, p_platform, p_architecture,
+        consumed.node_id, consumed.tenant_id, p_node_name, p_platform, p_architecture,
         p_agent_version, 'pending', consumed.created_by_identity_id,
         p_public_key_spki, p_key_fingerprint
       FROM consumed
-    RETURNING node_id, tenant_id, created_by_identity_id
+    RETURNING 1 AS inserted
 ),
 audited AS (
     INSERT INTO public.socksdeck_tenant_audit (
         audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata
     )
     SELECT
-        gen_random_uuid(), created.tenant_id, created.created_by_identity_id,
-        'node.agent.enrolled', 'node', created.node_id,
+        gen_random_uuid(), consumed.tenant_id, consumed.created_by_identity_id,
+        'node.agent.enrolled', 'node', consumed.node_id,
         jsonb_build_object(
             'nodeName', p_node_name,
             'platform', p_platform,
@@ -104,12 +104,14 @@ audited AS (
             'agentVersion', p_agent_version,
             'keyFingerprint', p_key_fingerprint
         )
-      FROM created
-    RETURNING resource_id
+      FROM consumed
+      CROSS JOIN created
+    RETURNING 1 AS audited
 )
-SELECT created.node_id, created.tenant_id
-  FROM created
-  JOIN audited ON audited.resource_id = created.node_id
+SELECT consumed.node_id, consumed.tenant_id
+  FROM consumed
+  CROSS JOIN created
+  CROSS JOIN audited
 $agent_enrollment$;
 
 -- socksdeck:statement
