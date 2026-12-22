@@ -52,7 +52,9 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyAuditChainAsync(factory, events.Length);
         await TenantIsolationTests.RunAsync(factory);
 
-        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment token hashing, agent public-key enrollment and replay protection).");
+        await VerifyLocalOwnerBootstrapAsync(factory);
+
+        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
     }
 
     private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
@@ -87,6 +89,9 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_authenticator'') THEN
                         CREATE ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_local_authenticator'') THEN
+                        CREATE ROLE socksdeck_local_authenticator NOLOGIN BYPASSRLS;
+                    END IF;
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
@@ -95,6 +100,9 @@ internal static class PostgresServiceOperationStoreTests
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
+                DROP FUNCTION IF EXISTS socksdeck_bootstrap_local_owner(UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR);
+                DROP TABLE IF EXISTS socksdeck_local_auth_bootstrap CASCADE;
+                DROP TABLE IF EXISTS socksdeck_local_accounts CASCADE;
                 DROP FUNCTION IF EXISTS socksdeck_record_agent_telemetry(UUID, BYTEA, JSONB);
                 DROP FUNCTION IF EXISTS socksdeck_record_agent_heartbeat(UUID, BYTEA);
                 DROP FUNCTION IF EXISTS socksdeck_get_agent_identity(UUID);
@@ -222,6 +230,79 @@ internal static class PostgresServiceOperationStoreTests
             await agentTelemetryCommand.ExecuteNonQueryAsync();
         }
 
+        var localAuthMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "010_stage_2a_local_auth_bootstrap.sql");
+        if (!File.Exists(localAuthMigrationPath))
+            throw new FileNotFoundException("Local authentication migration file was not found.", localAuthMigrationPath);
+        await using var localAuthMigration = connection.CreateCommand();
+        localAuthMigration.CommandText = await File.ReadAllTextAsync(localAuthMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 010 (local owner bootstrap)...");
+        await localAuthMigration.ExecuteNonQueryAsync();
+    }
+
+    private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
+    {
+        async Task<bool> AttemptBootstrapAsync()
+        {
+            await using var connection = await factory.OpenConnectionAsync();
+            await using var command = connection.CreateCommand();
+            var accountId = Guid.NewGuid();
+            command.CommandText = """
+                SET ROLE socksdeck_api;
+                SELECT installation_id, account_id, issuer
+                  FROM socksdeck_bootstrap_local_owner(
+                    @account_id, @identity_id, @email, @password_hash, @tenant_slug, @tenant_name);
+                """;
+            command.Parameters.AddWithValue("account_id", accountId);
+            command.Parameters.AddWithValue("identity_id", Guid.NewGuid());
+            command.Parameters.AddWithValue("email", $"owner-{accountId:N}@example.test");
+            command.Parameters.AddWithValue("password_hash", "test-only-encoded-password-hash");
+            command.Parameters.AddWithValue("tenant_slug", $"owner-{accountId:N}"[..18]);
+            command.Parameters.AddWithValue("tenant_name", "SocksDeck Local Test");
+            try
+            {
+                await using var reader = await command.ExecuteReaderAsync();
+                if (!await reader.ReadAsync()) return false;
+                var issuer = reader.GetString(2);
+                return issuer.StartsWith("urn:socksdeck:local:", StringComparison.Ordinal);
+            }
+            catch (PostgresException exception) when (
+                exception.SqlState is PostgresErrorCodes.ObjectNotInPrerequisiteState or PostgresErrorCodes.UniqueViolation)
+            {
+                return false;
+            }
+        }
+
+        var attempts = await Task.WhenAll(AttemptBootstrapAsync(), AttemptBootstrapAsync());
+        Check(attempts.Count(success => success) == 1,
+            "PostgreSQL permits exactly one concurrent first-owner bootstrap");
+
+        await using var verify = await factory.OpenConnectionAsync();
+        await using var verifyCommand = verify.CreateCommand();
+        verifyCommand.CommandText = """
+            SELECT b.installation_id, b.owner_account_id, b.initialized_at,
+                   a.email_normalized, i.issuer, i.subject,
+                   count(m.identity_id) FILTER (WHERE m.role = 'owner')
+              FROM socksdeck_local_auth_bootstrap b
+              JOIN socksdeck_local_accounts a ON a.account_id = b.owner_account_id
+              JOIN socksdeck_external_identities i ON i.identity_id = a.identity_id
+              JOIN socksdeck_tenant_memberships m ON m.identity_id = a.identity_id
+             WHERE b.singleton = TRUE
+             GROUP BY b.installation_id, b.owner_account_id, b.initialized_at,
+                      a.email_normalized, i.issuer, i.subject;
+            """;
+        await using var verifyReader = await verifyCommand.ExecuteReaderAsync();
+        Check(await verifyReader.ReadAsync(), "local bootstrap persists a complete owner identity");
+        Check(verifyReader.GetGuid(0) != Guid.Empty, "local installation has a stable identifier");
+        Check(verifyReader.GetGuid(1) != Guid.Empty, "local bootstrap records the owner account");
+        Check(!verifyReader.IsDBNull(2), "local bootstrap records its completion time");
+        Check(verifyReader.GetString(3).EndsWith("@example.test", StringComparison.Ordinal),
+            "local bootstrap stores normalized email identity");
+        Check(verifyReader.GetString(4).StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
+            "local identity issuer is stable and installation-scoped");
+        Check(verifyReader.GetString(5) == verifyReader.GetGuid(1).ToString("D"),
+            "local subject is bound to the created account identifier");
+        Check(verifyReader.GetInt64(6) == 1, "the bootstrapped identity receives exactly one owner membership");
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
