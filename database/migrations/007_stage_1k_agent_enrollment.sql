@@ -15,7 +15,7 @@ ALTER TABLE socksdeck_nodes
          AND agent_key_fingerprint IS NOT NULL
          AND octet_length(agent_public_key_spki) BETWEEN 64 AND 512
          AND length(agent_key_fingerprint) = 64
-         AND translate(agent_key_fingerprint, '0123456789abcdef', '') = '')
+         AND translate(agent_key_fingerprint, '0123456789abcdef', repeat(' ', 16)) = repeat(' ', 64))
     );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_socksdeck_nodes_agent_key_fingerprint
@@ -51,7 +51,8 @@ BEGIN
        OR p_architecture IS NULL OR p_architecture NOT IN ('x64', 'arm64', 'unknown')
        OR p_agent_version IS NULL OR length(btrim(p_agent_version)) NOT BETWEEN 1 AND 64
        OR p_public_key_spki IS NULL OR octet_length(p_public_key_spki) NOT BETWEEN 64 AND 512
-       OR p_key_fingerprint IS NULL OR p_key_fingerprint !~ '^[0-9a-f]{64}$' THEN
+       OR p_key_fingerprint IS NULL OR length(p_key_fingerprint) <> 64
+       OR translate(p_key_fingerprint, '0123456789abcdef', repeat(' ', 16)) <> repeat(' ', 64) THEN
         RAISE EXCEPTION 'Invalid agent enrollment request';
     END IF;
 
