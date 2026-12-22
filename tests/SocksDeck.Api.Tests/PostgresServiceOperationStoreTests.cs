@@ -74,6 +74,10 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_runtime'') THEN
                         CREATE ROLE socksdeck_runtime NOLOGIN;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_api'') THEN
+                        CREATE ROLE socksdeck_api LOGIN;
+                    END IF;
+                    GRANT socksdeck_runtime TO socksdeck_api;
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_identity_resolver'') THEN
                         CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
                     END IF;
