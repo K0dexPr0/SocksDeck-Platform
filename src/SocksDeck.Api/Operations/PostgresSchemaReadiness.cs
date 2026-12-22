@@ -73,6 +73,8 @@ public static class PostgresSchemaReadiness
                    AND p.pronamespace = 'public'::regnamespace
                    AND r.rolname = 'socksdeck_identity_resolver'
             )
+            AND NOT has_schema_privilege('socksdeck_identity_resolver', 'public', 'CREATE')
+            AND NOT has_schema_privilege('socksdeck_agent_enroller', 'public', 'CREATE')
             AND EXISTS (
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_identity_resolver'
