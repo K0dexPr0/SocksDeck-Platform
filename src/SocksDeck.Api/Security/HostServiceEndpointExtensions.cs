@@ -84,6 +84,19 @@ public static class HostServiceEndpointExtensions
                 return Results.Json(new { error = "host_service_executor_unavailable" },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
 
+            IReadOnlyList<string> allowedServices;
+            try
+            {
+                allowedServices = manager.GetAllowedServices();
+            }
+            catch (HostServiceExecutorUnavailableException)
+            {
+                return Results.Json(new { error = "host_service_executor_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            if (!allowedServices.Contains(serviceName, StringComparer.Ordinal))
+                return Results.BadRequest(new { error = "host_service_not_allowlisted" });
+
             var reason = request.Reason.Trim();
             try
             {
