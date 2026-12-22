@@ -48,7 +48,7 @@ public static class AgentCommandDispatcher
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException or
             CryptographicException or HttpRequestException or InvalidDataException or
-            InvalidOperationException or PlatformNotSupportedException or
+            InvalidOperationException or JsonException or PlatformNotSupportedException or
             System.ComponentModel.Win32Exception or System.Security.SecurityException)
         {
             Console.Error.WriteLine(exception.Message);
@@ -112,9 +112,9 @@ public static class AgentCommandDispatcher
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
-            throw new InvalidOperationException("Enrollment token is invalid, expired or already consumed.");
+            throw new InvalidOperationException("Enrollment token is invalid, expired or already consumed. If the control plane created the node but the response was lost, use recover with the node ID from the panel.");
         if (response.StatusCode == HttpStatusCode.Conflict)
-            throw new InvalidOperationException("Node name or agent key is already registered.");
+            throw new InvalidOperationException("Node name or agent key is already registered. If this was a retry after a lost enrollment response, use recover with the node ID from the panel.");
         if (response.StatusCode != HttpStatusCode.OK)
             throw new HttpRequestException("Enrollment failed with HTTP " + (int)response.StatusCode + ". The private key remains stored securely.");
 
