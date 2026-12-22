@@ -47,7 +47,7 @@ public static class LocalAuthenticationEndpointExtensions
                     request.Email, request.Password, request.TenantSlug,
                     request.TenantDisplayName, cancellationToken);
                 var claims = CreateLocalClaims(owner.AccountId, owner.Issuer,
-                    request.Email.Trim().ToLowerInvariant(), Guid.NewGuid());
+                    request.Email.Trim().ToLowerInvariant(), owner.SecurityStamp);
                 await IssueCookieAsync(context, claims);
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(new { authenticated = true, bootstrapCompleted = true });
