@@ -291,5 +291,6 @@ printf 'first_run=Open the panel URL and create the first local administrator.\n
 printf 'database=local_postgresql_tls_verify_full\n'
 printf 'authentication=local_cookie_session\n'
 printf 'service=socksdeck-api.service\n'
+printf 'host_executor=socksdeck-hostctl.socket\n'
 printf 'proxy_engines=not_installed_yet\n'
 printf 'firewall=unchanged\n'
