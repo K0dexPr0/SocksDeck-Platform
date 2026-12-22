@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import sys
-import syslog
 
 ALLOWLIST = "/etc/socksdeck/managed-services.allowlist"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -109,11 +108,11 @@ def main():
             changed = run_systemctl([operation, unit])
             if changed.returncode != 0:
                 detail = (changed.stderr or "systemd_operation_failed")[:MAX_DETAIL]
-                syslog.syslog(syslog.LOG_WARNING, f"socksdeck host service operation failed: {operation} {unit}")
+                sys.stderr.write(f"socksdeck host service operation failed: {operation} {unit}\\n")
                 respond({"ok": False, "error": "service_operation_failed", "detail": detail})
                 return 1
         status = service_status(unit)
-        syslog.syslog(syslog.LOG_INFO, f"socksdeck host service operation: {operation} {unit}")
+        sys.stderr.write(f"socksdeck host service operation: {operation} {unit}\\n")
         respond({"ok": True, "operation": operation, "result": status})
         return 0
     except subprocess.TimeoutExpired:
