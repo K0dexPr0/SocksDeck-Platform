@@ -351,6 +351,9 @@ public sealed class ProtocolEngineService
             protocolClientId, engine, protocol, displayName, clientName,
             enabled, expiry, createdAt, lastRotatedAt);
         var runtime = await ReconcileAsync(cancellationToken);
+        var serviceActive = engine == "xray" ? runtime.Xray.Active : runtime.SingBox.Active;
+        if (!serviceActive)
+            throw new ProtocolEngineServiceStoppedException();
         return new ProtocolClientShareLink(record, BuildShareLink(record, credential, runtime));
     }
 
@@ -523,3 +526,6 @@ public sealed class ProtocolEngineExecutorException(string message)
 
 public sealed class ProtocolClientCapacityException()
     : Exception("The shared protocol engine reached its active-client capacity.") { }
+
+public sealed class ProtocolEngineServiceStoppedException()
+    : Exception("The protocol engine service is stopped.");
