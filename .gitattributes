@@ -13,6 +13,6 @@
 *.sql text eol=lf
 
 # Windows scripts and the legacy launcher
-*.bat text eol=crlf
+*.bat text eol=lf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
