@@ -8,6 +8,13 @@ on:
       - "stage-1c/**"
       - "stage-1d/**"
       - "stage-1*/**"
+      - "stage-2a-*"
+      - "stage-2b-*"
+      - "stage-2c-*"
+      - "stage-2d-*"
+      - "stage-2e-*"
+      - "stage-2f-*"
+      - "stage-3-*"
       - "stage-1q-*"
       - "stage-1r-*"
       - "stage-1s-*"
@@ -17,6 +24,14 @@ on:
   pull_request:
     branches:
       - main
+      - "stage-1w-*"
+      - "stage-2a-*"
+      - "stage-2b-*"
+      - "stage-2c-*"
+      - "stage-2d-*"
+      - "stage-2e-*"
+      - "stage-2f-*"
+      - "stage-3-*"
   workflow_dispatch:
 
 permissions:
