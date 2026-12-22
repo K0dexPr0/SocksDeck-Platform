@@ -18,7 +18,8 @@ cp "$ROOT/deploy/installer/linux/detect-platform.sh" \
    "$ROOT/deploy/installer/linux/check-resources.sh" \
    "$ROOT/deploy/installer/linux/check-ports.sh" "$PAYLOAD/deploy/installer/linux/"
 cp "$ROOT/deploy/systemd/socksdeck-api.service.example" \
-   "$ROOT/deploy/systemd/socksdeck-hostd.service.example" "$PAYLOAD/deploy/systemd/"
+   "$ROOT/deploy/systemd/socksdeck-hostd.service.example" \
+   "$ROOT/deploy/systemd/3proxy.service.example" "$PAYLOAD/deploy/systemd/"
 cp "$ROOT/database/migrations/010_stage_2a_local_auth_bootstrap.sql" "$PAYLOAD/database/migrations/"
 cp "$ROOT/database/provisioning/001_create_roles.example.sql" "$PAYLOAD/database/provisioning/"
 
