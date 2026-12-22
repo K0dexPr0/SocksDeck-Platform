@@ -12,6 +12,7 @@
   let proxyStatus = null;
   let protocolClients = [];
   let lastProtocolShareLink = "";
+  let lastProtocolShareTenantId = null;
 
   function show(element, visible) {
     element.classList.toggle("hidden", !visible);
@@ -338,6 +339,9 @@
   }
 
   async function loadProtocolClients() {
+    if (lastProtocolShareTenantId && lastProtocolShareTenantId !== selectedTenantId) {
+      showProtocolShareLink("");
+    }
     show(byId("protocols-card"), true);
     const canManageProtocols = currentRole === "owner" || currentRole === "admin";
     show(byId("xray-client-form"), canManageProtocols);
@@ -448,6 +452,7 @@
 
   function showProtocolShareLink(link) {
     lastProtocolShareLink = link || "";
+    lastProtocolShareTenantId = lastProtocolShareLink ? selectedTenantId : null;
     byId("protocol-share-link").value = lastProtocolShareLink;
     show(byId("protocol-share-result"), Boolean(lastProtocolShareLink));
   }
