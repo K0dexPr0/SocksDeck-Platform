@@ -119,5 +119,6 @@ DNS changes must be scoped to a dedicated subdomain and must not require changin
 - [ ] Original repositories' licenses and third-party dependencies reviewed.
 - [ ] Threat model reviewed and security acceptance criteria agreed.
 - [ ] Initial deployment and recovery runbooks drafted.
+- [x] Development toolchain and repository conventions documented; clean-machine verification remains pending.
 
 Stage 1 implementation should begin only after the remaining Stage 0 items have been resolved or explicitly accepted as tracked risks.
