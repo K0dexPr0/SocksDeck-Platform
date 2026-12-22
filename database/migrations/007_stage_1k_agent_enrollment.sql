@@ -51,8 +51,8 @@ BEGIN
        OR p_node_name IS NULL
        OR length(btrim(p_node_name)) NOT BETWEEN 1 AND 128
        OR p_node_name !~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
-       OR p_platform NOT IN ('linux', 'windows')
-       OR p_architecture NOT IN ('x64', 'arm64', 'unknown')
+       OR p_platform IS NULL OR p_platform NOT IN ('linux', 'windows')
+       OR p_architecture IS NULL OR p_architecture NOT IN ('x64', 'arm64', 'unknown')
        OR p_agent_version IS NULL OR length(btrim(p_agent_version)) NOT BETWEEN 1 AND 64
        OR p_public_key_spki IS NULL OR octet_length(p_public_key_spki) NOT BETWEEN 64 AND 512
        OR p_key_fingerprint IS NULL OR p_key_fingerprint !~ '^[0-9a-f]{64}$' THEN
@@ -71,6 +71,9 @@ BEGIN
 
     IF NOT FOUND THEN
         RETURN;
+    END IF;
+    IF creator_identity_id IS NULL THEN
+        RAISE EXCEPTION 'Enrollment token has no issuing identity';
     END IF;
 
     INSERT INTO public.socksdeck_nodes (
