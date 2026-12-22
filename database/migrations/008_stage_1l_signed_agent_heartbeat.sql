@@ -1,15 +1,6 @@
 -- Stage 1L: replay-protected, signed agent heartbeat.
 -- The API runtime receives EXECUTE only; it never receives BYPASSRLS or direct nonce-table access.
 -- socksdeck:statement
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_agent_authenticator') THEN
-        CREATE ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
-    END IF;
-END
-$$;
-
--- socksdeck:statement
 CREATE TABLE IF NOT EXISTS socksdeck_agent_request_nonces (
     node_id UUID NOT NULL REFERENCES socksdeck_nodes(node_id) ON DELETE CASCADE,
     nonce_sha256 BYTEA NOT NULL CHECK (octet_length(nonce_sha256) = 32),
