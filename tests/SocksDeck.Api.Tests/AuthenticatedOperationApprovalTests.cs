@@ -26,9 +26,10 @@ internal static class AuthenticatedOperationApprovalTests
         Assert(result.Approved, "A valid authenticated approval grant must be accepted.");
         Assert(store.Binding?.ApproverSubject == "operator-42", "Actor identity must come from authenticated claims.");
         Assert(store.Binding?.PlanId == plan.PlanId, "Approval must bind to the exact plan ID.");
-        Assert(store.Binding?.Service == plan.Service && store.Binding.Operation == plan.Operation,
+        var binding = store.Binding;
+        Assert(binding is not null && binding.Service == plan.Service && binding.Operation == plan.Operation,
             "Approval must bind to the exact service and operation.");
-        Assert(store.Binding?.ConfigurationSha256 == new string('A', 64),
+        Assert(binding?.ConfigurationSha256 == new string('A', 64),
             "Approval must bind to the normalized configuration fingerprint.");
         Assert(audit.Events.Count == 1 && audit.Events[0].ActorSubject == "operator-42",
             "A successful approval must append an actor-attributed audit event.");
