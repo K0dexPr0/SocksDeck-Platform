@@ -1,36 +1,62 @@
-# Stage 2D — Xray-core and sing-box engine installation
+# Stage 2D — Xray-core, sing-box and first advanced protocols
 
-## Engine versions and verified artifacts
+## Installed engines
 
-The standalone installer pins and verifies these upstream releases:
+The standalone installer pins and verifies these official upstream releases:
 
 | Engine | Version | amd64 | arm64 |
 |---|---|---|---|
 | Xray-core | 26.12.22 | `Xray-linux-64.zip` | `Xray-linux-arm64-v8a.zip` |
 | sing-box | 1.14.10 | `sing-box-1.14.10-linux-amd64.tar.gz` | `sing-box-1.14.10-linux-arm64.tar.gz` |
 
-The installer verifies each downloaded archive against the SHA-256 digest recorded for the corresponding official GitHub release asset before extracting or installing the executable. It verifies the installed executable version after extraction.
+The installer verifies the SHA-256 digest for each official GitHub release asset before extraction and verifies the installed binary version.
+
+## Protocols implemented in this slice
+
+- **Xray VLESS + REALITY** — TCP port 8443. Each client receives a UUID and a VLESS share URI. REALITY server key material is generated once by Xray, held in a root-only file, and only the public key/short ID are returned to the API. The REALITY fallback target is `www.microsoft.com:443`; the server name is `www.microsoft.com`.
+- **sing-box Shadowsocks 2022** — TCP/UDP port 8388 using `2022-blake3-aes-128-gcm`. Each client receives an independent 128-bit user key; the server key is generated and stored root-only. The API returns a SIP002-compatible share URI containing the server/user key pair.
+
+The panel supports creating clients, listing clients, optional expiry (maximum two years), enabling/disabling, credential rotation and recovering a share link. Client credentials are returned only in the creation/rotation/share-link response; list APIs do not disclose them.
+
+## API routes
+
+- `GET /api/v1/tenant/protocols/status`
+- `GET /api/v1/tenant/protocols/clients`
+- `POST /api/v1/tenant/protocols/xray/vless-reality/clients`
+- `POST /api/v1/tenant/protocols/sing-box/shadowsocks-2022/clients`
+- `GET /api/v1/tenant/protocols/clients/{id}/share-link`
+- `POST /api/v1/tenant/protocols/clients/{id}/enable`
+- `POST /api/v1/tenant/protocols/clients/{id}/disable`
+- `POST /api/v1/tenant/protocols/clients/{id}/rotate-credential`
+
+Mutations require tenant owner/admin. Expired and disabled clients are omitted from engine configuration. A background reconciler refreshes both engines every minute; config writes are idempotent and unchanged configs do not restart services.
 
 ## Runtime isolation
 
-- Xray runs as `socksdeck-xray`, with configuration under `/etc/socksdeck-xray` and logs under `/var/log/socksdeck-xray`.
-- sing-box runs as `socksdeck-sing-box`, with configuration under `/etc/socksdeck-sing-box` and logs under `/var/log/socksdeck-sing-box`.
-- Both systemd units use non-root service identities, no ambient capabilities, `NoNewPrivileges`, filesystem protection, and a configuration existence guard.
-- Neither engine is enabled or started before a valid protocol configuration is generated.
-- The host service allowlist includes only the dedicated SocksDeck unit names, not arbitrary unit names.
+- Xray runs as `socksdeck-xray`; sing-box runs as `socksdeck-sing-box`.
+- Each service has its own root-owned configuration directory and systemd sandbox.
+- The protocol helper is a separate root-owned socket-activated service, accessible only to the API group.
+- The helper accepts only two typed operations: `apply-xray-vless` and `apply-singbox-shadowsocks`. It does not accept arbitrary JSON configuration, shell commands, paths, ports, or service names.
+- The helper validates generated configs with `xray run -test` and `sing-box check` before activation and rolls back the prior config if service activation fails.
+- Client credentials are protected using ASP.NET Core Data Protection before database storage. Runtime cannot directly SELECT the protected credential column. A NOLOGIN BYPASSRLS function-owner role exposes only the encrypted active-client snapshot to the API reconciler.
+- The API decrypts credentials only in memory to build the typed config request; the engine config files are readable by their dedicated service accounts.
 
-## Reserved listener ports
+## Ports and firewall
 
-- Xray VLESS/REALITY: TCP 8443.
-- sing-box Shadowsocks: TCP/UDP 8388.
+| Protocol | Port | Transport |
+|---|---:|---|
+| Xray VLESS + REALITY | 8443 | TCP |
+| sing-box Shadowsocks 2022 | 8388 | TCP and UDP |
 
-The installer checks these ports before making system changes and does not alter host or provider firewall rules.
+The installer preflights these ports but never changes host or provider firewall rules. Operators must explicitly permit the ports before distributing links.
 
-## Current implementation boundary
+## Current limits
 
-This stage installs the engine binaries and isolated service units. It does not yet create VLESS/REALITY or Shadowsocks client records, generate share links, or expose protocol-specific lifecycle endpoints. Those belong to the protocol configuration and tenant-client management stage; an installed binary alone is not advertised as a usable proxy.
+This slice adds the first advanced protocol pair, not full 3x-ui parity. VMess, Trojan, Hysteria2, TUIC, WireGuard, subscriptions/QR, traffic accounting, per-user quotas and IP limits remain future work. CI helper and PostgreSQL tests are added, but no real VPS or external client interoperability test has been performed yet.
 
 ## Sources
 
-- Xray-core official releases: https://github.com/XTLS/Xray-core/releases
-- sing-box official releases: https://github.com/SagerNet/sing-box/releases
+- Xray-core releases: https://github.com/XTLS/Xray-core/releases
+- Xray REALITY configuration: https://github.com/XTLS/Xray-core
+- sing-box releases: https://github.com/SagerNet/sing-box/releases
+- sing-box Shadowsocks inbound: https://sing-box.sagernet.org/configuration/inbound/shadowsocks/
