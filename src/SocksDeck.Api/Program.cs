@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Antiforgery;
 using System.Net;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
@@ -24,9 +25,29 @@ builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
 builder.Services.AddSocksDeckTenantAuthorization();
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-SocksDeck-CSRF";
+    options.Cookie.Name = "__Host-SocksDeck.AntiForgery";
+    options.Cookie.Path = "/";
+    options.Cookie.Domain = null;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("local-auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.AddPolicy("agent-enrollment", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -93,6 +114,30 @@ app.UseStaticFiles();
 if (authentication.Configured)
 {
     app.UseAuthentication();
+    app.Use(async (context, next) =>
+    {
+        var method = context.Request.Method;
+        var isUnsafe = HttpMethods.IsPost(method) || HttpMethods.IsPut(method) ||
+            HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+        var hasLocalSessionCookie = context.Request.Cookies.ContainsKey("__Host-SocksDeck.Session");
+        var localAuthExempt = context.Request.Path.StartsWithSegments("/api/v1/local-auth/bootstrap") ||
+            context.Request.Path.StartsWithSegments("/api/v1/local-auth/login");
+        if (isUnsafe && hasLocalSessionCookie && !localAuthExempt)
+        {
+            try
+            {
+                await context.RequestServices.GetRequiredService<IAntiforgery>()
+                    .ValidateRequestAsync(context);
+            }
+            catch (AntiforgeryValidationException)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new { error = "csrf_validation_failed" });
+                return;
+            }
+        }
+        await next();
+    });
     if (persistence.Configured)
         app.UseMiddleware<TenantContextMiddleware>();
     app.UseAuthorization();
@@ -168,6 +213,7 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
     return Results.Ok(new
     {
         oidcConfigured = configured,
+        localAuthEnabled = persistence.Configured,
         authority = configured ? authorityUri!.AbsoluteUri : null,
         clientId = configured ? clientId : null,
         scope = configured ? scope : null,
@@ -179,6 +225,8 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
 
 if (persistence.Configured)
 {
+    app.MapLocalAuthenticationEndpoints();
+
     app.MapPost("/api/v1/agent/telemetry", async (
         AgentTelemetryService telemetry,
         HttpContext httpContext,
