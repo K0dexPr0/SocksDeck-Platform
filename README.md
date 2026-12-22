@@ -32,6 +32,7 @@ The Stage 0 architecture and security baseline is documented here:
 
 - [System architecture](docs/architecture/system-overview.md)
 - [Initial security threat model](docs/security/threat-model.md)
+- [Stage 0 security review](docs/security/stage-0-security-review.md)
 - [Architecture decision record 0001](docs/decisions/0001-platform-architecture.md)
 - [SocksDeck BAT compatibility baseline](docs/compatibility/socksdeck-bat.md)
 - [Legacy source review and reuse policy](docs/compatibility/legacy-source-review.md)
