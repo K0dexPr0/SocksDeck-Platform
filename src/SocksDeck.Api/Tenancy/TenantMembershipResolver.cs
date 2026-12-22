@@ -68,11 +68,21 @@ public sealed class TenantMembershipResolver(ISocksDeckDbConnectionFactory conne
                 if (transaction is not null)
                     await transaction.RollbackAsync(CancellationToken.None);
             }
+            catch
+            {
+                // Preserve the setup failure; disposal below still closes the connection.
+            }
             finally
             {
-                if (transaction is not null)
-                    await transaction.DisposeAsync();
-                await connection.DisposeAsync();
+                try
+                {
+                    if (transaction is not null)
+                        await transaction.DisposeAsync();
+                }
+                finally
+                {
+                    await connection.DisposeAsync();
+                }
             }
             throw;
         }
