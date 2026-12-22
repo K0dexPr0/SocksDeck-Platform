@@ -64,7 +64,9 @@ $$;
 REVOKE ALL ON TABLE public.socksdeck_local_auth_bootstrap FROM PUBLIC;
 REVOKE ALL ON TABLE public.socksdeck_local_accounts FROM PUBLIC;
 GRANT SELECT ON TABLE public.socksdeck_local_auth_bootstrap TO socksdeck_runtime;
-GRANT SELECT, UPDATE ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
+GRANT SELECT (account_id) ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
+GRANT UPDATE (password_hash, security_stamp, access_failed_count, lockout_end_at, last_login_at, updated_at)
+    ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
 GRANT USAGE ON SCHEMA public TO socksdeck_runtime;
 
 -- The NOLOGIN function owner is granted to the migration role only.
@@ -212,3 +214,36 @@ REVOKE CREATE ON SCHEMA public FROM socksdeck_local_authenticator;
 
 -- Runtime can authenticate and rotate credentials, but cannot create identities,
 -- tenants, memberships, accounts, or change the one-time bootstrap marker.
+
+-- Session validation is performed through a narrow function so the runtime
+-- role does not need direct read access to password hashes or identity rows.
+DROP FUNCTION IF EXISTS public.socksdeck_validate_local_session(UUID, VARCHAR, VARCHAR, UUID);
+CREATE FUNCTION public.socksdeck_validate_local_session(
+    p_account_id UUID,
+    p_issuer VARCHAR(512),
+    p_subject VARCHAR(512),
+    p_security_stamp UUID
+) RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+          FROM public.socksdeck_local_accounts AS a
+          JOIN public.socksdeck_external_identities AS i ON i.identity_id = a.identity_id
+         WHERE a.account_id = p_account_id
+           AND i.issuer = p_issuer
+           AND i.subject = p_subject
+           AND a.security_stamp = p_security_stamp
+           AND a.is_enabled = TRUE
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.socksdeck_validate_local_session(UUID, VARCHAR, VARCHAR, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.socksdeck_validate_local_session(UUID, VARCHAR, VARCHAR, UUID) TO socksdeck_runtime;
+GRANT CREATE ON SCHEMA public TO socksdeck_local_authenticator;
+ALTER FUNCTION public.socksdeck_validate_local_session(UUID, VARCHAR, VARCHAR, UUID)
+    OWNER TO socksdeck_local_authenticator;
+REVOKE CREATE ON SCHEMA public FROM socksdeck_local_authenticator;
