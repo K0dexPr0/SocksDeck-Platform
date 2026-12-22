@@ -180,6 +180,8 @@ public static class PostgresSchemaReadiness
                 to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)'), 'EXECUTE')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_auth_bootstrap'), 'SELECT')
             AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'account_id', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'access_failed_count', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'lockout_end_at', 'SELECT')
             AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'password_hash', 'UPDATE')
             AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'security_stamp', 'UPDATE')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'SELECT')
