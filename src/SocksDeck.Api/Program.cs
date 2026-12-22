@@ -282,7 +282,8 @@ if (authentication.Configured && persistence.Configured)
         }
     })
     .WithName("DisableTenantNode").WithTags("Nodes")
-    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName)
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024));
 
     tenantApi.MapPost("/nodes/{nodeId:guid}/enable", async (
         Guid nodeId,
@@ -327,7 +328,8 @@ if (authentication.Configured && persistence.Configured)
         }
     })
     .WithName("EnableTenantNode").WithTags("Nodes")
-    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName)
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024));
 
     tenantApi.MapPost("/nodes/{nodeId:guid}/revoke", async (
         Guid nodeId,
@@ -372,7 +374,8 @@ if (authentication.Configured && persistence.Configured)
         }
     })
     .WithName("RevokeTenantNode").WithTags("Nodes")
-    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName)
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024));
 
     tenantApi.MapPost("/nodes/enrollment-tokens", async (
         CreateNodeEnrollmentTokenRequest request,
