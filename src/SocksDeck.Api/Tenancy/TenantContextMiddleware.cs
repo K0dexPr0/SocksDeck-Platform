@@ -1,5 +1,4 @@
 using System.Data.Common;
-using SocksDeck.Api.Tenancy;
 
 namespace SocksDeck.Api.Tenancy;
 
