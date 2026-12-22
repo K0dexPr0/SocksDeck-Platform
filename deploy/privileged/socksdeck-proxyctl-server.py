@@ -15,6 +15,7 @@ MAX_USERS = 1000
 CONFIG_DIR = "/etc/socksdeck"
 CONFIG_PATH = CONFIG_DIR + "/3proxy.cfg"
 USERS_PATH = CONFIG_DIR + "/3proxy-users.cfg"
+DUMMY_HASH_PATH = CONFIG_DIR + "/.proxy-dummy-hash"
 SYSTEMCTL = "/usr/bin/systemctl"
 HASH_PATTERN = re.compile(r"^CR:\$3\$[a-f0-9]{32}\$[A-Za-z0-9+/=]{20,160}$")
 USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,95}$")
@@ -99,6 +100,39 @@ def atomic_write(path, content, group_name="socksdeck-proxy"):
             os.unlink(temporary)
 
 
+def get_dummy_hash():
+    try:
+        descriptor = os.open(DUMMY_HASH_PATH, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o077:
+                raise PermissionError("dummy_hash_file_permissions_invalid")
+            with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+                descriptor = -1
+                value = stream.read(512).strip()
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+        if not HASH_PATTERN.fullmatch(value):
+            raise PermissionError("dummy_hash_file_invalid")
+        return value
+    except FileNotFoundError:
+        value = hash_password(secrets.token_urlsafe(48))
+        descriptor, temporary = tempfile.mkstemp(prefix=".socksdeck-dummy-", dir=CONFIG_DIR)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(value + "\\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chown(temporary, 0, 0)
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, DUMMY_HASH_PATH)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return value
+
+
 def read_existing():
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as stream:
@@ -125,10 +159,9 @@ def apply_config(request):
     previous_config, previous_users = read_existing()
 
     # Keep one random, undisclosed credential when no tenant accounts exist.
-    # The service can start safely but nobody can authenticate with this account.
+    # Its hash is stored root-only and remains stable across reconciliations.
     if not users:
-        dummy_hash = hash_password(secrets.token_urlsafe(40))
-        users = [("_socksdeck_disabled", dummy_hash)]
+        users = [("_socksdeck_disabled", get_dummy_hash())]
 
     user_entries = " ".join(
         '"' + username + ":" + password_hash + '"'
@@ -148,6 +181,17 @@ def apply_config(request):
         f"proxy -p{http_port} -i0.0.0.0\n"
         "flush\n"
     )
+
+    if previous_config == config_content and previous_users == users_content:
+        active = run_systemctl("is-active", "--quiet", "socksdeck-3proxy.service").returncode == 0
+        return {
+            "active": active,
+            "socksPort": socks_port,
+            "httpPort": http_port,
+            "configuredUsers": len(request["users"]),
+            "service": "socksdeck-3proxy.service",
+            "changed": False,
+        }
 
     atomic_write(USERS_PATH, users_content)
     atomic_write(CONFIG_PATH, config_content)
@@ -181,6 +225,7 @@ def apply_config(request):
         "httpPort": http_port,
         "configuredUsers": len(request["users"]),
         "service": "socksdeck-3proxy.service",
+        "changed": True,
     }
 
 
