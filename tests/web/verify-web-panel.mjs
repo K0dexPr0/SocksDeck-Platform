@@ -16,7 +16,7 @@ assert.match(auth, /sessionStorage/);
 assert.doesNotMatch(auth, /localStorage/, "OIDC tokens must not be persisted in localStorage");
 assert.match(auth, /crypto\.subtle\.verify/);
 assert.match(auth, /claims\.nonce !== expectedNonce/);
-assert.match(auth, /claims\\.iat/);
+assert.match(auth, /claims\.iat/);
 assert.doesNotMatch(auth, /offline_access/);
 assert.doesNotMatch(auth, /sessionStorage\\.setItem\\([\"']accessToken/);
 assert.match(auth, /claims\.iss !== document\.issuer/);
