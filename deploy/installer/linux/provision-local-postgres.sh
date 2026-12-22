@@ -90,7 +90,7 @@ runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d "$DB_NAME" -f "$RO
 runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE $DB_NAME OWNER TO socksdeck_migrator"
 for migration in "${MIGRATIONS[@]}"; do
   echo "applying_migration=$(basename "$migration")"
-  runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d "$DB_NAME" -f "$migration"
+  runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d "$DB_NAME" -c 'SET ROLE socksdeck_migrator' -f "$migration"
 done
 
 install -d -o root -g root -m 0700 "$DB_SECRET_DIR"
