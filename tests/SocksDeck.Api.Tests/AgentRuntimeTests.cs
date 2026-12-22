@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using SocksDeck.Agent;
 using SocksDeck.Agent.Protocol;
 using SocksDeck.Agent.Security;
 using SocksDeck.Api.Nodes;
@@ -10,6 +11,8 @@ internal static class AgentRuntimeTests
 {
     public static void Run()
     {
+        Check(AgentHost.WindowsServiceName == "SocksDeckAgent",
+            "Windows service host identity matches the installer and service inventory name");
         var root = Path.Combine(Path.GetTempPath(), "socksdeck-agent-tests", Guid.NewGuid().ToString("N"));
         var outsidePath = Path.Combine(Path.GetTempPath(), "socksdeck-agent-outside-" + Guid.NewGuid().ToString("N"));
         try
