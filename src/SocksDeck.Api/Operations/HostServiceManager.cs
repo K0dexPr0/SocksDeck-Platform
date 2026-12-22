@@ -55,7 +55,7 @@ public sealed class HostServiceManager(IConfiguration configuration)
                     UnitPattern.IsMatch(line))
                 .Distinct(StringComparer.Ordinal)
                 .Take(MaximumServices)
-                .Order(StringComparer.Ordinal)
+                .OrderBy(line => line, StringComparer.Ordinal)
                 .ToArray();
         }
         catch (Exception exception) when (
