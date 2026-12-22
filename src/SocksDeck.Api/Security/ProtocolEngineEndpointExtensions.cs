@@ -60,6 +60,29 @@ public static class ProtocolEngineEndpointExtensions
         .RequireRateLimiting("host-operations")
         .WithName("ListProtocolClients");
 
+        group.MapGet("/clients/{protocolClientId:guid}", async (
+            Guid protocolClientId,
+            TenantRequestContext tenant,
+            ProtocolEngineService protocols,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var client = await protocols.GetClientAsync(
+                    tenant.DatabaseSession, protocolClientId, cancellationToken);
+                return client is null
+                    ? Results.NotFound(new { error = "protocol_client_not_found" })
+                    : Results.Ok(client);
+            }
+            catch (System.Data.Common.DbException)
+            {
+                return Results.Json(new { error = "protocol_client_lookup_failed" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .RequireRateLimiting("host-operations")
+        .WithName("GetProtocolClient");
+
         group.MapPost("/xray/vless-reality/clients", async (
             ProtocolClientCreateHttpRequest request,
             TenantRequestContext tenant,
