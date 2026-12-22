@@ -359,6 +359,28 @@ internal static class Program
         var oldConfig = oldConfigExists
             ? await File.ReadAllTextAsync(ThreeProxyConfigPath, cancellationToken)
             : null;
+        var hasConfiguredListeners = listeners.Count > 0 && clients.Count > 0 &&
+            listeners.Any(listener => clients.Any(client =>
+                listener.Protocol == "socks5" ? client.AllowSocks5 : client.AllowHttpConnect));
+
+        if (oldConfigExists && string.Equals(oldConfig, config, StringComparison.Ordinal))
+        {
+            if (!hasConfiguredListeners)
+            {
+                if (current.ActiveState == "active")
+                {
+                    var stopExisting = await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
+                    return stopExisting.Success
+                        ? new HostdResponse(true, Service: await GetStatusAsync("3proxy.service", cancellationToken))
+                        : new HostdResponse(false, "proxy_service_stop_failed");
+                }
+                return new HostdResponse(true, Service: current);
+            }
+
+            if (current.ActiveState == "active")
+                return new HostdResponse(true, Service: current);
+        }
+
         var tempPath = ThreeProxyConfigPath + ".tmp." + Guid.NewGuid().ToString("N");
         try
         {
@@ -367,9 +389,7 @@ internal static class Program
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
             File.Move(tempPath, ThreeProxyConfigPath, overwrite: true);
 
-            if (listeners.Count == 0 || clients.Count == 0 ||
-                !listeners.Any(listener => clients.Any(client =>
-                    listener.Protocol == "socks5" ? client.AllowSocks5 : client.AllowHttpConnect)))
+            if (!hasConfiguredListeners)
             {
                 var stop = await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
                 return stop.Success
