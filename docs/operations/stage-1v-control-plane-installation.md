@@ -23,9 +23,10 @@ Register the web client with the OIDC provider as a public client using Authoriz
 
 ## Install
 
-After verifying the control-plane bundle and SHA-256 checksum:
+After verifying the control-plane bundle and SHA-256 checksum, place the environment file outside the bundle and restrict it to the owner before installation:
 
 ```sh
+chmod 0600 /secure/path/control-plane.env
 sudo bash ./deploy/installer/linux/install-control-plane.sh \
   --payload . \
   --env-file /secure/path/control-plane.env \
