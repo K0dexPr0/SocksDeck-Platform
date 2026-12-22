@@ -26,6 +26,7 @@ internal static class Program
     private const string DefaultSocketPath = "/run/socksdeck-hostd/control.sock";
     private const int MaximumRequestBytes = 4096;
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
+    private static readonly SemaphoreSlim OperationGate = new(1, 1);
 
     private static readonly HashSet<string> ReadableUnits = new(StringComparer.Ordinal)
     {
@@ -235,12 +236,20 @@ internal static class Program
         if (!MutableUnits.Contains(request.Unit))
             return new HostdResponse(false, "service_mutation_not_allowlisted");
 
-        var mutation = await RunSystemctlAsync([request.Operation, request.Unit], cancellationToken);
-        if (!mutation.Success)
-            return new HostdResponse(false, "systemd_operation_failed");
+        await OperationGate.WaitAsync(cancellationToken);
+        try
+        {
+            var mutation = await RunSystemctlAsync([request.Operation, request.Unit], cancellationToken);
+            if (!mutation.Success)
+                return new HostdResponse(false, "systemd_operation_failed");
 
-        var updatedStatus = await GetStatusAsync(request.Unit, cancellationToken);
-        return new HostdResponse(true, Service: updatedStatus);
+            var updatedStatus = await GetStatusAsync(request.Unit, cancellationToken);
+            return new HostdResponse(true, Service: updatedStatus);
+        }
+        finally
+        {
+            OperationGate.Release();
+        }
     }
 
     private static async Task<HostdServiceStatus> GetStatusAsync(
