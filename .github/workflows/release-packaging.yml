@@ -4,18 +4,17 @@ on:
   push:
     branches:
       - "stage-1u-*"
-  workflow_dispatch:
-  push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   publish-agent:
-    name: Agent (\${{ matrix.rid }})
-    runs-on: \${{ matrix.os }}
+    name: Agent (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +33,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Publish self-contained agent
-        run: dotnet publish src/SocksDeck.Agent/SocksDeck.Agent.csproj --configuration Release --runtime \${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/agent
+        run: dotnet publish src/SocksDeck.Agent/SocksDeck.Agent.csproj --configuration Release --runtime ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/agent
       - name: Smoke test Linux CLI
         if: startsWith(matrix.rid, 'linux-')
         shell: bash
@@ -52,7 +51,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p ./dist
-          tar -C out/agent -czf "dist/SocksDeck-Agent-\${{ matrix.rid }}.tar.gz" .
+          tar -C out/agent -czf "dist/SocksDeck-Agent-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
       - name: Package Windows bundle
@@ -60,17 +59,17 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force ./dist | Out-Null
-          Compress-Archive -Path ./out/agent/* -DestinationPath "./dist/SocksDeck-Agent-\${{ matrix.rid }}.zip"
-          $hash = (Get-FileHash "./dist/SocksDeck-Agent-\${{ matrix.rid }}.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  SocksDeck-Agent-\${{ matrix.rid }}.zip" | Set-Content ./dist/SHA256SUMS.txt
+          Compress-Archive -Path ./out/agent/* -DestinationPath "./dist/SocksDeck-Agent-${{ matrix.rid }}.zip"
+          $hash = (Get-FileHash "./dist/SocksDeck-Agent-${{ matrix.rid }}.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SocksDeck-Agent-${{ matrix.rid }}.zip" | Set-Content ./dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SocksDeck-Agent-\${{ matrix.rid }}
+          name: SocksDeck-Agent-${{ matrix.rid }}
           path: dist/*
           if-no-files-found: error
 
   publish-control-plane:
-    name: Control plane (\${{ matrix.rid }})
+    name: Control plane (${{ matrix.rid }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -82,16 +81,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Publish self-contained API and web panel
-        run: dotnet publish src/SocksDeck.Api/SocksDeck.Api.csproj --configuration Release --runtime \${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/api
+        run: dotnet publish src/SocksDeck.Api/SocksDeck.Api.csproj --configuration Release --runtime ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/api
       - name: Package and checksum
         shell: bash
         run: |
           mkdir -p ./dist
-          tar -C out/api -czf "dist/SocksDeck-ControlPlane-\${{ matrix.rid }}.tar.gz" .
+          tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SocksDeck-ControlPlane-\${{ matrix.rid }}
+          name: SocksDeck-ControlPlane-${{ matrix.rid }}
           path: dist/*
           if-no-files-found: error
