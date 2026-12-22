@@ -276,7 +276,7 @@ public sealed class ProtocolEngineService
     }
 
     public async Task<ProtocolClientRecord> UpdateExpiryAsync(
-        TenantDatabaseSession session, Guid protocolClientId, DateTimeOffset? expiresAt,
+        TenantDatabaseSession session, Guid protocolClientId, DateTimeOffset expiresAt,
         CancellationToken cancellationToken = default)
     {
         ValidateExpiry(expiresAt);
@@ -294,7 +294,7 @@ public sealed class ProtocolEngineService
             RETURNING protocol_client_id, engine, protocol, display_name, client_name,
                       is_enabled, expires_at, created_at, last_rotated_at;
             """;
-        Add(command, "expires_at", expiresAt.HasValue ? expiresAt.Value.ToUniversalTime() : DBNull.Value);
+        Add(command, "expires_at", expiresAt.ToUniversalTime());
         Add(command, "id", protocolClientId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
