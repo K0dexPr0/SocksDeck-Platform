@@ -58,13 +58,8 @@ rm -rf -- "$INSTALL_DIR"
 
 if [[ "$PURGE_DATA" -eq 1 ]]; then
   rm -rf -- "$DATA_DIR"
-  if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
-    userdel "$SERVICE_USER"
-  fi
-  if getent group "$SERVICE_GROUP" >/dev/null 2>&1; then
-    groupdel "$SERVICE_GROUP" >/dev/null 2>&1 || true
-  fi
   echo "SocksDeck Agent binaries, service and local node identity were removed."
+  echo "The dedicated system account/group were preserved to avoid deleting pre-existing OS identities."
 else
   echo "SocksDeck Agent binaries and service were removed. Node identity and private key were preserved at $DATA_DIR."
   echo "Use --purge-data only when you intend to permanently revoke/remove this local agent identity."
