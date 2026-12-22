@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "stage-1u-*"
+      - "stage-2*"
       - "stage-1w-*"
     tags:
       - "v*"
@@ -14,6 +15,8 @@ on:
       - "deploy/**"
       - "database/**"
       - "docs/operations/stage-1v-control-plane-installation.md"
+      - "docs/security/stage-2a-*.md"
+      - "docs/architecture/stage-2a-*.md"
   workflow_dispatch:
 
 permissions:
