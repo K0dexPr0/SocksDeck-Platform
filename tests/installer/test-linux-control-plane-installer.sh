@@ -20,6 +20,7 @@ SocksDeck__Web__ClientId=socksdeck-panel
 SocksDeck__Web__Scope="openid profile email"
 SocksDeck__Web__RedirectUri=https://panel.example.test/
 EOF
+chmod 0600 "$TEMP_DIR/control-plane.env"
 printf 'test-ca-certificate\n' > "$TEMP_DIR/postgres-ca.crt"
 PLAN="$(bash "$INSTALLER" --payload "$TEMP_DIR/payload" --env-file "$TEMP_DIR/control-plane.env" --postgres-root-cert "$TEMP_DIR/postgres-ca.crt" --dry-run)"
 printf '%s\n' "$PLAN" | grep -q '^plan=install_binary=/opt/socksdeck-control-plane/SocksDeck.Api$'
