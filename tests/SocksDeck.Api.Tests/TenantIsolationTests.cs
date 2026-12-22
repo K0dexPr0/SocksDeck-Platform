@@ -55,6 +55,20 @@ internal static class TenantIsolationTests
             VALUES (@tenant_id, @identity_id, 'owner', 'active');
             """, ("tenant_id", tenantA), ("identity_id", identityA));
 
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_proxy_inbounds
+                (inbound_id, tenant_id, protocol, listen_address, listen_port, created_by_identity_id)
+            VALUES (@inbound_id, @tenant_id, 'socks5', '127.0.0.1'::inet, 18080, @actor_id);
+            """, ("inbound_id", Guid.NewGuid()), ("tenant_id", tenantA), ("actor_id", identityA));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_proxy_clients
+                (client_id, tenant_id, username, engine_password_hash,
+                 allow_socks5, allow_http_connect, daily_quota_mb, created_by_identity_id)
+            VALUES (@client_id, @tenant_id, 'tenant_alpha_proxy',
+                    'CR:$3$0123456789abcdef$./0123456789ABCDEFGHIJ',
+                    TRUE, TRUE, 100, @actor_id);
+            """, ("client_id", Guid.NewGuid()), ("tenant_id", tenantA), ("actor_id", identityA));
+
         var viewerIdentity = await ResolveIdentityAsync(
             connection, transaction, "https://id.example.test/", "user-viewer");
         await ExecuteAsync(connection, transaction, """
@@ -93,13 +107,33 @@ internal static class TenantIsolationTests
             VALUES (@tenant_id, @identity_id, 'owner', 'active');
             """, ("tenant_id", tenantB), ("identity_id", identityB));
 
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_proxy_inbounds
+                (inbound_id, tenant_id, protocol, listen_address, listen_port, created_by_identity_id)
+            VALUES (@inbound_id, @tenant_id, 'http_connect', '127.0.0.1'::inet, 18081, @actor_id);
+            """, ("inbound_id", Guid.NewGuid()), ("tenant_id", tenantB), ("actor_id", identityB));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_proxy_clients
+                (client_id, tenant_id, username, engine_password_hash,
+                 allow_socks5, allow_http_connect, daily_quota_mb, created_by_identity_id)
+            VALUES (@client_id, @tenant_id, 'tenant_bravo_proxy',
+                    'CR:$3$0123456789abcdef$./0123456789ABCDEFGHIJ',
+                    FALSE, TRUE, 200, @actor_id);
+            """, ("client_id", Guid.NewGuid()), ("tenant_id", tenantB), ("actor_id", identityB));
+
         await SetTenantAsync(connection, transaction, tenantA);
         var visibleTenants = await ScalarIntAsync(connection, transaction,
             "SELECT count(*) FROM socksdeck_tenants;");
         var visibleMemberships = await ScalarIntAsync(connection, transaction,
             "SELECT count(*) FROM socksdeck_tenant_memberships;");
+        var visibleProxyInbounds = await ScalarIntAsync(connection, transaction,
+            "SELECT count(*) FROM socksdeck_proxy_inbounds;");
+        var visibleProxyClients = await ScalarIntAsync(connection, transaction,
+            "SELECT count(*) FROM socksdeck_proxy_clients;");
         Check(visibleTenants == 1, "RLS exposes only the active tenant");
         Check(visibleMemberships == 3, "RLS exposes only memberships in the active tenant, including suspended records for administrative review");
+        Check(visibleProxyInbounds == 1, "proxy inbound RLS exposes only the active tenant's listeners");
+        Check(visibleProxyClients == 1, "proxy client RLS exposes only the active tenant's credentials");
 
         var sameIdentity = await ResolveIdentityAsync(connection, transaction,
             "https://id.example.test/", "user-alpha");
@@ -118,10 +152,16 @@ internal static class TenantIsolationTests
             "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
         var hiddenAuditWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_tenant_audit;");
+        var hiddenProxyInboundsWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_proxy_inbounds;");
+        var hiddenProxyClientsWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_proxy_clients;");
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
         Check(hiddenNodesWithoutContext == 0, "RLS denies node visibility when no tenant context is set");
         Check(hiddenTokensWithoutContext == 0, "RLS denies enrollment-token visibility when no tenant context is set");
         Check(hiddenAuditWithoutContext == 0, "RLS denies tenant audit visibility when no tenant context is set");
+        Check(hiddenProxyInboundsWithoutContext == 0, "proxy inbound RLS denies visibility without tenant context");
+        Check(hiddenProxyClientsWithoutContext == 0, "proxy client RLS denies visibility without tenant context");
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
@@ -146,6 +186,29 @@ internal static class TenantIsolationTests
         }
 
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
+
+        await using var crossProxyConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
+        await using var crossProxyTransaction = (NpgsqlTransaction)await crossProxyConnection.BeginTransactionAsync();
+        await ExecuteAsync(crossProxyConnection, crossProxyTransaction, "SET LOCAL ROLE socksdeck_runtime;");
+        await SetTenantAsync(crossProxyConnection, crossProxyTransaction, tenantA);
+        var crossTenantProxyWriteRejected = false;
+        try
+        {
+            await ExecuteAsync(crossProxyConnection, crossProxyTransaction, """
+                INSERT INTO socksdeck_proxy_inbounds
+                    (inbound_id, tenant_id, protocol, listen_address, listen_port, created_by_identity_id)
+                VALUES (@inbound_id, @tenant_id, 'socks5', '127.0.0.1'::inet, 18082, @actor_id);
+                """, ("inbound_id", Guid.NewGuid()), ("tenant_id", tenantB), ("actor_id", identityA));
+        }
+        catch (PostgresException exception) when (exception.SqlState == "42501")
+        {
+            crossTenantProxyWriteRejected = true;
+        }
+        finally
+        {
+            await crossProxyTransaction.RollbackAsync();
+        }
+        Check(crossTenantProxyWriteRejected, "proxy inbound RLS rejects cross-tenant writes");
 
         await using var crossNodeConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
         await using var crossNodeTransaction = (NpgsqlTransaction)await crossNodeConnection.BeginTransactionAsync();
