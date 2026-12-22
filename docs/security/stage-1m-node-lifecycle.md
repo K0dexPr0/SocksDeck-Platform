@@ -18,7 +18,7 @@ Each request requires a JSON reason containing 1–500 printable characters. Do 
 | Enable | disabled | offline |
 | Revoke | pending, online, offline, disabled | revoked |
 
-Revocation is terminal. A revoked node cannot be enabled again; it must be registered as a new node with a new enrollment token and key. Enabling a disabled node moves it to offline; a fresh signed heartbeat is required to return it to online.
+Revocation is terminal. A revoked node cannot be enabled again; it must be enrolled as a separate node with a distinct name and a new enrollment token and key. Enabling a disabled node moves it to offline; a fresh signed heartbeat is required to return it to online.
 
 ## Transaction and isolation guarantees
 
