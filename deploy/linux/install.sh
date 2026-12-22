@@ -123,7 +123,7 @@ elif command -v yum >/dev/null 2>&1; then PACKAGE_MANAGER="yum"
 elif command -v zypper >/dev/null 2>&1; then PACKAGE_MANAGER="zypper"
 fi
 
-for command_name in systemctl useradd groupadd getent install cp find chmod chown awk; do
+for command_name in systemctl useradd groupadd getent install cp find chmod chown awk id; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "Required system command is missing: $command_name" >&2
     exit 1
@@ -150,7 +150,13 @@ fi
 
 if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
   CURRENT_GROUP="$(id -gn "$SERVICE_USER")"
+  EXISTING_GROUPS="$(id -nG "$SERVICE_USER" | xargs)"
+  EXISTING_HOME="$(getent passwd "$SERVICE_USER" | awk -F: '{print $6}')"
   EXISTING_SHELL="$(getent passwd "$SERVICE_USER" | awk -F: '{print $7}')"
+  if [[ "$EXISTING_GROUPS" != "$SERVICE_GROUP" || "$EXISTING_HOME" != "$DATA_DIR" ]]; then
+    echo "Existing $SERVICE_USER account must have only the $SERVICE_GROUP group and home $DATA_DIR." >&2
+    exit 1
+  fi
   if [[ "$EXISTING_SHELL" != "$NOLOGIN" && "$EXISTING_SHELL" != "/sbin/nologin" && "$EXISTING_SHELL" != "/usr/sbin/nologin" ]]; then
     echo "Existing $SERVICE_USER account must use a nologin shell." >&2
     exit 1
