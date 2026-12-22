@@ -221,6 +221,7 @@ window.SocksDeckAuth = (() => {
   async function apiFetch(path, options, tenantId) {
     if (!isAuthenticated()) {
       clearLocalSession();
+      window.location.replace("/");
       throw new Error("La sesión expiró. Inicia sesión nuevamente.");
     }
     const requestOptions = options || {};
