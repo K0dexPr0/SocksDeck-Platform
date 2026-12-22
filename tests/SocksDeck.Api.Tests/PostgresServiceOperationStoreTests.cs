@@ -44,8 +44,9 @@ internal static class PostgresServiceOperationStoreTests
         var events = Enumerable.Range(0, 12).Select(index => NewAuditEvent(index)).ToArray();
         await Task.WhenAll(events.Select(item => audit.AppendAsync(item)));
         await VerifyAuditChainAsync(factory, events.Length);
+        await TenantIsolationTests.RunAsync(factory);
 
-        Console.WriteLine("PostgreSQL integration tests passed (migration, uniqueness, expiry, binding, atomic single-use concurrency, serialized audit chain).");
+        Console.WriteLine("PostgreSQL integration tests passed (operation migration, approval concurrency, audit chain, tenant RLS and external identity resolution).");
     }
 
     private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
@@ -60,6 +61,29 @@ internal static class PostgresServiceOperationStoreTests
             await reset.ExecuteNonQueryAsync();
         }
 
+        await using (var role = connection.CreateCommand())
+        {
+            role.CommandText = """
+                DO 'BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_runtime'') THEN
+                        CREATE ROLE socksdeck_runtime NOLOGIN;
+                    END IF;
+                END';
+                """;
+            await role.ExecuteNonQueryAsync();
+        }
+
+        await using (var tenantReset = connection.CreateCommand())
+        {
+            tenantReset.CommandText = """
+                DROP TABLE IF EXISTS socksdeck_tenant_memberships CASCADE;
+                DROP TABLE IF EXISTS socksdeck_tenants CASCADE;
+                DROP TABLE IF EXISTS socksdeck_external_identities CASCADE;
+                DROP FUNCTION IF EXISTS socksdeck_resolve_external_identity(VARCHAR, VARCHAR);
+                """;
+            await tenantReset.ExecuteNonQueryAsync();
+        }
+
         var migrationPath = Path.Combine(Directory.GetCurrentDirectory(),
             "database", "migrations", "001_stage_1d_operation_security.sql");
         if (!File.Exists(migrationPath))
@@ -67,6 +91,14 @@ internal static class PostgresServiceOperationStoreTests
         await using var migration = connection.CreateCommand();
         migration.CommandText = await File.ReadAllTextAsync(migrationPath);
         await migration.ExecuteNonQueryAsync();
+
+        var tenantMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "003_stage_1e_tenant_identity_isolation.sql");
+        if (!File.Exists(tenantMigrationPath))
+            throw new FileNotFoundException("Tenant isolation migration file was not found.", tenantMigrationPath);
+        await using var tenantMigration = connection.CreateCommand();
+        tenantMigration.CommandText = await File.ReadAllTextAsync(tenantMigrationPath);
+        await tenantMigration.ExecuteNonQueryAsync();
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
