@@ -124,7 +124,7 @@ public sealed class PostgresServiceOperationAuditWriter(ISocksDeckDbConnectionFa
         ValidateEvent(auditEvent);
 
         await using var connection = await connections.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
         try
         {
