@@ -49,6 +49,15 @@ public sealed class ProxyManagementService(
             throw new ArgumentException("The selected listener port is already in use.", nameof(listenPort));
         }
 
+        await using (var count = session.Connection.CreateCommand())
+        {
+            count.Transaction = session.Transaction;
+            count.CommandText = "SELECT count(*) FROM socksdeck_proxy_inbounds WHERE tenant_id = @tenant_id;";
+            Add(count, "tenant_id", tenantId);
+            if (Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken)) >= 16)
+                throw new ArgumentException("A maximum of 16 proxy listeners is supported per tenant.");
+        }
+
         var inboundId = Guid.NewGuid();
         await using var command = session.Connection.CreateCommand();
         command.Transaction = session.Transaction;
@@ -90,6 +99,15 @@ public sealed class ProxyManagementService(
             throw new ArgumentException("Daily quota must be between 1 and 1,000,000 MB.", nameof(dailyQuotaMb));
         if (expiresAt.HasValue && expiresAt.Value <= DateTimeOffset.UtcNow)
             throw new ArgumentException("Expiry must be in the future.", nameof(expiresAt));
+
+        await using (var count = session.Connection.CreateCommand())
+        {
+            count.Transaction = session.Transaction;
+            count.CommandText = "SELECT count(*) FROM socksdeck_proxy_clients WHERE tenant_id = @tenant_id;";
+            Add(count, "tenant_id", tenantId);
+            if (Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken)) >= 500)
+                throw new ArgumentException("A maximum of 500 proxy clients is supported per tenant.");
+        }
 
         var encodedPassword = await passwordHasher.HashAsync(password, cancellationToken);
         var clientId = Guid.NewGuid();
