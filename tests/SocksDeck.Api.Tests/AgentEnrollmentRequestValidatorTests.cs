@@ -30,6 +30,12 @@ internal static class AgentEnrollmentRequestValidatorTests
 
         Check(!AgentEnrollmentRequestValidator.TryValidate(
             valid with { Token = "short" }, out _, out _, out _), "malformed enrollment tokens are rejected");
+        const string base64UrlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        var lastCharacterIndex = base64UrlAlphabet.IndexOf(token[^1]);
+        var nonCanonicalAlias = token[..^1] + base64UrlAlphabet[lastCharacterIndex ^ 1];
+        Check(!AgentEnrollmentRequestValidator.TryValidate(
+            valid with { Token = nonCanonicalAlias }, out _, out _, out _),
+            "non-canonical Base64URL aliases are rejected");
         Check(!AgentEnrollmentRequestValidator.TryValidate(
             valid with { NodeName = "bad node name" }, out _, out _, out _), "invalid node names are rejected");
         Check(!AgentEnrollmentRequestValidator.TryValidate(
