@@ -53,7 +53,7 @@ window.SocksDeckAuth = (() => {
     if (!config || !config.oidcConfigured) throw new Error("El proveedor OIDC no está configurado.");
 
     const authority = config.authority;
-    const discoveryUrl = authority.replace(/\\/+$/, "") + "/.well-known/openid-configuration";
+    const discoveryUrl = authority.replace(/\/+$/, "") + "/.well-known/openid-configuration";
     const response = await fetch(discoveryUrl, { cache: "no-store", credentials: "omit" });
     if (!response.ok) throw new Error("No fue posible consultar la configuración OIDC.");
     const document = await response.json();
