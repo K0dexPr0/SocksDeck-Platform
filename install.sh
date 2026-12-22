@@ -144,6 +144,7 @@ curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt |
 apt-get update
 apt-get install -y caddy
 
+groupadd --system "$SERVICE_GROUP"
 systemctl enable --now postgresql
 command -v runuser >/dev/null 2>&1 || fail "runuser_missing"
 runuser -u postgres -- psql -Atqc "SELECT version();" postgres >/dev/null || fail "postgresql_not_ready"
@@ -223,6 +224,7 @@ ALTER ROLE $DB_USER WITH LOGIN PASSWORD '$DB_PASSWORD';
 GRANT CONNECT ON DATABASE $DB_NAME TO $DB_ROLE;
 EOF
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -f "$DB_ROLE_SQL" >/dev/null
+if command -v shred >/dev/null 2>&1; then shred -u "$DB_ROLE_SQL"; else rm -f "$DB_ROLE_SQL"; fi
 unset DB_ROLE_SQL
 
 log "Applying database migrations 001–010 as the restricted migration role"
@@ -246,7 +248,6 @@ PGPASSWORD="$DB_PASSWORD" psql \
 unset PGPASSWORD
 
 log "Installing restricted API service account and application payload"
-groupadd --system "$SERVICE_GROUP"
 useradd --system --gid "$SERVICE_GROUP" --home-dir /nonexistent --no-create-home \
   --shell /usr/sbin/nologin "$SERVICE_USER"
 install -d -o root -g root -m 0755 "$PREFIX"
