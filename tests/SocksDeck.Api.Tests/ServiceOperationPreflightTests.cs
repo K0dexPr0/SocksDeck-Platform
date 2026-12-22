@@ -33,7 +33,7 @@ public static class ServiceOperationPreflightTests
         Assert(!result.ReadyForReview, "Mutating operations must remain blocked.");
         Assert(!result.ExecutionEnabled, "Preflight must never enable execution.");
         Assert(result.Blockers.Any(item => item.Code == "approval-not-integrated"), "Authenticated approval must be required.");
-        Assert(result.Blockers.Any(item => item.Code == "backup-not-integrated"), "Verified backup must be required.");
+        Assert(result.Blockers.Any(item => item.Code == "backup-not-bound-to-operation"), "A verified backup must be bound to the authenticated operation transaction.");
         Assert(result.Blockers.Any(item => item.Code == "rollback-not-integrated"), "Verified rollback must be required.");
         Assert(result.Blockers.Any(item => item.Code == "audit-not-integrated"), "Authenticated audit must be required.");
     }
