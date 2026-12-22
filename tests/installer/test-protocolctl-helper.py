@@ -115,6 +115,20 @@ class ProtocolCtlHelperTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [MODULE.XRAY_BIN, "x25519"])
         write_secret.assert_called_once()
 
+    def test_missing_reality_key_after_existing_config_fails_closed(self):
+        pathlib.Path(MODULE.XRAY_CONFIG).write_text("{}", encoding="utf-8")
+        with mock.patch.object(MODULE, "ensure_directory"), \
+             mock.patch.object(MODULE.subprocess, "run") as run:
+            with self.assertRaises(PermissionError):
+                MODULE.get_reality_material()
+        run.assert_not_called()
+
+    def test_missing_shadowsocks_server_key_after_existing_config_fails_closed(self):
+        pathlib.Path(MODULE.SINGBOX_CONFIG).write_text("{}", encoding="utf-8")
+        with mock.patch.object(MODULE, "ensure_directory"):
+            with self.assertRaises(PermissionError):
+                MODULE.get_singbox_server_password()
+
     def test_executor_rejects_unrecognized_operations_and_request_fields(self):
         with self.assertRaises(ValueError):
             MODULE.apply_xray({"operation": "apply-xray-vless", "clients": [], "path": "/tmp/evil"})
