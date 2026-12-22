@@ -70,6 +70,11 @@ jobs:
           test ! -e /var/lib/socksdeck-agent
           getent passwd socksdeck-agent
           getent group socksdeck-agent
+          sudo bash deploy/linux/install.sh --bundle "$RUNNER_TEMP/socksdeck-agent-publish"
+          test -x /opt/socksdeck-agent/SocksDeck.Agent
+          sudo bash deploy/linux/uninstall.sh --purge-data
+          test ! -e /opt/socksdeck-agent
+          test ! -e /var/lib/socksdeck-agent
       - name: Validate Windows installer scripts
         if: runner.os == 'Windows'
         shell: pwsh
