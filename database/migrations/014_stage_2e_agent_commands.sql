@@ -121,8 +121,8 @@ BEGIN
      WHERE c.node_id = p_node_id AND c.status = 'pending'
        AND c.not_before <= clock_timestamp() AND c.expires_at > clock_timestamp()
      ORDER BY c.sequence_number
-     FOR UPDATE SKIP LOCKED
-     LIMIT 1;
+     LIMIT 1
+     FOR UPDATE SKIP LOCKED;
 
     IF claimed_id IS NULL THEN RETURN; END IF;
 
