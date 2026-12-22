@@ -43,6 +43,7 @@ jobs:
           sh -n deploy/installer/linux/check-dependencies.sh
           sh tests/installer/test-linux-dependency-preflight.sh
           sh tests/installer/test-linux-agent-installer.sh
+          sh tests/installer/test-linux-control-plane-installer.sh
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
