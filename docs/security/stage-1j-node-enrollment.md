@@ -28,7 +28,7 @@ The endpoint returns a 256-bit cryptographically random Base64URL token exactly 
 - The raw token is generated from 32 random bytes.
 - PostgreSQL stores only SHA-256 of those 32 bytes in the existing 32-byte `token_hash` column.
 - Migration 006 adds a partial unique index so only one unconsumed/unrevoked token can exist per tenant/node name.
-- Expired unconsumed tokens for that name are marked revoked before a replacement is issued.
+- Expired unconsumed tokens for that name are marked revoked before a replacement is issued. A partial unique index and transaction-level checks prevent concurrent issuance from creating multiple active tokens for the same tenant/node name.
 - Existing node names and active enrollment tokens produce HTTP 409.
 - Token creation and audit insertion share the request's tenant-scoped transaction. The endpoint returns the secret only after the transaction commits.
 - A failed audit write prevents the token issuance transaction from committing.
