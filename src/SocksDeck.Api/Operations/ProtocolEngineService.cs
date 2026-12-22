@@ -375,7 +375,7 @@ public sealed class ProtocolEngineService
             return $"vless://{credential}@{_publicHost}:8443?type=tcp&encryption=none&security=reality" +
                 $"&sni={Uri.EscapeDataString(info.ServerName)}&fp=chrome" +
                 $"&pbk={Uri.EscapeDataString(info.PublicKey)}&sid={info.ShortId}&spx=%2F" +
-                $"&flow=xtls-rprx-vision#{Uri.EscapeDataString(client.DisplayName)}";
+                $"&flow=xtls-rprx-vision&support-x25519mlkem768=true#{Uri.EscapeDataString(client.DisplayName)}";
         }
 
         if (client.Engine == "sing-box" && client.Protocol == ShadowsocksProtocol)
