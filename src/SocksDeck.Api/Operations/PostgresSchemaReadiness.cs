@@ -175,11 +175,12 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.socksdeck_local_accounts') IS NOT NULL
             AND to_regprocedure('public.socksdeck_bootstrap_local_owner(uuid, uuid, character varying, character varying, character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_get_local_owner_context()') IS NOT NULL
             AND (
-                SELECT count(*) = 2
+                SELECT count(*) = 3
                   FROM pg_proc AS p
                   JOIN pg_roles AS r ON r.oid = p.proowner
-                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login')
+                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login', 'socksdeck_get_local_owner_context')
                    AND p.prosecdef
                    AND p.pronamespace = 'public'::regnamespace
                    AND r.rolname = 'socksdeck_local_authenticator'
@@ -207,7 +208,30 @@ public static class PostgresSchemaReadiness
             AND has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_external_identities'), 'SELECT')
             AND has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_external_identities'), 'INSERT')
             AND has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_tenant_memberships'), 'INSERT')
-            AND NOT has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_tenant_memberships'), 'UPDATE');
+            AND NOT has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_tenant_memberships'), 'UPDATE')
+            AND to_regclass('public.socksdeck_proxy_inbounds') IS NOT NULL
+            AND to_regclass('public.socksdeck_proxy_clients') IS NOT NULL
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'SELECT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'INSERT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_inbounds'), 'UPDATE')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'SELECT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'INSERT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_proxy_clients'), 'DELETE')
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_proxy_inbounds')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_proxy_clients')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND has_sequence_privilege('socksdeck_runtime',
+                'public.socksdeck_proxy_clients_counter_index_seq', 'USAGE')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_get_local_owner_context()'), 'EXECUTE');
         """;
 
     public static async Task<bool> IsReadyAsync(
