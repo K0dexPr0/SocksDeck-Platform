@@ -18,7 +18,7 @@ cat > "$TMP/bin/systemctl" <<'EOF'
 exit 0
 EOF
 chmod +x "$TMP/bin/uname" "$TMP/bin/systemctl"
-output="$(PATH="$TMP/bin:/usr/bin:/bin" SOCKSDECK_OS_RELEASE_FILE="$TMP/os-release" "$SCRIPT")"
+output="$(PATH="$TMP/bin:/usr/bin:/bin" SOCKSDECK_OS_RELEASE_FILE="$TMP/os-release" sh "$SCRIPT")"
 printf '%s\n' "$output" | grep -qx 'distro_id=ubuntu'
 printf '%s\n' "$output" | grep -qx 'version_id=24.04'
 printf '%s\n' "$output" | grep -qx 'architecture=x86_64'
@@ -30,7 +30,7 @@ ID=arch
 VERSION_ID=rolling
 EOF
 set +e
-PATH="$TMP/bin:/usr/bin:/bin" SOCKSDECK_OS_RELEASE_FILE="$TMP/os-release" "$SCRIPT" > "$TMP/unsupported.out"
+PATH="$TMP/bin:/usr/bin:/bin" SOCKSDECK_OS_RELEASE_FILE="$TMP/os-release" sh "$SCRIPT" > "$TMP/unsupported.out"
 status=$?
 set -e
 [ "$status" -eq 2 ]
