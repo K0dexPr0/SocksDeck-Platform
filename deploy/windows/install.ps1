@@ -34,6 +34,12 @@ try {
     }
 
     $resolvedBundle = (Resolve-Path -LiteralPath $BundlePath).Path
+    if (-not (Test-Path -LiteralPath $resolvedBundle -PathType Container)) {
+        throw "Bundle path must be a directory."
+    }
+    if ((Get-Item -LiteralPath $resolvedBundle).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Bundle directory cannot be a reparse point."
+    }
     $bundleExe = Join-Path $resolvedBundle "SocksDeck.Agent.exe"
     if (-not (Test-Path -LiteralPath $bundleExe -PathType Leaf)) {
         throw "Bundle must contain a self-contained SocksDeck.Agent.exe."
