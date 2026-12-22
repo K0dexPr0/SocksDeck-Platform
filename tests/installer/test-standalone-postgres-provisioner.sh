@@ -11,11 +11,11 @@ mkdir -p "$FIXTURE/deploy/installer/linux" "$FIXTURE/database/provisioning" "$FI
 cp "$SCRIPT" "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh"
 cat > "$FIXTURE/deploy/installer/linux/detect-platform.sh" <<'MOCK'
 #!/usr/bin/env bash
-printf '%s\\n' 'validation_candidate=true' 'systemd_active=true' 'package_manager=apt'
+printf '%s\n' 'validation_candidate=true' 'systemd_active=true' 'package_manager=apt'
 MOCK
 chmod +x "$FIXTURE/deploy/installer/linux/detect-platform.sh"
-printf '%s\\n' '-- role fixture --' > "$FIXTURE/database/provisioning/001_create_roles.example.sql"
-printf '%s\\n' '-- migration fixture --' > "$FIXTURE/database/migrations/001_initial.sql"
+printf '%s\n' '-- role fixture --' > "$FIXTURE/database/provisioning/001_create_roles.example.sql"
+printf '%s\n' '-- migration fixture --' > "$FIXTURE/database/migrations/001_initial.sql"
 
 HELP_OUTPUT="$(bash "$SCRIPT" --help)"
 grep -q 'does not start the SocksDeck API' <<<"$HELP_OUTPUT"
