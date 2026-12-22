@@ -304,6 +304,10 @@ sed "s|/usr/bin/3proxy|$THREEPROXY_BIN|" \
   > /etc/systemd/system/socksdeck-3proxy.service
 chown root:root /etc/systemd/system/socksdeck-3proxy.service
 chmod 0644 /etc/systemd/system/socksdeck-3proxy.service
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" \
+  /etc/systemd/system/socksdeck-xray.service
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" \
+  /etc/systemd/system/socksdeck-sing-box.service
 
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" \
   /usr/local/libexec/socksdeck-proxyctl-server.py
