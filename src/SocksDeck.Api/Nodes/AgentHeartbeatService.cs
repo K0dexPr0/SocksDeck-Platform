@@ -31,7 +31,7 @@ public sealed class AgentHeartbeatService(ISocksDeckDbConnectionFactory connecti
             !long.TryParse(headers.Timestamp, NumberStyles.None, CultureInfo.InvariantCulture, out var timestamp) ||
             !IsFresh(timestamp) ||
             !TryDecodeBase64Url(headers.Nonce, 16, 32, out var nonceBytes) ||
-            !TryDecodeBase64Url(headers.Signature, 64, 80, out var signatureBytes))
+            !TryDecodeBase64Url(headers.Signature, 8, 80, out var signatureBytes))
             return false;
 
         await using var connection = await connections.OpenConnectionAsync(cancellationToken);
