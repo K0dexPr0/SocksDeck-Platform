@@ -101,6 +101,11 @@ public static class ProtocolEngineEndpointExtensions
             {
                 return Results.Conflict(new { error = "protocol_client_name_already_exists" });
             }
+            catch (ProtocolEngineExecutorException)
+            {
+                return Results.Json(new { error = "vless_configuration_rejected" },
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
             catch (System.Data.Common.DbException)
             {
                 return Results.Json(new { error = "vless_client_create_failed" },
@@ -153,6 +158,11 @@ public static class ProtocolEngineEndpointExtensions
             {
                 return Results.Conflict(new { error = "protocol_client_name_already_exists" });
             }
+            catch (ProtocolEngineExecutorException)
+            {
+                return Results.Json(new { error = "shadowsocks_configuration_rejected" },
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
             catch (System.Data.Common.DbException)
             {
                 return Results.Json(new { error = "shadowsocks_client_create_failed" },
@@ -183,6 +193,11 @@ public static class ProtocolEngineEndpointExtensions
             catch (InvalidOperationException)
             {
                 return Results.Conflict(new { error = "protocol_client_disabled_or_expired" });
+            }
+            catch (ProtocolEngineExecutorException)
+            {
+                return Results.Json(new { error = "protocol_engine_configuration_rejected" },
+                    statusCode: StatusCodes.Status502BadGateway);
             }
             catch (Exception exception) when (IsReconciliationFailure(exception))
             {
@@ -248,6 +263,11 @@ public static class ProtocolEngineEndpointExtensions
             {
                 return Results.NotFound(new { error = "protocol_client_not_found" });
             }
+            catch (ProtocolEngineExecutorException)
+            {
+                return Results.Json(new { error = "protocol_credential_configuration_rejected" },
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
             catch (System.Data.Common.DbException)
             {
                 return Results.Json(new { error = "protocol_credential_rotation_failed" },
@@ -281,6 +301,11 @@ public static class ProtocolEngineEndpointExtensions
         catch (KeyNotFoundException)
         {
             return Results.NotFound(new { error = "protocol_client_not_found_or_expired" });
+        }
+        catch (ProtocolEngineExecutorException)
+        {
+            return Results.Json(new { error = "protocol_client_configuration_rejected" },
+                statusCode: StatusCodes.Status502BadGateway);
         }
         catch (System.Data.Common.DbException)
         {
