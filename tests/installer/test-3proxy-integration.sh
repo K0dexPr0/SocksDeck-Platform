@@ -24,10 +24,10 @@ Suites: current
 Components: main
 Signed-By: /usr/share/keyrings/3proxy-release-key.asc
 EOF
-sudo systemctl mask --runtime 3proxy.service
+sudo systemctl mask --runtime 3proxy.service || true
 sudo apt-get update
 sudo apt-get install -y 3proxy
-sudo systemctl unmask --runtime 3proxy.service
+sudo systemctl unmask --runtime 3proxy.service || true
 sudo systemctl disable --now 3proxy.service || true
 
 command -v 3proxy >/dev/null
