@@ -14,10 +14,14 @@ on:
       - "stage-1t-*"
       - "stage-1u-*"
       - "stage-2*"
+      - "stage-2*/**"
+      - "stage-2*"
       - "stage-1w-*"
   pull_request:
     branches:
       - main
+      - "stage-2*"
+      - "stage-2*/**"
   workflow_dispatch:
 
 permissions:
