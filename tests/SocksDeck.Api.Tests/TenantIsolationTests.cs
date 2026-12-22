@@ -164,6 +164,96 @@ internal static class TenantIsolationTests
                 "restricted runtime role can evaluate schema readiness without elevated privileges");
         }
         var resolver = new TenantMembershipResolver(runtimeFactory);
+        var enrollmentService = new NodeEnrollmentTokenService(resolver);
+        IssuedNodeEnrollmentToken issuedEnrollment;
+        var issueSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (issueSession)
+        {
+            issuedEnrollment = await enrollmentService.IssueAsync(
+                issueSession, "https://id.example.test/", "user-alpha", "edge-enroll-01", 15);
+            await issueSession.CommitAsync();
+        }
+
+        Check(issuedEnrollment.Token.Length == 43 &&
+            issuedEnrollment.Token.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'),
+            "enrollment secret is a 256-bit base64url token");
+        Check(issuedEnrollment.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(4) &&
+            issuedEnrollment.ExpiresAt < DateTimeOffset.UtcNow.AddMinutes(16),
+            "enrollment token expiry is bounded by the requested lifetime");
+
+        var decodedToken = DecodeBase64Url(issuedEnrollment.Token);
+        Check(decodedToken.Length == 32, "enrollment token decodes to 32 cryptographically random bytes");
+        var expectedTokenHash = SHA256.HashData(decodedToken);
+
+        var verifyEnrollmentSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (verifyEnrollmentSession)
+        {
+            await using var storedHashCommand = verifyEnrollmentSession.Connection.CreateCommand();
+            storedHashCommand.Transaction = verifyEnrollmentSession.Transaction;
+            storedHashCommand.CommandText = """
+                SELECT token_hash FROM socksdeck_node_enrollment_tokens
+                 WHERE enrollment_id = @enrollment_id;
+                """;
+            AddParameter(storedHashCommand, "enrollment_id", issuedEnrollment.EnrollmentId);
+            var storedHash = (byte[]?)await storedHashCommand.ExecuteScalarAsync();
+            Check(storedHash is not null && storedHash.SequenceEqual(expectedTokenHash),
+                "database stores only SHA-256(token bytes), not the raw enrollment token");
+
+            await using var auditCommand = verifyEnrollmentSession.Connection.CreateCommand();
+            auditCommand.Transaction = verifyEnrollmentSession.Transaction;
+            auditCommand.CommandText = """
+                SELECT count(*) FROM socksdeck_tenant_audit
+                 WHERE tenant_id = @tenant_id
+                   AND actor_identity_id = socksdeck_resolve_external_identity(@issuer, @subject)
+                   AND action = 'node.enrollment_token.created'
+                   AND resource_id = @resource_id
+                   AND metadata::text NOT LIKE '%' || @raw_token || '%';
+                """;
+            AddParameter(auditCommand, "tenant_id", tenantA);
+            AddParameter(auditCommand, "issuer", "https://id.example.test/");
+            AddParameter(auditCommand, "subject", "user-alpha");
+            AddParameter(auditCommand, "resource_id", issuedEnrollment.EnrollmentId);
+            AddParameter(auditCommand, "raw_token", issuedEnrollment.Token);
+            Check(Convert.ToInt32(await auditCommand.ExecuteScalarAsync()) == 1,
+                "tenant audit records actor and enrollment event without storing the raw token");
+        }
+
+        var duplicateIssueRejected = false;
+        var duplicateIssueSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (duplicateIssueSession)
+        {
+            try
+            {
+                await enrollmentService.IssueAsync(
+                    duplicateIssueSession, "https://id.example.test/", "user-alpha", "edge-enroll-01", 15);
+            }
+            catch (NodeEnrollmentConflictException)
+            {
+                duplicateIssueRejected = true;
+            }
+        }
+        Check(duplicateIssueRejected, "only one active enrollment token can exist for a tenant/node name");
+
+        var invalidNameRejected = false;
+        var invalidNameSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (invalidNameSession)
+        {
+            try
+            {
+                await enrollmentService.IssueAsync(
+                    invalidNameSession, "https://id.example.test/", "user-alpha", "invalid node name", 15);
+            }
+            catch (ArgumentException)
+            {
+                invalidNameRejected = true;
+            }
+        }
+        Check(invalidNameRejected, "invalid node names are rejected before token creation");
+
         await using (var restrictedConnection = await runtimeFactory.OpenConnectionAsync())
         {
             var directIdentityReadDenied = false;
@@ -248,6 +338,21 @@ internal static class TenantIsolationTests
         await TenantContextMiddlewareTests.RunAsync(resolver, tenantA, tenantB, "user-viewer");
 
         Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, membership resolution, validated tenant selection and transaction-scoped sessions).");
+    }
+
+    private static byte[] DecodeBase64Url(string token)
+    {
+        var base64 = token.Replace('-', '+').Replace('_', '/');
+        base64 += new string('=', (4 - base64.Length % 4) % 4);
+        return Convert.FromBase64String(base64);
+    }
+
+    private static void AddParameter(System.Data.Common.DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId)
