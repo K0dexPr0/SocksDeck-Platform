@@ -16,7 +16,7 @@ The installer verifies the SHA-256 digest for each official GitHub release asset
 - **Xray VLESS + REALITY** — TCP port 8443. Each client receives a UUID and a VLESS share URI. REALITY server key material is generated once by Xray, held in a root-only file, and only the public key/short ID are returned to the API. The REALITY fallback target is `www.microsoft.com:443`; the server name is `www.microsoft.com`.
 - **sing-box Shadowsocks 2022** — TCP/UDP port 8388 using `2022-blake3-aes-128-gcm`. Each client receives an independent 128-bit user key; the server key is generated and stored root-only. The API returns a Shadowsocks 2022 share URI containing the server/user key pair.
 
-The panel supports creating clients, listing clients, optional expiry (maximum two years), enabling/disabling, credential rotation and recovering a share link. A transaction-scoped advisory lock enforces a shared active-client ceiling of 1,000 across both engines. Client credentials are returned only in the creation/rotation/share-link response; list APIs do not disclose them.
+The panel supports creating clients, listing clients, optional expiry (maximum two years), enabling/disabling, 30-day renewal, credential rotation and recovering a share link. A transaction-scoped advisory lock enforces a shared active-client ceiling of 1,000 across both engines. Client credentials are returned only in the creation/rotation/share-link response; list APIs do not disclose them.
 
 ## API routes
 
@@ -27,6 +27,7 @@ The panel supports creating clients, listing clients, optional expiry (maximum t
 - `POST /api/v1/tenant/protocols/sing-box/shadowsocks-2022/clients`
 - `GET /api/v1/tenant/protocols/clients/{id}/share-link`
 - `POST /api/v1/tenant/protocols/clients/{id}/enable`
+- `POST /api/v1/tenant/protocols/clients/{id}/renew`
 - `POST /api/v1/tenant/protocols/clients/{id}/disable`
 - `POST /api/v1/tenant/protocols/clients/{id}/rotate-credential`
 
