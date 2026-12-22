@@ -90,6 +90,50 @@ if (authentication.Configured && persistence.Configured)
         CancellationToken cancellationToken) =>
         Results.Ok(await nodes.ListAsync(tenant.DatabaseSession, cancellationToken)))
         .WithName("ListTenantNodes").WithTags("Nodes");
+
+    tenantApi.MapPost("/nodes/enrollment-tokens", async (
+        CreateNodeEnrollmentTokenRequest request,
+        TenantRequestContext tenant,
+        NodeEnrollmentTokenService enrollmentTokens,
+        System.Security.Claims.ClaimsPrincipal principal,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+
+        try
+        {
+            var issued = await enrollmentTokens.IssueAsync(
+                tenant.DatabaseSession, issuer, subject,
+                request.NodeName, request.LifetimeMinutes, cancellationToken);
+            await tenant.DatabaseSession.CommitAsync(cancellationToken);
+            return Results.Ok(new
+            {
+                enrollmentId = issued.EnrollmentId,
+                nodeName = issued.NodeName,
+                token = issued.Token,
+                expiresAt = issued.ExpiresAt,
+                oneTime = true,
+                warning = "Copy this token now. It cannot be retrieved again."
+            });
+        }
+        catch (NodeEnrollmentConflictException)
+        {
+            return Results.Conflict(new { error = "node_enrollment_conflict" });
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "invalid_enrollment_request" });
+        }
+    })
+    .WithName("CreateNodeEnrollmentToken").WithTags("Nodes")
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
 }
 else
 {
