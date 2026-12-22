@@ -16,13 +16,13 @@ CONFIG_DIR = "/etc/socksdeck"
 CONFIG_PATH = CONFIG_DIR + "/3proxy.cfg"
 USERS_PATH = CONFIG_DIR + "/3proxy-users.cfg"
 SYSTEMCTL = "/usr/bin/systemctl"
-HASH_PATTERN = re.compile(r"^CR:\\$3\\$[a-f0-9]{32}\\$[A-Za-z0-9+/=]{20,160}$")
+HASH_PATTERN = re.compile(r"^CR:\$3\$[a-f0-9]{32}\$[A-Za-z0-9+/=]{20,160}$")
 USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,95}$")
-PASSWORD_PATTERN = re.compile(r"^[^\\x00-\\x1f\\x7f]{16,128}$")
+PASSWORD_PATTERN = re.compile(r"^[^\x00-\x1f\x7f]{16,128}$")
 
 
 def respond(payload):
-    sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\\n")
+    sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
     sys.stdout.flush()
 
 
@@ -81,7 +81,7 @@ def atomic_write(path, content, group_name="socksdeck-proxy"):
     os.chmod(CONFIG_DIR, 0o750)
     descriptor, temporary = tempfile.mkstemp(prefix=".socksdeck-proxy-", dir=CONFIG_DIR)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as stream:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
@@ -134,19 +134,19 @@ def apply_config(request):
         '"' + username + ":" + password_hash + '"'
         for username, password_hash in users
     )
-    users_content = user_entries + "\\n"
+    users_content = user_entries + "\n"
     config_content = (
-        "maxconn 2048\\n"
-        "nscache 65536\\n"
-        "timeouts 1 5 30 60 180 1800 15 60\\n"
-        "users $/etc/socksdeck/3proxy-users.cfg\\n"
-        "auth strong\\n"
-        "allow *\\n"
-        f"socks -p{socks_port} -i0.0.0.0\\n"
-        "flush\\n"
-        "allow *\\n"
-        f"proxy -p{http_port} -i0.0.0.0\\n"
-        "flush\\n"
+        "maxconn 2048\n"
+        "nscache 65536\n"
+        "timeouts 1 5 30 60 180 1800 15 60\n"
+        "users $/etc/socksdeck/3proxy-users.cfg\n"
+        "auth strong\n"
+        "allow *\n"
+        f"socks -p{socks_port} -i0.0.0.0\n"
+        "flush\n"
+        "allow *\n"
+        f"proxy -p{http_port} -i0.0.0.0\n"
+        "flush\n"
     )
 
     atomic_write(USERS_PATH, users_content)
@@ -189,7 +189,7 @@ def main():
         respond({"ok": False, "error": "root_executor_required"})
         return 77
     raw = sys.stdin.buffer.readline(MAX_REQUEST + 1)
-    if not raw or len(raw) > MAX_REQUEST or not raw.endswith(b"\\n"):
+    if not raw or len(raw) > MAX_REQUEST or not raw.endswith(b"\n"):
         respond({"ok": False, "error": "invalid_request_size"})
         return 64
     try:
