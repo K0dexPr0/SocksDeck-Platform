@@ -20,6 +20,7 @@ public static class PostgresSchemaReadiness
                   JOIN pg_roles AS r ON r.oid = p.proowner
                  WHERE p.proname IN ('socksdeck_resolve_external_identity', 'socksdeck_list_active_memberships')
                    AND p.prosecdef
+                   AND p.pronamespace = 'public'::regnamespace
                    AND r.rolname = 'socksdeck_identity_resolver'
             )
             AND EXISTS (
@@ -32,14 +33,8 @@ public static class PostgresSchemaReadiness
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_runtime' AND rolbypassrls
             )
-            AND NOT EXISTS (
-                SELECT 1
-                  FROM pg_auth_members AS membership
-                  JOIN pg_roles AS granted_role ON granted_role.oid = membership.roleid
-                  JOIN pg_roles AS member_role ON member_role.oid = membership.member
-                 WHERE granted_role.rolname = 'socksdeck_identity_resolver'
-                   AND member_role.rolname = 'socksdeck_runtime'
-            );
+            AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_identity_resolver', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER');
         """;
 
     public static async Task<bool> IsReadyAsync(
