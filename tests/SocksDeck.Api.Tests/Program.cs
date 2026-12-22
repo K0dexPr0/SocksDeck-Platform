@@ -24,6 +24,7 @@ try
     await LocalConfigurationStoreTests.RunAsync();
     ServiceOperationPlannerTests.Run();
     ServiceOperationPreflightTests.Run();
+    await AuthenticatedOperationApprovalTests.RunAsync();
     Console.WriteLine("Local configuration and service-operation planner tests passed.");
 }
 catch (Exception exception)
