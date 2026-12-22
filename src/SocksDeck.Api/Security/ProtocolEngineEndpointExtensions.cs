@@ -13,6 +13,35 @@ public static class ProtocolEngineEndpointExtensions
         var group = tenantApi.MapGroup("/protocols")
             .WithTags("Xray and sing-box protocol clients");
 
+        group.MapGet("/status", async (
+            HostServiceManager hostServices,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var services = await hostServices.ListAsync(cancellationToken);
+                var xray = services.SingleOrDefault(item => item.Service == "socksdeck-xray.service");
+                var singBox = services.SingleOrDefault(item => item.Service == "socksdeck-sing-box.service");
+                return Results.Ok(new
+                {
+                    xray = new { service = "socksdeck-xray.service", status = xray?.ActiveState ?? "not_installed", port = 8443 },
+                    singBox = new { service = "socksdeck-sing-box.service", status = singBox?.ActiveState ?? "not_installed", port = 8388 }
+                });
+            }
+            catch (HostServiceExecutorUnavailableException)
+            {
+                return Results.Json(new { error = "protocol_host_executor_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (HostServiceExecutorException)
+            {
+                return Results.Json(new { error = "protocol_engine_status_unavailable" },
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
+        })
+        .RequireRateLimiting("host-operations")
+        .WithName("GetProtocolEngineStatus");
+
         group.MapGet("/clients", async (
             TenantRequestContext tenant,
             ProtocolEngineService protocols,
