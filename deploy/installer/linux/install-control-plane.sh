@@ -38,7 +38,12 @@ PAYLOAD="$(realpath "$PAYLOAD")"
 ENV_SOURCE="$(realpath "$ENV_SOURCE")"
 CA_SOURCE="$(realpath "$CA_SOURCE")"
 [[ -x "$PAYLOAD/SocksDeck.Api" && -d "$PAYLOAD/wwwroot" ]] || { echo "error=control_plane_payload_incomplete" >&2; exit 2; }
-[[ -r "$ENV_SOURCE" && -s "$ENV_SOURCE" ]] || { echo "error=environment_file_unreadable_or_empty" >&2; exit 2; }
+[[ -f "$ENV_SOURCE" && -r "$ENV_SOURCE" && -s "$ENV_SOURCE" ]] || { echo "error=environment_file_unreadable_or_empty" >&2; exit 2; }
+ENV_MODE="$(stat -c '%a' "$ENV_SOURCE")"
+if (( (8#$ENV_MODE & 0077) != 0 )); then
+  echo "error=environment_file_permissions_too_open; require_owner_only_permissions" >&2
+  exit 2
+fi
 [[ -r "$CA_SOURCE" && -s "$CA_SOURCE" ]] || { echo "error=postgres_root_certificate_unreadable_or_empty" >&2; exit 2; }
 
 for key in SocksDeck__Database__ConnectionString SocksDeck__Authentication__Authority SocksDeck__Authentication__Audience SocksDeck__Web__ClientId SocksDeck__Web__Scope SocksDeck__Web__RedirectUri; do
