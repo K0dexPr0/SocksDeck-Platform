@@ -319,7 +319,10 @@ internal static class TenantIsolationTests
                 "newly registered node records begin in pending state");
             var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
+                "SELECT count(*) FROM socksdeck_tenant_audit;");
             Check(tenantATokens == 3, "enrollment-token hashes are visible only within tenant A context");
+            Check(tenantAAudit == 2, "successful token issuances append exactly two tenant audit events");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
