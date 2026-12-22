@@ -249,24 +249,23 @@ public sealed class LocalAuthenticationService(
     }
 
     public async Task<bool> ValidateSessionAsync(
-        string subject, string securityStamp, CancellationToken cancellationToken = default)
+        string issuer, string subject, string securityStamp,
+        CancellationToken cancellationToken = default)
     {
-        if (!Guid.TryParse(subject, out var accountId) ||
+        if (string.IsNullOrWhiteSpace(issuer) || issuer.Length > 512 ||
+            !Guid.TryParse(subject, out var accountId) ||
             !Guid.TryParse(securityStamp, out var stamp))
             return false;
 
         await using var connection = await connections.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT EXISTS (
-                SELECT 1
-                  FROM socksdeck_local_accounts
-                 WHERE account_id = @account_id
-                   AND security_stamp = @security_stamp
-                   AND is_enabled = TRUE
-            );
+            SELECT socksdeck_validate_local_session(
+                @account_id, @issuer, @subject, @security_stamp);
             """;
         Add(command, "account_id", accountId);
+        Add(command, "issuer", issuer);
+        Add(command, "subject", subject);
         Add(command, "security_stamp", stamp);
         return await command.ExecuteScalarAsync(cancellationToken) is true;
     }
