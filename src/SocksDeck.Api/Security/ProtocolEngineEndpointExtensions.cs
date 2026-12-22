@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace SocksDeck.Api.Security;
 
-public sealed record ProtocolClientCreateHttpRequest(string DisplayName, DateTimeOffset? ExpiresAt);
+public sealed record ProtocolClientCreateHttpRequest(string DisplayName, DateTimeOffset? ExpiresAt);\npublic sealed record ProtocolClientRenewHttpRequest(DateTimeOffset? ExpiresAt);
 
 public static class ProtocolEngineEndpointExtensions
 {
@@ -259,6 +259,55 @@ public static class ProtocolEngineEndpointExtensions
         .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName)
         .RequireRateLimiting("host-operations")
         .WithName("EnableProtocolClient");
+
+        group.MapPost("/clients/{protocolClientId:guid}/renew", async (
+            Guid protocolClientId,
+            ProtocolClientRenewHttpRequest request,
+            TenantRequestContext tenant,
+            ProtocolEngineService protocols,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var client = await protocols.UpdateExpiryAsync(
+                    tenant.DatabaseSession, protocolClientId, request.ExpiresAt, cancellationToken);
+                await tenant.DatabaseSession.CommitAsync(cancellationToken);
+                try
+                {
+                    await protocols.ReconcileAsync(cancellationToken);
+                    return Results.Ok(new { client, configuration = "applied" });
+                }
+                catch (Exception exception) when (IsReconciliationFailure(exception))
+                {
+                    return Results.Accepted(value: new
+                    {
+                        client,
+                        configuration = "pending_reconciliation"
+                    });
+                }
+            }
+            catch (ArgumentException exception)
+            {
+                return Results.BadRequest(new { error = "invalid_protocol_client_expiry", detail = exception.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "protocol_client_not_found" });
+            }
+            catch (ProtocolEngineExecutorException)
+            {
+                return Results.Json(new { error = "protocol_client_expiry_configuration_rejected" },
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (System.Data.Common.DbException)
+            {
+                return Results.Json(new { error = "protocol_client_expiry_update_failed" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName)
+        .RequireRateLimiting("host-operations")
+        .WithName("RenewProtocolClient");
 
         group.MapPost("/clients/{protocolClientId:guid}/rotate-credential", async (
             Guid protocolClientId,
