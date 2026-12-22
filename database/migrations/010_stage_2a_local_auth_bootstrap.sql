@@ -548,3 +548,36 @@ GRANT USAGE ON SCHEMA public TO socksdeck_local_authenticator;
 -- SECURITY DEFINER executes as the function owner. Runtime callers can only
 -- perform the one-time bootstrap transition; uniqueness and row locking make
 -- concurrent first-owner attempts serialize and exactly one can succeed.
+
+
+-- Login lookup is exposed as a narrow SECURITY DEFINER function so the API
+-- runtime does not receive broad SELECT access to the global identity map.
+CREATE OR REPLACE FUNCTION socksdeck_get_local_account_for_login(
+    p_email_normalized VARCHAR(320)
+) RETURNS TABLE (
+    account_id UUID,
+    password_hash VARCHAR(2048),
+    security_stamp UUID,
+    is_enabled BOOLEAN,
+    lockout_end_at TIMESTAMPTZ,
+    issuer VARCHAR(512),
+    subject VARCHAR(512)
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT a.account_id, a.password_hash, a.security_stamp, a.is_enabled,
+           a.lockout_end_at, i.issuer, i.subject
+      FROM public.socksdeck_local_accounts AS a
+      JOIN public.socksdeck_external_identities AS i ON i.identity_id = a.identity_id
+     WHERE a.email_normalized = p_email_normalized
+     FOR UPDATE OF a;
+$$;
+
+REVOKE ALL ON FUNCTION socksdeck_get_local_account_for_login(VARCHAR) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION socksdeck_get_local_account_for_login(VARCHAR) TO socksdeck_runtime;
+GRANT SELECT ON TABLE socksdeck_external_identities TO socksdeck_local_authenticator;
+GRANT CREATE ON SCHEMA public TO socksdeck_local_authenticator;
+ALTER FUNCTION socksdeck_get_local_account_for_login(VARCHAR) OWNER TO socksdeck_local_authenticator;
+REVOKE CREATE ON SCHEMA public FROM socksdeck_local_authenticator;
