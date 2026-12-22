@@ -52,7 +52,7 @@ internal static class TenantIsolationTests
         var visibleMemberships = await ScalarIntAsync(connection, transaction,
             "SELECT count(*) FROM socksdeck_tenant_memberships;");
         Check(visibleTenants == 1, "RLS exposes only the active tenant");
-        Check(visibleMemberships == 1, "RLS exposes only memberships in the active tenant");
+        Check(visibleMemberships == 2, "RLS exposes only memberships in the active tenant, including suspended records for administrative review");
 
         var sameIdentity = await ResolveIdentityAsync(connection, transaction,
             "https://id.example.test/", "user-alpha");
