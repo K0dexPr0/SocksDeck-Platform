@@ -98,6 +98,8 @@
 
   async function loadSelectedTenant() {
     if (!selectedTenantId) return;
+    show(byId("token-result"), false);
+    setText("enrollment-token", "");
     show(byId("dashboard-error"), false);
     const context = await api("/api/v1/tenant/context", {}, selectedTenantId);
     currentRole = context.role;
