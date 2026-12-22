@@ -42,6 +42,6 @@ assert.match(app, /local-auth\/status/);
 assert.match(html, /id="host-services-card"/);
 assert.match(html, /id="host-services-audit-table"/);
 assert.match(html, /id="host-service-confirmation"/);
-assert.match(app, /api\\/v1\\/host\\/services/);
+assert.ok(app.includes("/api/v1/host/services"));
 assert.match(app, /host-service-confirmation/);
 assert.match(app, /hostServices/);
