@@ -37,6 +37,7 @@ try
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
     AgentHeartbeatServiceTests.Run();
+    AgentCommandServiceTests.Run();
     AgentRuntimeTests.Run();
     await AgentTelemetryCollectorTests.RunAsync();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
