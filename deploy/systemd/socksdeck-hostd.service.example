@@ -37,7 +37,7 @@ RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallArchitectures=native
-ReadWritePaths=/run/socksdeck-hostd
+ReadWritePaths=/run/socksdeck-hostd /etc/socksdeck-proxy
 
 [Install]
 WantedBy=multi-user.target
