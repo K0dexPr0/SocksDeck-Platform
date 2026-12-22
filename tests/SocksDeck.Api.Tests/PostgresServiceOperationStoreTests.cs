@@ -95,6 +95,7 @@ internal static class PostgresServiceOperationStoreTests
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
+                DROP FUNCTION IF EXISTS socksdeck_record_agent_telemetry(UUID, BYTEA, JSONB);
                 DROP FUNCTION IF EXISTS socksdeck_record_agent_heartbeat(UUID, BYTEA);
                 DROP FUNCTION IF EXISTS socksdeck_get_agent_identity(UUID);
                 DROP TABLE IF EXISTS socksdeck_agent_request_nonces CASCADE;
@@ -198,6 +199,27 @@ internal static class PostgresServiceOperationStoreTests
             await using var agentHeartbeatCommand = connection.CreateCommand();
             agentHeartbeatCommand.CommandText = commandText;
             await agentHeartbeatCommand.ExecuteNonQueryAsync();
+        }
+
+        var agentTelemetryMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "009_stage_1w_node_telemetry.sql");
+        if (!File.Exists(agentTelemetryMigrationPath))
+            throw new FileNotFoundException("Agent telemetry migration file was not found.", agentTelemetryMigrationPath);
+        var agentTelemetrySql = await File.ReadAllTextAsync(agentTelemetryMigrationPath);
+        var agentTelemetryStatements = agentTelemetrySql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var agentTelemetryStatementNumber = 0;
+        foreach (var statement in agentTelemetryStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            agentTelemetryStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 009 statement {agentTelemetryStatementNumber}...");
+            await using var agentTelemetryCommand = connection.CreateCommand();
+            agentTelemetryCommand.CommandText = commandText;
+            await agentTelemetryCommand.ExecuteNonQueryAsync();
         }
 
     }
