@@ -124,7 +124,7 @@ public static class SocksDeckAuthenticationExtensions
                         {
                             var localAuth = context.HttpContext.RequestServices
                                 .GetRequiredService<LocalAuthenticationService>();
-                            if (!await localAuth.ValidateSessionAsync(subject, stamp,
+                            if (!await localAuth.ValidateSessionAsync(issuer, subject, stamp,
                                 context.HttpContext.RequestAborted))
                             {
                                 context.RejectPrincipal();
