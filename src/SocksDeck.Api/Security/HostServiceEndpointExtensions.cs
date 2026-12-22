@@ -37,6 +37,25 @@ public static class HostServiceEndpointExtensions
         .RequireAuthorization("SocksDeckPlatformHostServicesRead")
         .WithName("ListManagedHostServices");
 
+        group.MapGet("/audit", async (
+            int? limit,
+            HostServiceAuditWriter audit,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                return Results.Ok(await audit.ReadRecentAsync(limit ?? 50, cancellationToken));
+            }
+            catch (Exception exception) when (
+                exception is System.Data.Common.DbException or TimeoutException)
+            {
+                return Results.Json(new { error = "host_service_audit_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .RequireAuthorization("SocksDeckPlatformHostServicesRead")
+        .WithName("ListHostServiceAudit");
+
         group.MapPost("/{serviceName}/{operation}", async (
             string serviceName,
             string operation,
@@ -48,7 +67,7 @@ public static class HostServiceEndpointExtensions
         {
             if (operation is not ("start" or "stop" or "restart"))
                 return Results.BadRequest(new { error = "host_service_operation_not_allowed" });
-            if (operation is "stop" or "restart" && request.Confirmation != "CONFIRM")
+            if ((operation is "stop" or "restart") && request.Confirmation != "CONFIRM")
                 return Results.BadRequest(new { error = "explicit_confirmation_required" });
             if (string.IsNullOrWhiteSpace(request.Reason) ||
                 request.Reason.Trim().Length is < 3 or > 500 ||
