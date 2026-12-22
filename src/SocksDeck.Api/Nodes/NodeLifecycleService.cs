@@ -75,7 +75,7 @@ public sealed class NodeLifecycleService
             throw new NodeLifecycleConflictException(
                 $"Node transition from '{previousStatus}' to '{targetStatus}' is not permitted.");
 
-        var updatedAt = DateTimeOffset.UtcNow;
+        DateTimeOffset updatedAt;
         await using (var updateCommand = session.Connection.CreateCommand())
         {
             updateCommand.Transaction = session.Transaction;
@@ -83,12 +83,15 @@ public sealed class NodeLifecycleService
                 UPDATE socksdeck_nodes
                    SET status = @status,
                        updated_at = clock_timestamp()
-                 WHERE node_id = @node_id;
+                 WHERE node_id = @node_id
+                RETURNING updated_at;
                 """;
             Add(updateCommand, "status", targetStatus);
             Add(updateCommand, "node_id", nodeId);
-            if (await updateCommand.ExecuteNonQueryAsync(cancellationToken) != 1)
-                throw new InvalidOperationException("The locked node disappeared during lifecycle transition.");
+            var updatedAtValue = await updateCommand.ExecuteScalarAsync(cancellationToken);
+            updatedAt = updatedAtValue is DateTimeOffset timestamp
+                ? timestamp
+                : throw new InvalidOperationException("The locked node disappeared during lifecycle transition.");
         }
 
         await using (var auditCommand = session.Connection.CreateCommand())
