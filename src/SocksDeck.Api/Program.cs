@@ -37,6 +37,17 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+
+    options.AddPolicy("agent-telemetry", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 var app = builder.Build();
@@ -152,6 +163,73 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
         apiBaseUrl = "/"
     });
 }).WithName("GetWebClientConfiguration").WithTags("Web").AllowAnonymous();
+
+
+if (persistence.Configured)
+{
+    app.MapPost("/api/v1/agent/telemetry", async (
+        AgentTelemetryService telemetry,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+
+        var mediaType = httpContext.Request.ContentType?.Split(';', 2)[0].Trim();
+        if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers.ContentEncoding))
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
+        if (httpContext.Request.ContentLength > AgentTelemetryService.MaximumPayloadBytes)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        await using var body = new MemoryStream();
+        var buffer = new byte[4096];
+        while (true)
+        {
+            var read = await httpContext.Request.Body.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0) break;
+            if (body.Length + read > AgentTelemetryService.MaximumPayloadBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            await body.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        var headers = new AgentTelemetryHeaders(
+            httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Nonce"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
+
+        try
+        {
+            if (!await telemetry.TryAcceptAsync(headers, body.ToArray(), cancellationToken))
+                return Results.Unauthorized();
+            return Results.NoContent();
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_telemetry_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_telemetry_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-telemetry")
+    .WithName("AgentTelemetry").WithTags("Agent");
+}
+else
+{
+    app.MapPost("/api/v1/agent/telemetry", () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous()
+        .RequireRateLimiting("agent-telemetry")
+        .WithName("AgentTelemetryUnavailable").WithTags("Agent");
+}
 
 if (authentication.Configured && persistence.Configured)
 {
