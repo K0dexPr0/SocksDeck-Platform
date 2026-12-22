@@ -367,14 +367,10 @@ internal static class Program
         {
             if (!hasConfiguredListeners)
             {
-                if (current.ActiveState == "active")
-                {
-                    var stopExisting = await RunSystemctlAsync(["disable", "--now", "3proxy.service"], cancellationToken);
-                    return stopExisting.Success
-                        ? new HostdResponse(true, Service: await GetStatusAsync("3proxy.service", cancellationToken))
-                        : new HostdResponse(false, "proxy_service_stop_failed");
-                }
-                return new HostdResponse(true, Service: current);
+                var stopExisting = await RunSystemctlAsync(["disable", "--now", "3proxy.service"], cancellationToken);
+                return stopExisting.Success
+                    ? new HostdResponse(true, Service: await GetStatusAsync("3proxy.service", cancellationToken))
+                    : new HostdResponse(false, "proxy_service_stop_failed");
             }
 
             if (current.ActiveState == "active")
