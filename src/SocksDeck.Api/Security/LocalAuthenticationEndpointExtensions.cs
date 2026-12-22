@@ -49,7 +49,7 @@ public static class LocalAuthenticationEndpointExtensions
                 var claims = CreateLocalClaims(owner.AccountId, owner.Issuer,
                     request.Email.Trim().ToLowerInvariant(), owner.SecurityStamp);
                 await IssueCookieAsync(context, claims);
-                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers["Cache-Control"] = "no-store";
                 return Results.Ok(new { authenticated = true, bootstrapCompleted = true });
             }
             catch (LocalOwnerBootstrapCompletedException)
@@ -95,7 +95,7 @@ public static class LocalAuthenticationEndpointExtensions
                 var claims = CreateLocalClaims(identity.AccountId, identity.Issuer,
                     request.Email.Trim().ToLowerInvariant(), identity.SecurityStamp);
                 await IssueCookieAsync(context, claims);
-                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers["Cache-Control"] = "no-store";
                 return Results.Ok(new { authenticated = true });
             }
             catch (System.Data.Common.DbException)
@@ -139,7 +139,7 @@ public static class LocalAuthenticationEndpointExtensions
             {
                 await authentication.RevokeAllSessionsAsync(accountId, cancellationToken);
                 await context.SignOutAsync(SocksDeckAuthenticationExtensions.LocalCookieScheme);
-                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers["Cache-Control"] = "no-store";
                 return Results.NoContent();
             }
             catch (System.Data.Common.DbException)
@@ -154,7 +154,7 @@ public static class LocalAuthenticationEndpointExtensions
 
     private static bool IsSameOriginJsonRequest(HttpContext context)
     {
-        var origin = context.Request.Headers.Origin.ToString();
+        var origin = context.Request.Headers["Origin"].ToString();
         var expectedOrigin = $"{context.Request.Scheme}://{context.Request.Host}";
         if (!string.Equals(origin, expectedOrigin, StringComparison.OrdinalIgnoreCase))
             return false;
