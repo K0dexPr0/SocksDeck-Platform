@@ -44,4 +44,4 @@ No command channel, configuration delivery, service execution, proxy management 
 
 ## Transport and deployment boundary
 
-The API remains bound to loopback. The reverse proxy must enforce HTTPS before this endpoint is exposed. Trusted forwarded-header configuration and production ingress are a separate deployment stage; never trust arbitrary `X-Forwarded-For` or `X-Forwarded-Proto` values. No VPS, firewall, DNS or public listener changes are part of this stage.
+The API remains bound to loopback. The reverse proxy must enforce HTTPS before this endpoint is exposed. Heartbeat requests are limited to 300 per minute per observed remote IP. Until trusted forwarded-header configuration is installed, the observed address will usually be the reverse proxy itself, so multiple agents may share one rate-limit bucket. Trusted forwarded-header configuration and production ingress are a separate deployment stage; never trust arbitrary `X-Forwarded-For` or `X-Forwarded-Proto` values. No VPS, firewall, DNS or public listener changes are part of this stage.
