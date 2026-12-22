@@ -137,6 +137,8 @@ def get_reality_material():
             raise PermissionError("xray_reality_short_id_invalid")
         return material
     except FileNotFoundError:
+        if os.path.exists(XRAY_CONFIG):
+            raise PermissionError("xray_reality_material_missing_restore_backup")
         completed = subprocess.run(
             [XRAY_BIN, "x25519"], stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -166,6 +168,8 @@ def get_singbox_server_password():
     try:
         return read_root_secret(SINGBOX_SERVER_PASSWORD, BASE64_16)
     except FileNotFoundError:
+        if os.path.exists(SINGBOX_CONFIG):
+            raise PermissionError("singbox_server_password_missing_restore_backup")
         value = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
         atomic_write_secret(SINGBOX_SERVER_PASSWORD, SINGBOX_DIR, value + "\n")
         return value
