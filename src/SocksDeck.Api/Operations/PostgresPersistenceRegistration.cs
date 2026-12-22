@@ -43,9 +43,11 @@ public static class PostgresPersistenceServiceCollectionExtensions
             throw new InvalidOperationException(
                 "SocksDeck PostgreSQL configuration requires Host, Database, Username and a secret Password.");
 
-        if (builder.SslMode != SslMode.VerifyFull || builder.TrustServerCertificate)
+        // Npgsql 10 always validates certificates according to SslMode; the
+        // TrustServerCertificate option is obsolete and has no effect.
+        if (builder.SslMode != SslMode.VerifyFull)
             throw new InvalidOperationException(
-                "SocksDeck PostgreSQL requires SSL Mode=VerifyFull and Trust Server Certificate=false.");
+                "SocksDeck PostgreSQL requires SSL Mode=VerifyFull for certificate and hostname verification.");
 
         builder.Pooling = true;
         builder.Timeout = 15;
