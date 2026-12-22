@@ -9,6 +9,7 @@ on:
       - "stage-1d/**"
       - "stage-1*/**"
       - "stage-1q-*"
+      - "stage-1r-*"
   pull_request:
     branches:
       - main
@@ -33,6 +34,8 @@ jobs:
         run: |
           sh -n deploy/installer/linux/detect-platform.sh
           sh tests/installer/test-linux-platform-detection.sh
+          sh -n deploy/installer/linux/check-resources.sh
+          sh tests/installer/test-linux-resource-preflight.sh
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -43,6 +46,12 @@ jobs:
           if ($parseErrors.Count -gt 0) { throw ($parseErrors | Out-String) }
           $detection = & ./deploy/installer/windows/Detect-Platform.ps1 | ConvertFrom-Json
           if (-not $detection.validation_candidate) { throw "Windows platform was not recognized as a validation candidate: $($detection.status)" }
+          $resourceTokens = $null
+          $resourceErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'deploy/installer/windows/Test-ResourceRequirements.ps1'), [ref]$resourceTokens, [ref]$resourceErrors) | Out-Null
+          if ($resourceErrors.Count -gt 0) { throw ($resourceErrors | Out-String) }
+          $resources = & ./deploy/installer/windows/Test-ResourceRequirements.ps1 | ConvertFrom-Json
+          if (-not ($resources.memory_ok -and $resources.cpu_ok -and $resources.disk_ok)) { throw 'Windows agent resource preflight failed' }
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
