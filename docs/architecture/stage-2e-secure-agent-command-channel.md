@@ -1,0 +1,99 @@
+# Stage 2E — secure remote agent command channel
+
+**Status:** Design baseline; implementation not yet enabled.
+**Parent:** Stage 2D, branch stage-2d-xray-singbox-engines.
+
+## Goal
+
+Turn enrolled Linux and Windows agents into remotely manageable nodes without exposing inbound ports on customer networks and without introducing a remote shell. The agent initiates every connection to the control plane. Proxy traffic continues to flow directly through the selected node.
+
+This stage is the bridge between the standalone VPS ADM and the multi-node SocksDeck Cloud control plane.
+
+## Non-goals
+
+- No arbitrary shell, PowerShell, command-line, script, file-path or raw systemd/SCM access.
+- No automatic firewall, DNS, routing or package-manager changes.
+- No proxy credential or private-key retrieval through generic commands.
+- No customer-facing billing or traffic quota claims.
+- No requirement for SignalR or an inbound listener on a managed Windows device.
+
+## Transport and identity
+
+1. Reuse the enrolled node UUID and P-256 key established by the existing one-time enrollment flow.
+2. Agents poll over HTTPS using outbound requests only. Initial polling interval: 15 seconds with bounded jitter; exponential backoff on network/server errors.
+3. Each request is signed over a canonical method, exact path, timestamp, nonce, node UUID and body SHA-256. Reject stale timestamps, malformed signatures, unknown nodes, revoked nodes and replayed nonces.
+4. Responses are bound to the authenticated node. A node must never be able to request work for another node or tenant.
+5. Do not follow redirects, accept caller-provided proxy settings, or disable TLS certificate validation.
+
+## Command envelope
+
+Every command is a versioned, typed JSON envelope with:
+- globally unique command ID and idempotency key;
+- target node ID and tenant-bound server-side authorization context;
+- operation type from a compile-time allowlist;
+- typed, schema-validated arguments (no executable strings);
+- creation time, not-before time and short expiry;
+- monotonically increasing node command sequence;
+- requested actor ID and audit correlation ID.
+
+The agent rejects unknown schema versions, operation names, fields, target IDs, expired commands, duplicate IDs with different payload hashes, invalid sequence numbers and oversized payloads. Maximum command body: 16 KiB. Initial command lease: 60 seconds. A command is never silently re-targeted.
+
+## Initial operation allowlist
+
+Stage 2E implementation is deliberately read-only first:
+- host.services.list — bounded service names and states through the platform-native API.
+- host.health.get — OS, uptime, resource and agent health summary.
+- agent.version.get — installed agent version and supported capability list.
+
+The first mutating operations are deferred to a separately reviewed stage. When added, they must use typed service identifiers mapped to a root-owned Linux allowlist or a Windows Service Control Manager allowlist; they must not accept raw unit names or arbitrary executable arguments from the API.
+
+## Result and delivery semantics
+
+- Agent acknowledges receipt before execution and reports accepted, rejected, running, succeeded or failed with a bounded machine-readable error code.
+- Delivery is at-least-once; execution is idempotent by command ID and payload hash. The agent persists a small bounded journal so restarts do not repeat completed work.
+- The API records command creation, dispatch, acknowledgement and terminal result as append-only audit events.
+- A missing acknowledgement is unknown, not failed. The panel must display this distinction.
+- Commands that expire before execution are marked expired; an agent must not execute them later.
+- Results are size-limited and must not include secrets, environment variables, process command lines or arbitrary file contents.
+
+## Persistence and tenant isolation
+
+Use tenant-scoped command and result tables with forced row-level security. API runtime access is constrained to the active tenant transaction. The agent-facing endpoints use narrowly scoped SECURITY DEFINER functions owned by a dedicated NOLOGIN role; runtime roles receive EXECUTE only, not direct table access.
+
+Command claim must be atomic: a node can claim only its own pending, unexpired command, and a command cannot be concurrently leased to two agents. Nonces, sequence numbers, payload hashes and lease expiry are checked transactionally. Revocation blocks new claims immediately.
+
+## Agent execution boundary
+
+- Linux: read-only inventory through fixed platform APIs or fixed absolute executables with argument arrays, bounded output, timeout and no shell.
+- Windows: use native .NET / Windows service APIs; do not invoke PowerShell or cmd.exe.
+- Agent service identities remain least-privileged. Read-only inventory must work without LocalSystem/root.
+- The API does not gain root or administrator privileges. Any future privileged mutation must cross a separate typed local helper boundary and be independently audited.
+- No command may modify proxy listeners or credentials in this stage.
+
+## Dashboard behavior
+
+For each node show connection status and last heartbeat; operating system, architecture, agent version and reported capabilities; command queue state and last result; and a bounded, read-only service inventory.
+
+The UI must distinguish online, offline, pending, revoked, unknown and telemetry staleness. A node being online does not mean a command has completed.
+
+## Acceptance gates
+
+1. Unit tests for canonical signatures, body binding, timestamp windows, nonce replay, command schema, expiry, sequence and idempotency.
+2. PostgreSQL integration tests for tenant isolation, atomic claims, concurrent pollers, revocation and append-only audit.
+3. Agent tests on Linux and Windows for read-only inventory, timeout, cancellation, malformed command rejection and restart recovery.
+4. Contract tests proving no shell/PowerShell invocation, no arbitrary paths and no caller-selected executable arguments.
+5. End-to-end tests with disconnected nodes, duplicate delivery, lost acknowledgement, control-plane restart and stale leases.
+6. Security review before enabling any mutating operation.
+7. CI may be unavailable temporarily; equivalent local test evidence must be attached to the PR. No merge based on static inspection alone.
+
+## Rollout sequence
+
+- 2E.1: command envelope, database contracts, signed poll/ack/result endpoints and audit.
+- 2E.2: agent polling, durable journal and read-only health/service inventory on Linux and Windows.
+- 2E.3: dashboard command status and per-node capabilities.
+- 2E.4: security review and controlled alpha validation.
+- Later stage: explicitly allowlisted service lifecycle operations with confirmation, preflight, backup where relevant, health check and rollback.
+
+## Compatibility
+
+The existing SocksDeck BAT remains untouched. This stage manages registered agents through the new typed protocol; BAT migration or bridging is a separate compatibility task with regression tests.
