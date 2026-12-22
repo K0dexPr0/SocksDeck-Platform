@@ -36,6 +36,10 @@ h1 { font-size: clamp(34px, 4vw, 54px); line-height: 1.08; letter-spacing: -.045
 .feature-dot { width: 6px; height: 6px; background: var(--accent); box-shadow: none; }
 .login-card, .content-card, .stat-card { background: linear-gradient(160deg, rgba(21,34,49,.96), rgba(15,25,36,.98)); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 60px rgba(0,0,0,.18); }
 .login-card { padding: 34px; max-width: 420px; width: 100%; justify-self: end; }
+.local-auth-form { display: grid; gap: 13px; margin-top: 18px; }
+.local-auth-form .notice { margin: 0 0 2px; }
+.local-auth-form .field { min-width: 0; }
+.local-auth-form button { margin-top: 4px; }
 .card-icon { width: 44px; height: 44px; border: 1px solid rgba(82,199,216,.35); color: var(--accent); border-radius: 13px; display: grid; place-items: center; font-size: 22px; margin-bottom: 22px; }
 h2 { font-size: 19px; letter-spacing: -.02em; margin: 0 0 8px; }
 h3 { margin: 0 0 8px; font-size: 16px; }
