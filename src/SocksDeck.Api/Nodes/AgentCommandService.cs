@@ -45,7 +45,7 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
         if (!TryParseHeaders(headers, out var nodeId, out var timestamp, out var nonceBytes, out var signatureBytes))
             return null;
 
-        var bodyHash = EncodeBase64Url(SHA256.HashData([]));
+        var bodyHash = EncodeBase64Url(SHA256.HashData(Array.Empty<byte>()));
         if (!await VerifyNodeSignatureAsync(nodeId, timestamp, headers.Nonce, bodyHash,
                 PollMethod, PollPath, signatureBytes, cancellationToken))
             return null;
