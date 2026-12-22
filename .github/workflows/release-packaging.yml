@@ -103,12 +103,14 @@ jobs:
         run: |
           mkdir -p ./dist
           mkdir -p out/api/deploy/installer/linux out/api/deploy/systemd out/api/deploy/caddy out/api/database/migrations out/api/database/provisioning
-          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh out/api/deploy/installer/linux/
+          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh deploy/installer/linux/detect-platform.sh deploy/installer/linux/check-resources.sh deploy/installer/linux/check-ports.sh out/api/deploy/installer/linux/
+          cp install.sh out/api/
           cp deploy/systemd/socksdeck-api.service.example out/api/deploy/systemd/
           cp deploy/caddy/socksdeck.Caddyfile.example out/api/deploy/caddy/
           cp database/migrations/*.sql out/api/database/migrations/
           cp database/provisioning/*.sql out/api/database/provisioning/
           cp docs/operations/stage-1v-control-plane-installation.md out/api/
+          cp docs/operations/stage-2b-standalone-vps-installation.md out/api/
           cp docs/security/stage-1w-node-telemetry.md out/api/
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
