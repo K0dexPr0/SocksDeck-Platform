@@ -194,6 +194,7 @@ public static class LocalAuthenticationEndpointExtensions
             new Claim("sub", accountId.ToString("D")),
             new Claim(SocksDeckAuthenticationExtensions.LocalAccountIdClaim, accountId.ToString("D")),
             new Claim(SocksDeckAuthenticationExtensions.LocalSecurityStampClaim, securityStamp.ToString("D")),
+            new Claim(SocksDeckAuthenticationExtensions.LocalSessionStartedClaim, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new Claim(ClaimTypes.NameIdentifier, accountId.ToString("D")),
             new Claim(ClaimTypes.Email, email),
             new Claim(ClaimTypes.Name, email)
