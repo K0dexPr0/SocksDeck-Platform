@@ -26,6 +26,14 @@ printf '%s\n' "$output" | grep -qx 'package_manager=apt'
 printf '%s\n' "$output" | grep -qx 'validation_candidate=true'
 printf '%s\n' "$output" | grep -qx 'status=recognized_candidate_not_yet_e2e_validated'
 cat > "$TMP/os-release" <<'EOF'
+ID=ubuntu
+VERSION_ID="26.04"
+ID_LIKE=debian
+EOF
+output="$(PATH="$TMP/bin:/usr/bin:/bin" SOCKSDECK_OS_RELEASE_FILE="$TMP/os-release" sh "$SCRIPT")"
+printf '%s\n' "$output" | grep -qx 'version_id=26.04'
+printf '%s\n' "$output" | grep -qx 'validation_candidate=true'
+cat > "$TMP/os-release" <<'EOF'
 ID=arch
 VERSION_ID=rolling
 EOF
