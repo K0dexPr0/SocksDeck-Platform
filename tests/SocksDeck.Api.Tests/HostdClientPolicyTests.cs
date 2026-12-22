@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using SocksDeck.Api.HostManagement;
 
 namespace SocksDeck.Api.Tests;
@@ -29,6 +30,17 @@ internal static class HostdClientPolicyTests
             "arbitrary system services are not visible");
         Check(!HostdClient.IsMutableUnit("ssh.service"),
             "arbitrary system services cannot be controlled");
+
+        var cloudConfiguration = new ConfigurationBuilder().Build();
+        Check(!new HostdClient(cloudConfiguration).IsStandalone,
+            "Cloud mode does not enable the local privileged host broker");
+        var standaloneConfiguration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SocksDeck:Deployment:Mode"] = "standalone"
+            }).Build();
+        Check(new HostdClient(standaloneConfiguration).IsStandalone,
+            "standalone mode enables the local privileged host broker");
     }
 
     private static void Check(bool condition, string description)
