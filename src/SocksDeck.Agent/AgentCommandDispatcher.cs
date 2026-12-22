@@ -35,6 +35,11 @@ public static class AgentCommandDispatcher
                 _ => UnknownCommand()
             };
         }
+        catch (TaskCanceledException)
+        {
+            Console.Error.WriteLine("The control-plane request timed out.");
+            return 1;
+        }
         catch (OperationCanceledException)
         {
             Console.WriteLine("Operation cancelled.");
@@ -43,7 +48,8 @@ public static class AgentCommandDispatcher
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException or
             CryptographicException or HttpRequestException or InvalidDataException or
-            PlatformNotSupportedException)
+            InvalidOperationException or PlatformNotSupportedException or
+            System.ComponentModel.Win32Exception or System.Security.SecurityException)
         {
             Console.Error.WriteLine(exception.Message);
             return 1;
@@ -72,15 +78,20 @@ public static class AgentCommandDispatcher
             !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
             throw new ArgumentException("Enrollment token format is invalid.");
 
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var privateKeyBytes = key.ExportPkcs8PrivateKey();
-        try
+        using var key = File.Exists(keyStore.PrivateKeyPath)
+            ? keyStore.LoadPrivateKey()
+            : ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        if (!File.Exists(keyStore.PrivateKeyPath))
         {
-            keyStore.SavePrivateKey(privateKeyBytes);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(privateKeyBytes);
+            var privateKeyBytes = key.ExportPkcs8PrivateKey();
+            try
+            {
+                keyStore.SavePrivateKey(privateKeyBytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(privateKeyBytes);
+            }
         }
 
         var requestPayload = new
