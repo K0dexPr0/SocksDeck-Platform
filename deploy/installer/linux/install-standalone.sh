@@ -50,9 +50,8 @@ done
 
 [[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain" 64
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
-[[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]{1,251}[a-z0-9])?$ ]] || fail invalid_domain 64
-[[ "$DOMAIN" == *.* ]] || fail "fully_qualified_domain_required" 64
-[[ "$DOMAIN" != *..* ]] || fail invalid_domain 64
+[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
+[[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
 
 for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
