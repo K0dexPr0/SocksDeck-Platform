@@ -20,8 +20,8 @@ public static class LocalAuthenticationEndpoints
 
         app.MapGet("/api/v1/auth/csrf", (HttpContext context, IAntiforgery antiforgery) =>
         {
-            context.Response.Headers.CacheControl = "no-store";
-            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers["Cache-Control"] = "no-store";
+            context.Response.Headers["Pragma"] = "no-cache";
             var tokens = antiforgery.GetAndStoreTokens(context);
             return Results.Ok(new { requestToken = tokens.RequestToken });
         })
@@ -33,8 +33,8 @@ public static class LocalAuthenticationEndpoints
             HttpContext context,
             CancellationToken cancellationToken) =>
         {
-            context.Response.Headers.CacheControl = "no-store";
-            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers["Cache-Control"] = "no-store";
+            context.Response.Headers["Pragma"] = "no-cache";
             try
             {
                 return Results.Ok(new { bootstrapRequired = await authentication.IsBootstrapAvailableAsync(cancellationToken) });
@@ -60,7 +60,7 @@ public static class LocalAuthenticationEndpoints
             IAntiforgery antiforgery,
             CancellationToken cancellationToken) =>
         {
-            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Cache-Control"] = "no-store";
             if (!HasSameOrigin(context))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (!await ValidateCsrfAsync(context, antiforgery))
@@ -115,7 +115,7 @@ public static class LocalAuthenticationEndpoints
             IAntiforgery antiforgery,
             CancellationToken cancellationToken) =>
         {
-            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Cache-Control"] = "no-store";
             if (!HasSameOrigin(context))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (!await ValidateCsrfAsync(context, antiforgery))
@@ -152,7 +152,7 @@ public static class LocalAuthenticationEndpoints
         app.MapPost("/api/v1/auth/logout", async (HttpContext context) =>
         {
             await context.SignOutAsync(SocksDeckAuthenticationExtensions.LocalCookieScheme);
-            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Cache-Control"] = "no-store";
             return Results.NoContent();
         })
         .RequireAuthorization()
