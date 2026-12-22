@@ -27,6 +27,16 @@ builder.Services.AddSocksDeckTenantAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("local-auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.AddPolicy("agent-enrollment", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -94,10 +104,14 @@ if (authentication.Configured)
 {
     app.UseAuthentication();
     if (persistence.Configured)
+    {
+        app.UseLocalAuthenticationCsrfProtection();
         app.UseMiddleware<TenantContextMiddleware>();
+    }
     app.UseAuthorization();
 }
 app.UseRateLimiter();
+app.MapLocalAuthenticationEndpoints();
 
 app.MapGet("/health/live", () => Results.Ok(new
 {
