@@ -63,6 +63,7 @@ public static class PostgresPersistenceServiceCollectionExtensions
         services.AddSingleton<IServiceOperationAuditWriter, PostgresServiceOperationAuditWriter>();
         services.AddSingleton<TenantMembershipResolver>();
         services.AddSingleton<PostgresNodeInventoryStore>();
+        services.AddSingleton<NodeLifecycleService>();
         services.AddSingleton<NodeEnrollmentTokenService>();
         services.AddSingleton<AgentHeartbeatService>();
         services.AddSingleton<AgentEnrollmentService>();
