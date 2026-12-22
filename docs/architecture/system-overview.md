@@ -115,9 +115,11 @@ DNS changes must be scoped to a dedicated subdomain and must not require changin
 - [x] Initial technology baseline documented.
 - [x] Node connectivity and offline behavior specified.
 - [x] Core domain entities and desired-state workflow specified.
-- [x] Legacy BAT source and behavior captured as a regression baseline (automated regression execution remains pending).
-- [ ] Original repositories' licenses and third-party dependencies reviewed.
-- [ ] Threat model reviewed and security acceptance criteria agreed.
+- [x] Legacy BAT source and behavior captured as a regression baseline.
+- [x] Windows CI integrity check added; first workflow run and runtime regression matrix remain pending.
+- [ ] Full license and third-party dependency review completed (initial repository metadata/file-name scan documented; redistribution clearance remains unresolved).
+- [x] Static Stage 0 security review and acceptance gates documented.
+- [ ] Threat model accepted by project owner; implementation-level security tests remain pending.
 - [x] Initial VPS deployment and recovery runbook drafted (environment-specific approval and execution remain pending).
 - [x] Development toolchain and repository conventions documented; clean-machine verification remains pending.
 
