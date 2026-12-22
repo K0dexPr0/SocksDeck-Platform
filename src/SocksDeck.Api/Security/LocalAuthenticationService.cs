@@ -11,7 +11,7 @@ namespace SocksDeck.Api.Security;
 public sealed record LocalPasswordSubject(Guid AccountId);
 public sealed record LocalAuthenticatedIdentity(
     Guid AccountId, string Issuer, string Subject, Guid SecurityStamp);
-public sealed record LocalOwnerBootstrapResult(Guid InstallationId, Guid AccountId, string Issuer);
+public sealed record LocalOwnerBootstrapResult(Guid InstallationId, Guid AccountId, string Issuer, Guid SecurityStamp);
 
 public static partial class LocalAuthenticationInputValidator
 {
@@ -124,7 +124,7 @@ public sealed class LocalAuthenticationService(
                 throw new InvalidOperationException("Local owner bootstrap did not return its installation identity.");
 
             return new LocalOwnerBootstrapResult(
-                reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2));
+                reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetGuid(3));
         }
         catch (PostgresException exception) when (
             exception.SqlState == PostgresErrorCodes.ObjectNotInPrerequisiteState)
