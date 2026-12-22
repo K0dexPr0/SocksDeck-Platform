@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/SocksDeck.Api/SocksDeck.Api.csproj" />
+    <ProjectReference Include="../../src/SocksDeck.Agent/SocksDeck.Agent.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="10.0.0" />
