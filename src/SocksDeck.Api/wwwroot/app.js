@@ -301,6 +301,21 @@
       window.SocksDeckAuth.configure(publicConfig);
 
       if (publicConfig.localAuthEnabled) {
+        if (publicConfig.oidcConfigured &&
+            (new URLSearchParams(window.location.search).has("code") ||
+             new URLSearchParams(window.location.search).has("error"))) {
+          try {
+            const callbackHandled = await window.SocksDeckAuth.handleCallback();
+            if (callbackHandled && window.SocksDeckAuth.isAuthenticated()) {
+              showDashboard();
+              await loadTenants();
+              return;
+            }
+          } catch (callbackError) {
+            showLogin(callbackError.message);
+            return;
+          }
+        }
         const statusResponse = await fetch("/api/v1/local-auth/status", {
           cache: "no-store", credentials: "same-origin"
         });
