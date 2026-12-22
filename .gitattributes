@@ -1,0 +1,18 @@
+# Normalize text files while preserving platform-specific line endings.
+* text=auto
+
+# Documentation and configuration
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.xml text eol=lf
+*.sh text eol=lf
+*.cs text eol=lf
+*.sql text eol=lf
+
+# Windows scripts and the legacy launcher
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
