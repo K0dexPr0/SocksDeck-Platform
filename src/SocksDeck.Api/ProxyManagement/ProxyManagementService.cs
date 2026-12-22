@@ -68,10 +68,12 @@ public sealed class ProxyManagementService(
         Add(command, "listen_address", address);
         Add(command, "listen_port", listenPort);
         Add(command, "created_by_identity_id", actorIdentityId);
-        var createdAt = await command.ExecuteScalarAsync(cancellationToken);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException("Proxy inbound insert did not return its creation timestamp.");
+        var createdAt = reader.GetFieldValue<DateTimeOffset>(0);
         return new ProxyInboundView(
-            inboundId, "3proxy", protocol, address.ToString(), listenPort, true,
-            createdAt is DateTimeOffset timestamp ? timestamp : DateTimeOffset.UtcNow);
+            inboundId, "3proxy", protocol, address.ToString(), listenPort, true, createdAt);
     }
 
     public async Task<ProxyClientView> CreateClientAsync(
