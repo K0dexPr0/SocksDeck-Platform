@@ -18,7 +18,7 @@ ALTER TABLE socksdeck_nodes
         OR
         (telemetry_snapshot IS NOT NULL
          AND jsonb_typeof(telemetry_snapshot) = 'object'
-         AND pg_column_size(telemetry_snapshot) <= 16384
+         AND pg_column_size(telemetry_snapshot) <= 32768
          AND telemetry_collected_at IS NOT NULL)
     );
 
@@ -42,7 +42,7 @@ BEGIN
        OR octet_length(p_nonce_sha256) <> 32
        OR p_telemetry IS NULL
        OR jsonb_typeof(p_telemetry) <> 'object'
-       OR pg_column_size(p_telemetry) > 16384
+       OR pg_column_size(p_telemetry) > 32768
        OR NOT (p_telemetry ? 'collectedAt') THEN
         RETURN FALSE;
     END IF;
