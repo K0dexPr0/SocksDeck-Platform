@@ -1,6 +1,8 @@
 using Npgsql;
+using System.Security.Cryptography;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Tenancy;
+using SocksDeck.Api.Nodes;
 
 namespace SocksDeck.Api.Tests;
 
@@ -20,6 +22,23 @@ internal static class TenantIsolationTests
             INSERT INTO socksdeck_tenants (tenant_id, slug, display_name)
             VALUES (@tenant_id, 'tenant-alpha', 'Tenant Alpha');
             """, ("tenant_id", tenantA));
+
+        var nodeA1 = Guid.NewGuid();
+        var nodeA2 = Guid.NewGuid();
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+            VALUES (@node_id, @tenant_id, 'edge-01', 'linux', 'x64');
+            """, ("node_id", nodeA1), ("tenant_id", tenantA));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+            VALUES (@node_id, @tenant_id, 'edge-02', 'windows', 'x64');
+            """, ("node_id", nodeA2), ("tenant_id", tenantA));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_node_enrollment_tokens
+                (enrollment_id, tenant_id, node_name, token_hash, expires_at)
+            VALUES (@enrollment_id, @tenant_id, 'edge-03', @token_hash, now() + interval '10 minutes');
+            """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantA),
+            ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
 
         var identityA = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-alpha");
         await ExecuteAsync(connection, transaction, """
@@ -47,6 +66,18 @@ internal static class TenantIsolationTests
             VALUES (@tenant_id, 'tenant-bravo', 'Tenant Bravo');
             """, ("tenant_id", tenantB));
 
+        var nodeB = Guid.NewGuid();
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+            VALUES (@node_id, @tenant_id, 'edge-01', 'linux', 'arm64');
+            """, ("node_id", nodeB), ("tenant_id", tenantB));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_node_enrollment_tokens
+                (enrollment_id, tenant_id, node_name, token_hash, expires_at)
+            VALUES (@enrollment_id, @tenant_id, 'edge-02', @token_hash, now() + interval '10 minutes');
+            """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantB),
+            ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
+
         var identityB = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-bravo");
         await ExecuteAsync(connection, transaction, """
             INSERT INTO socksdeck_tenant_memberships (tenant_id, identity_id, role, status)
@@ -72,7 +103,13 @@ internal static class TenantIsolationTests
         await ExecuteAsync(noContextConnection, noContextTransaction, "SET LOCAL ROLE socksdeck_runtime;");
         var hiddenWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_tenants;");
+        var hiddenNodesWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_nodes;");
+        var hiddenTokensWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
+        Check(hiddenNodesWithoutContext == 0, "RLS denies node visibility when no tenant context is set");
+        Check(hiddenTokensWithoutContext == 0, "RLS denies enrollment-token visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
@@ -97,6 +134,28 @@ internal static class TenantIsolationTests
         }
 
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
+
+        await using var crossNodeConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
+        await using var crossNodeTransaction = (NpgsqlTransaction)await crossNodeConnection.BeginTransactionAsync();
+        await ExecuteAsync(crossNodeConnection, crossNodeTransaction, "SET LOCAL ROLE socksdeck_runtime;");
+        await SetTenantAsync(crossNodeConnection, crossNodeTransaction, tenantA);
+        var crossTenantNodeWriteRejected = false;
+        try
+        {
+            await ExecuteAsync(crossNodeConnection, crossNodeTransaction, """
+                INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+                VALUES (@node_id, @tenant_id, 'unauthorized-edge', 'linux', 'x64');
+                """, ("node_id", Guid.NewGuid()), ("tenant_id", tenantB));
+        }
+        catch (PostgresException exception) when (exception.SqlState == "42501")
+        {
+            crossTenantNodeWriteRejected = true;
+        }
+        finally
+        {
+            await crossNodeTransaction.RollbackAsync();
+        }
+        Check(crossTenantNodeWriteRejected, "node RLS rejects cross-tenant writes");
 
         var runtimeFactory = new RuntimeRoleConnectionFactory(factory);
         await using (var runtimeReadinessConnection = await runtimeFactory.OpenConnectionAsync())
@@ -125,16 +184,32 @@ internal static class TenantIsolationTests
         Check(membershipsA.Count == 1 && membershipsA[0].TenantId == tenantA &&
             membershipsA[0].Role == "owner", "membership resolver returns only active memberships for the exact OIDC identity");
 
+        var nodeStore = new PostgresNodeInventoryStore();
         var sessionA = await resolver.OpenTenantSessionAsync(
             "https://id.example.test/", "user-alpha", tenantA);
         await using (sessionA)
         {
             Check(sessionA.Membership.TenantId == tenantA, "tenant session binds the authorized tenant");
-            await using var scopedCommand = sessionA.Connection.CreateCommand();
-            scopedCommand.Transaction = sessionA.Transaction;
-            scopedCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
-            Check(Convert.ToInt32(await scopedCommand.ExecuteScalarAsync()) == 1,
-                "tenant session sets transaction-local RLS context before returning");
+            var nodesA = await nodeStore.ListAsync(sessionA);
+            Check(nodesA.Count == 2 && nodesA.Select(item => item.NodeId).ToHashSet().SetEquals(new[] { nodeA1, nodeA2 }),
+                "node inventory returns only nodes belonging to tenant A");
+            Check(nodesA.All(item => item.Status == "pending"),
+                "newly registered node records begin in pending state");
+            var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
+                "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            Check(tenantATokens == 1, "enrollment-token hashes are visible only within tenant A context");
+        }
+
+        var sessionB = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-bravo", tenantB);
+        await using (sessionB)
+        {
+            var nodesB = await nodeStore.ListAsync(sessionB);
+            Check(nodesB.Count == 1 && nodesB[0].NodeId == nodeB && nodesB[0].Architecture == "arm64",
+                "node inventory returns only nodes belonging to tenant B");
+            var tenantBTokens = await ScalarIntAsync(sessionB.Connection, sessionB.Transaction,
+                "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            Check(tenantBTokens == 1, "enrollment-token hashes are isolated to tenant B context");
         }
 
         await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
@@ -204,9 +279,11 @@ internal static class TenantIsolationTests
     }
 
     private static async Task<int> ScalarIntAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, string sql)
+        System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, string sql)
     {
-        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
         return Convert.ToInt32(await command.ExecuteScalarAsync());
     }
 

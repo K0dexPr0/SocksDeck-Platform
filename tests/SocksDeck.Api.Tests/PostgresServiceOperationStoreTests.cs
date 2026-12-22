@@ -89,6 +89,8 @@ internal static class PostgresServiceOperationStoreTests
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
+                DROP TABLE IF EXISTS socksdeck_node_enrollment_tokens CASCADE;
+                DROP TABLE IF EXISTS socksdeck_nodes CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenant_memberships CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenants CASCADE;
                 DROP TABLE IF EXISTS socksdeck_external_identities CASCADE;
@@ -124,6 +126,14 @@ internal static class PostgresServiceOperationStoreTests
         await using var membershipMigration = connection.CreateCommand();
         membershipMigration.CommandText = await File.ReadAllTextAsync(membershipMigrationPath);
         await membershipMigration.ExecuteNonQueryAsync();
+
+        var nodeMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "005_stage_1i_node_registry.sql");
+        if (!File.Exists(nodeMigrationPath))
+            throw new FileNotFoundException("Node registry migration file was not found.", nodeMigrationPath);
+        await using var nodeMigration = connection.CreateCommand();
+        nodeMigration.CommandText = await File.ReadAllTextAsync(nodeMigrationPath);
+        await nodeMigration.ExecuteNonQueryAsync();
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
