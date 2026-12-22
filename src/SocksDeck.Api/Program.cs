@@ -121,7 +121,7 @@ if (persistence.Configured)
                 request.AgentVersion, publicKeySpki, keyFingerprint, cancellationToken);
 
             if (result is null)
-                return Results.Unauthorized(new { error = "invalid_or_expired_enrollment_token" });
+                return Results.Json(new { error = "invalid_or_expired_enrollment_token" }, statusCode: StatusCodes.Status401Unauthorized);
 
             return Results.Ok(new
             {
