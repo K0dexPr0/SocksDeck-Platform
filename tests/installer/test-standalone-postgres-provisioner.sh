@@ -3,10 +3,36 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/deploy/installer/linux/provision-local-postgres.sh"
 bash -n "$SCRIPT"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+FIXTURE="$TMP/repo"
+mkdir -p "$FIXTURE/deploy/installer/linux" "$FIXTURE/database/provisioning" "$FIXTURE/database/migrations"
+cp "$SCRIPT" "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh"
+cat > "$FIXTURE/deploy/installer/linux/detect-platform.sh" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\\n' 'validation_candidate=true' 'systemd_active=true' 'package_manager=apt'
+MOCK
+chmod +x "$FIXTURE/deploy/installer/linux/detect-platform.sh"
+printf '%s\\n' '-- role fixture --' > "$FIXTURE/database/provisioning/001_create_roles.example.sql"
+printf '%s\\n' '-- migration fixture --' > "$FIXTURE/database/migrations/001_initial.sql"
+
 HELP_OUTPUT="$(bash "$SCRIPT" --help)"
 grep -q 'does not start the SocksDeck API' <<<"$HELP_OUTPUT"
+DRY_RUN="$(bash "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh" --dry-run)"
+grep -qx 'plan=database:socksdeck' <<<"$DRY_RUN"
+grep -qx 'plan=apply_migrations:1' <<<"$DRY_RUN"
+grep -qx 'network_listen=disabled_by_this_script' <<<"$DRY_RUN"
+grep -qx 'api_service=not_started' <<<"$DRY_RUN"
+grep -qx 'status=dry_run_validated_inputs_only' <<<"$DRY_RUN"
+
 if bash "$SCRIPT" --invalid >/dev/null 2>&1; then
   echo "Unknown argument was accepted." >&2
   exit 1
 fi
-echo "Standalone PostgreSQL provisioner syntax and argument tests passed."
+rm -rf "$FIXTURE/database/migrations"
+if bash "$FIXTURE/deploy/installer/linux/provision-local-postgres.sh" --dry-run >/dev/null 2>&1; then
+  echo "Provisioner accepted a missing migrations directory." >&2
+  exit 1
+fi
+echo "Standalone PostgreSQL provisioner tests passed."
