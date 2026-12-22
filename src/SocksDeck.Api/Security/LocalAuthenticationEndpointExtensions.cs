@@ -26,8 +26,8 @@ public static class LocalAuthenticationEndpointExtensions
 
         group.MapGet("/csrf", (IAntiforgery antiforgery, HttpContext context) =>
         {
-            context.Response.Headers.CacheControl = "no-store";
-            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers["Cache-Control"] = "no-store";
+            context.Response.Headers["Pragma"] = "no-cache";
             var tokens = antiforgery.GetAndStoreTokens(context);
             return Results.Ok(new { requestToken = tokens.RequestToken });
         }).AllowAnonymous().WithName("GetLocalAuthenticationCsrfToken");
