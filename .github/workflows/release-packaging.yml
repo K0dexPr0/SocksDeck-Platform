@@ -107,7 +107,7 @@ jobs:
         run: |
           mkdir -p ./dist
           mkdir -p out/api/deploy/installer/linux out/api/deploy/systemd out/api/deploy/caddy out/api/deploy/privileged out/api/database/migrations out/api/database/provisioning
-          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh deploy/installer/linux/install-standalone.sh deploy/installer/linux/detect-platform.sh deploy/installer/linux/check-resources.sh deploy/installer/linux/check-ports.sh out/api/deploy/installer/linux/
+          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh deploy/installer/linux/install-standalone.sh deploy/installer/linux/install-protocol-engines.sh deploy/installer/linux/detect-platform.sh deploy/installer/linux/check-resources.sh deploy/installer/linux/check-ports.sh out/api/deploy/installer/linux/
           cp install.sh out/api/install.sh
           cp deploy/systemd/socksdeck-api.service.example deploy/systemd/socksdeck-hostctl.socket deploy/systemd/socksdeck-hostctl@.service.example deploy/systemd/socksdeck-proxyctl.socket deploy/systemd/socksdeck-proxyctl@.service.example deploy/systemd/socksdeck-3proxy.service.example deploy/systemd/socksdeck-xray.service.example deploy/systemd/socksdeck-sing-box.service.example out/api/deploy/systemd/
           cp deploy/privileged/socksdeck-hostctl-server.py deploy/privileged/socksdeck-proxyctl-server.py deploy/privileged/managed-services.allowlist.example out/api/deploy/privileged/
@@ -115,8 +115,8 @@ jobs:
           cp database/migrations/*.sql out/api/database/migrations/
           cp database/provisioning/*.sql out/api/database/provisioning/
           cp docs/operations/stage-1v-control-plane-installation.md out/api/
-          cp docs/operations/stage-2a-standalone-installation.md docs/operations/stage-2b-host-service-management.md docs/operations/stage-2c-3proxy-socks-http.md out/api/
-          cp docs/security/stage-1w-node-telemetry.md docs/security/stage-2a-local-auth-bootstrap.md docs/security/stage-2a-local-auth-service.md docs/security/stage-2a-local-auth-http.md docs/security/stage-2b-host-service-management.md docs/security/stage-2c-3proxy-socks-http.md out/api/
+          cp docs/operations/stage-2a-standalone-installation.md docs/operations/stage-2b-host-service-management.md docs/operations/stage-2c-3proxy-socks-http.md docs/operations/stage-2d-xray-singbox-engines.md out/api/
+          cp docs/security/stage-1w-node-telemetry.md docs/security/stage-2a-local-auth-bootstrap.md docs/security/stage-2a-local-auth-service.md docs/security/stage-2a-local-auth-http.md docs/security/stage-2b-host-service-management.md docs/security/stage-2c-3proxy-socks-http.md docs/security/stage-2d-xray-singbox-engines.md out/api/
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
