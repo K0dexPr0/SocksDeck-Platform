@@ -513,7 +513,7 @@ internal static class PostgresServiceOperationStoreTests
                         @id, @tenant, @display, @proxy, @hash, @enabled, @expires, @created
                     );
                     """;
-                insert.Parameters.AddWithValue("id", Guid.NewGuid());
+                insert.Parameters.AddWithValue("id", clientId);
                 insert.Parameters.AddWithValue("tenant", tenantId);
                 insert.Parameters.AddWithValue("display", display);
                 insert.Parameters.AddWithValue("proxy", proxyName);
@@ -614,10 +614,11 @@ internal static class PostgresServiceOperationStoreTests
             insertTenant.Parameters.AddWithValue("slug", $"protocol-{tenantTwo:N}"[..20]);
             await insertTenant.ExecuteNonQueryAsync();
 
-            async Task InsertClientAsync(Guid tenantId, string engine, string protocol,
+            async Task<Guid> InsertClientAsync(Guid tenantId, string engine, string protocol,
                 string display, string name, string secret, bool enabled,
                 DateTimeOffset? expiry = null, DateTimeOffset? created = null)
             {
+                var clientId = Guid.NewGuid();
                 await using var insert = seed.CreateCommand();
                 insert.CommandText = """
                     INSERT INTO socksdeck_protocol_clients (
@@ -639,9 +640,10 @@ internal static class PostgresServiceOperationStoreTests
                 insert.Parameters.AddWithValue("expires", expiry.HasValue ? expiry.Value : DBNull.Value);
                 insert.Parameters.AddWithValue("created", created ?? DateTimeOffset.UtcNow);
                 await insert.ExecuteNonQueryAsync();
+                return clientId;
             }
 
-            await InsertClientAsync(tenantOne, "xray", "vless-reality",
+            var tenantOneClientId = await InsertClientAsync(tenantOne, "xray", "vless-reality",
                 "client01", "owner.client01", "protected:vless-secret", true);
             await InsertClientAsync(tenantTwo, "sing-box", "shadowsocks-2022",
                 "client01", "tenanttwo.client01", "protected:ss-secret", true);
@@ -672,6 +674,18 @@ internal static class PostgresServiceOperationStoreTests
             count.CommandText = "SELECT count(display_name) FROM socksdeck_protocol_clients;";
             Check(Convert.ToInt64(await count.ExecuteScalarAsync()) == 1,
                 "protocol client RLS limits metadata to the selected tenant");
+            await using (var scopedCredential = tenantConnection.CreateCommand())
+            {
+                scopedCredential.Transaction = transaction;
+                scopedCredential.CommandText = """
+                    SELECT credential_protected
+                      FROM socksdeck_get_protocol_client_credential(@client_id);
+                    """;
+                scopedCredential.Parameters.AddWithValue("client_id", tenantOneClientId);
+                var protectedValue = await scopedCredential.ExecuteScalarAsync();
+                Check(protectedValue is string value && value == "protected:vless-secret",
+                    "tenant-scoped SECURITY DEFINER lookup returns only its own encrypted credential");
+            }
             await transaction.RollbackAsync();
         }
 
