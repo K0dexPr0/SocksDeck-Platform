@@ -64,6 +64,7 @@ public static class PostgresPersistenceServiceCollectionExtensions
         services.AddSingleton<TenantMembershipResolver>();
         services.AddSingleton<PostgresNodeInventoryStore>();
         services.AddSingleton<NodeEnrollmentTokenService>();
+        services.AddSingleton<AgentHeartbeatService>();
         services.AddSingleton<AgentEnrollmentService>();
         services.AddSingleton(new PostgresPersistenceStatus(true));
         return services;
