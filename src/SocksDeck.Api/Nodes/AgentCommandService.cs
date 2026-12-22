@@ -34,7 +34,10 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
     public const string ResultMethod = "POST";
     public const string ResultPath = "/api/v1/agent/commands/result";
     public const int MaximumResultBytes = 8 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
 
     public async Task<AgentCommandEnvelope?> TryClaimAsync(
         AgentCommandHeaders headers, CancellationToken cancellationToken = default)
@@ -94,7 +97,8 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
             result.Status is not ("accepted" or "running" or "succeeded" or "failed" or "rejected") ||
             !IsSafeCode(result.ResultCode) ||
             result.Result.ValueKind != JsonValueKind.Object ||
-            Encoding.UTF8.GetByteCount(result.Result.GetRawText()) > MaximumResultBytes)
+            Encoding.UTF8.GetByteCount(result.Result.GetRawText()) > MaximumResultBytes ||
+            !IsSafeResultObject(result.Result))
             return false;
 
         var bodyHash = EncodeBase64Url(SHA256.HashData(payload.Span));
@@ -173,6 +177,39 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
             long.TryParse(headers.Timestamp, NumberStyles.None, CultureInfo.InvariantCulture, out timestamp) &&
             TryDecodeBase64Url(headers.Nonce, 16, 32, out nonceBytes) &&
             TryDecodeBase64Url(headers.Signature, 8, 80, out signatureBytes);
+    }
+
+    private static bool IsSafeResultObject(JsonElement result)
+    {
+        string[] allowed = ["status", "services", "hostname", "operatingSystem",
+            "architecture", "agentVersion", "capabilities", "uptimeSeconds", "errorCode"];
+        foreach (var property in result.EnumerateObject())
+        {
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+                return false;
+            if (property.Name is "services" or "capabilities")
+            {
+                if (property.Value.ValueKind != JsonValueKind.Array || property.Value.GetArrayLength() > 100)
+                    return false;
+                foreach (var item in property.Value.EnumerateArray())
+                    if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString()) ||
+                        item.GetString()!.Length > 128 || item.GetString()!.Any(char.IsControl))
+                        return false;
+            }
+            else if (property.Name == "uptimeSeconds")
+            {
+                if (property.Value.ValueKind != JsonValueKind.Number ||
+                    !property.Value.TryGetInt64(out var uptime) || uptime < 0)
+                    return false;
+            }
+            else if (property.Value.ValueKind != JsonValueKind.String ||
+                     property.Value.GetString()!.Length > 256 ||
+                     property.Value.GetString()!.Any(char.IsControl))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool IsSafeCode(string value) =>
