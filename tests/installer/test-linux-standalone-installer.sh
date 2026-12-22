@@ -27,7 +27,18 @@ PLAN="$(bash "$INSTALLER" --payload "$PAYLOAD" --domain panel.example.test --dry
 printf '%s\n' "$PLAN" | grep -q '^plan=domain=panel.example.test$'
 printf '%s\n' "$PLAN" | grep -q '^plan=database=local-postgresql-with-verify-full-tls$'
 printf '%s\n' "$PLAN" | grep -q '^plan=authentication=local-owner-bootstrap$'
-printf '%s\n' "$PLAN" | grep -q '^plan=proxy_engines=not_installed_in_this_stage$'
+printf '%s\n' "$PLAN" | grep -q '^plan=proxy_engine=3proxy-installed-no-listeners
+
+if bash "$INSTALLER" --payload "$PAYLOAD" --domain 'https://panel.example.test' --dry-run >/dev/null 2>&1; then
+  echo "Installer accepted a URL instead of a DNS hostname." >&2
+  exit 1
+fi
+if bash "$INSTALLER" --payload "$PAYLOAD" --domain panel.example.test --unknown >/dev/null 2>&1; then
+  echo "Installer accepted an unknown option." >&2
+  exit 1
+fi
+echo "Linux standalone installer contract tests passed."
+
 
 if bash "$INSTALLER" --payload "$PAYLOAD" --domain 'https://panel.example.test' --dry-run >/dev/null 2>&1; then
   echo "Installer accepted a URL instead of a DNS hostname." >&2
