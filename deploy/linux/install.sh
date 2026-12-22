@@ -147,20 +147,23 @@ if [[ -z "$NOLOGIN" ]]; then
   fi
 fi
 
-if ! getent group "$SERVICE_GROUP" >/dev/null 2>&1; then
-  groupadd --system "$SERVICE_GROUP"
-  CREATED_GROUP=1
-fi
-
-if ! getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
-  useradd --system --gid "$SERVICE_GROUP" --home-dir "$DATA_DIR" --shell "$NOLOGIN" --no-create-home "$SERVICE_USER"
-  CREATED_USER=1
-else
+if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
   CURRENT_GROUP="$(id -gn "$SERVICE_USER")"
   if [[ "$CURRENT_GROUP" != "$SERVICE_GROUP" ]]; then
     echo "Existing $SERVICE_USER account must use primary group $SERVICE_GROUP." >&2
     exit 1
   fi
+  getent group "$SERVICE_GROUP" >/dev/null 2>&1 || {
+    echo "Existing service account has no matching primary group." >&2
+    exit 1
+  }
+else
+  if ! getent group "$SERVICE_GROUP" >/dev/null 2>&1; then
+    groupadd --system "$SERVICE_GROUP"
+    CREATED_GROUP=1
+  fi
+  useradd --system --gid "$SERVICE_GROUP" --home-dir "$DATA_DIR" --shell "$NOLOGIN" --no-create-home "$SERVICE_USER"
+  CREATED_USER=1
 fi
 
 if [[ -L "$DATA_DIR" ]]; then
