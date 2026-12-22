@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -73,6 +75,10 @@ internal static class AuthenticationRegistrationTests
                 SecurityAlgorithms.RsaSsaPssSha256
             }) == true, "JWT algorithms are restricted to the explicit supported allowlist");
 
+        var defaultAuthentication = provider.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+        Check(defaultAuthentication.DefaultAuthenticateScheme == SocksDeckAuthenticationExtensions.SelectorScheme,
+            "the selector is the default authentication scheme");
+
         var authorization = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
         var authenticatedPolicy = authorization.GetPolicy(SocksDeckAuthenticationExtensions.PolicyName);
         var platformPolicy = authorization.GetPolicy(SocksDeckAuthenticationExtensions.PlatformHostReadPolicyName);
@@ -83,6 +89,38 @@ internal static class AuthenticationRegistrationTests
             .Any(requirement => requirement.ClaimType == SocksDeckAuthenticationExtensions.PlatformHostReadClaim) == true,
             "host inventory requires a separate platform permission claim");
     }
+
+
+        var localConfiguration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [PostgresPersistenceServiceCollectionExtensions.ConnectionStringConfigurationKey] =
+                    "Host=localhost;Database=socksdeck;Username=socksdeck_api;Password=test;SSL Mode=VerifyFull"
+            }).Build();
+        var localServices = new ServiceCollection();
+        localServices.AddLogging();
+        localServices.AddSocksDeckAuthentication(localConfiguration);
+        using var localProvider = localServices.BuildServiceProvider();
+        Check(localProvider.GetRequiredService<AuthenticationConfigurationStatus>().Configured,
+            "PostgreSQL-backed standalone mode enables local authentication without OIDC");
+        var cookie = localProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(SocksDeckAuthenticationExtensions.LocalCookieScheme);
+        Check(cookie.Cookie.Name == SocksDeckAuthenticationExtensions.LocalCookieName,
+            "local session cookie uses its dedicated host-prefixed name");
+        Check(cookie.Cookie.HttpOnly, "local session cookie is HttpOnly");
+        Check(cookie.Cookie.SecurePolicy == CookieSecurePolicy.Always,
+            "local session cookie is always Secure");
+        Check(cookie.Cookie.SameSite == SameSiteMode.Strict,
+            "local session cookie uses SameSite Strict");
+        Check(cookie.ExpireTimeSpan == TimeSpan.FromHours(8),
+            "local session lifetime is bounded to eight hours");
+        Check(cookie.SlidingExpiration, "local session supports bounded sliding renewal");
+        var antiforgery = localProvider.GetRequiredService<IOptions<AntiforgeryOptions>>().Value;
+        Check(antiforgery.HeaderName == SocksDeckAuthenticationExtensions.CsrfHeaderName,
+            "CSRF validation requires the dedicated request header");
+        Check(antiforgery.Cookie.HttpOnly && antiforgery.Cookie.SecurePolicy == CookieSecurePolicy.Always &&
+            antiforgery.Cookie.SameSite == SameSiteMode.Strict,
+            "antiforgery cookie is HttpOnly, Secure, and SameSite Strict");
 
     private static void CheckThrows(Action action, string description)
     {
