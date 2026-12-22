@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using SocksDeck.Api.Inventory;
+using SocksDeck.Api.HostManagement;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
 using SocksDeck.Api.Tenancy;
@@ -21,6 +22,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardLimit = 1;
 });
 builder.Services.AddSingleton<HostInventoryService>();
+builder.Services.AddSingleton<HostdClient>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
 builder.Services.AddSocksDeckTenantAuthorization();
@@ -441,6 +443,7 @@ if (authentication.Configured && persistence.Configured)
 {
     var tenantApi = app.MapGroup("/api/v1/tenant")
         .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
+    tenantApi.MapHostManagementEndpoints();
 
     tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
     {
