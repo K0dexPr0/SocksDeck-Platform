@@ -300,13 +300,50 @@ internal static class PostgresServiceOperationStoreTests
         Check(verifyReader.GetGuid(0) != Guid.Empty, "local installation has a stable identifier");
         Check(verifyReader.GetGuid(1) != Guid.Empty, "local bootstrap records the owner account");
         Check(!verifyReader.IsDBNull(2), "local bootstrap records its completion time");
-        Check(verifyReader.GetString(3).EndsWith("@example.test", StringComparison.Ordinal),
+        var ownerEmail = verifyReader.GetString(3);
+        var ownerAccountId = verifyReader.GetGuid(1);
+        Check(ownerEmail.EndsWith("@example.test", StringComparison.Ordinal),
             "local bootstrap stores normalized email identity");
         Check(verifyReader.GetString(4).StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
             "local identity issuer is stable and installation-scoped");
         Check(verifyReader.GetString(5) == verifyReader.GetGuid(1).ToString("D"),
             "local subject is bound to the created account identifier");
         Check(verifyReader.GetInt64(6) == 1, "the bootstrapped identity receives exactly one owner membership");
+
+        await using var loginLookupConnection = await factory.OpenConnectionAsync();
+        await using (var setApiRole = loginLookupConnection.CreateCommand())
+        {
+            setApiRole.CommandText = "SET ROLE socksdeck_api;";
+            await setApiRole.ExecuteNonQueryAsync();
+        }
+        await using (var loginLookup = loginLookupConnection.CreateCommand())
+        {
+            loginLookup.CommandText = """
+                SELECT account_id, password_hash, issuer, subject
+                  FROM socksdeck_get_local_account_for_login(@email);
+                """;
+            loginLookup.Parameters.AddWithValue("email", ownerEmail);
+            await using var loginReader = await loginLookup.ExecuteReaderAsync();
+            Check(await loginReader.ReadAsync(), "API role can retrieve a local login record through the scoped function");
+            Check(loginReader.GetGuid(0) == ownerAccountId, "login lookup returns the expected account");
+            Check(!string.IsNullOrWhiteSpace(loginReader.GetString(1)), "login lookup returns only an encoded password hash");
+            Check(loginReader.GetString(2).StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
+                "login lookup returns the local issuer");
+        }
+        var directIdentityReadRejected = false;
+        try
+        {
+            await using var directRead = loginLookupConnection.CreateCommand();
+            directRead.CommandText = "SELECT count(*) FROM socksdeck_external_identities;";
+            await directRead.ExecuteScalarAsync();
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        {
+            directIdentityReadRejected = true;
+        }
+        Check(directIdentityReadRejected,
+            "API role cannot directly read the global external identity table");
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
