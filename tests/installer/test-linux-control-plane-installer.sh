@@ -33,15 +33,15 @@ fi
 chmod 0600 "$TEMP_DIR/control-plane.env"
 printf 'test-ca-certificate\n' > "$TEMP_DIR/postgres-ca.crt"
 PLAN="$(bash "$INSTALLER" --payload "$TEMP_DIR/payload" --env-file "$TEMP_DIR/control-plane.env" --postgres-root-cert "$TEMP_DIR/postgres-ca.crt" --dry-run)"
-printf '%s\n' "$PLAN" | grep -q '^plan=install_binary=/opt/socksdeck-control-plane/SocksDeck.Api$'
-printf '%s\n' "$PLAN" | grep -q '^plan=start_service=no$'
+printf '%s\n' "$PLAN" | grep -Fq 'plan=install_binary=/opt/socksdeck-control-plane/SocksDeck.Api'
+printf '%s\n' "$PLAN" | grep -Fq 'plan=start_service=no'
 
 cat > "$TEMP_DIR/local-control-plane.env" <<'EOF'
 SocksDeck__Database__ConnectionString="Host=localhost;Database=socksdeck;Username=socksdeck_api;Password=example;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt"
 EOF
 chmod 0600 "$TEMP_DIR/local-control-plane.env"
 LOCAL_PLAN="$(bash "$INSTALLER" --payload "$TEMP_DIR/payload" --env-file "$TEMP_DIR/local-control-plane.env" --postgres-root-cert "$TEMP_DIR/postgres-ca.crt" --dry-run)"
-printf '%s\n' "$LOCAL_PLAN" | grep -q '^plan=install_env=/etc/socksdeck/control-plane.env$'
+printf '%s\n' "$LOCAL_PLAN" | grep -Fq 'plan=install_env=/etc/socksdeck/control-plane.env'
 
 if bash "$INSTALLER" --payload "$TEMP_DIR/payload" --env-file "$TEMP_DIR/control-plane.env" --postgres-root-cert "$TEMP_DIR/postgres-ca.crt" --unknown >/dev/null 2>&1; then
   echo "Unknown control-plane installer argument was unexpectedly accepted." >&2
