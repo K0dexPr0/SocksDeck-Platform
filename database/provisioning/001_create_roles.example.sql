@@ -16,12 +16,17 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_identity_resolver') THEN
         CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_agent_enroller') THEN
+        CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
+    END IF;
 END
 $$;
 
 ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
+ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
 GRANT socksdeck_runtime TO socksdeck_api;
 GRANT socksdeck_identity_resolver TO socksdeck_migrator;
+GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 
 -- The database administrator must separately:
 -- 1. Create the dedicated SocksDeck database.
