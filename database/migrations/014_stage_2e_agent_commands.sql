@@ -145,6 +145,7 @@ SET search_path = pg_catalog, public
 AS $record_agent_command_result$
 DECLARE
     target_tenant UUID;
+    target_actor UUID;
     changed INTEGER;
     event_status VARCHAR(16);
 BEGIN
@@ -186,14 +187,20 @@ BEGIN
     GET DIAGNOSTICS changed = ROW_COUNT;
     IF changed <> 1 THEN RETURN FALSE; END IF;
 
-    SELECT tenant_id INTO target_tenant FROM public.socksdeck_nodes WHERE node_id = p_node_id;
-    INSERT INTO public.socksdeck_tenant_audit(
-        audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata
-    ) VALUES (
-        gen_random_uuid(), target_tenant, NULL, 'node.agent.command.result',
+    SELECT n.tenant_id, c.created_by_identity_id
+      INTO target_tenant, target_actor
+      FROM public.socksdeck_nodes AS n
+      JOIN public.socksdeck_agent_commands AS c ON c.node_id = n.node_id
+     WHERE n.node_id = p_node_id AND c.command_id = p_command_id;
+    IF target_actor IS NOT NULL THEN
+      INSERT INTO public.socksdeck_tenant_audit(
+          audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata
+      ) VALUES (
+        gen_random_uuid(), target_tenant, target_actor, 'node.agent.command.result',
         'agent_command', p_command_id,
         jsonb_build_object('nodeId', p_node_id, 'status', p_status, 'resultCode', p_result_code)
-    );
+      );
+    END IF;
     RETURN TRUE;
 END
 $record_agent_command_result$;
