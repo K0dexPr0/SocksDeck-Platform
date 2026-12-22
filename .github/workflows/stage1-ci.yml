@@ -42,6 +42,7 @@ jobs:
           sh tests/installer/test-linux-port-preflight.sh
           sh -n deploy/installer/linux/check-dependencies.sh
           sh tests/installer/test-linux-dependency-preflight.sh
+          sh tests/installer/test-linux-agent-installer.sh
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -69,6 +70,7 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'deploy/installer/windows/Test-Dependencies.ps1'), [ref]$dependencyTokens, [ref]$dependencyErrors) | Out-Null
           if ($dependencyErrors.Count -gt 0) { throw ($dependencyErrors | Out-String) }
           ./tests/installer/Test-WindowsDependencyPreflight.ps1
+          ./tests/installer/Test-WindowsAgentInstaller.ps1
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
