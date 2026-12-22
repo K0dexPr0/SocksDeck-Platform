@@ -22,6 +22,7 @@ The panel supports creating clients, listing clients, optional expiry (maximum t
 
 - `GET /api/v1/tenant/protocols/status`
 - `GET /api/v1/tenant/protocols/clients`
+- `GET /api/v1/tenant/protocols/clients/{id}`
 - `POST /api/v1/tenant/protocols/xray/vless-reality/clients`
 - `POST /api/v1/tenant/protocols/sing-box/shadowsocks-2022/clients`
 - `GET /api/v1/tenant/protocols/clients/{id}/share-link`
