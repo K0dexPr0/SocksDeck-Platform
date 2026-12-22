@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($ServiceName -notmatch "^[A-Za-z0-9_.-]{1,80}$") { throw "Service name contains unsupported characters." }
 $InstallDir = Join-Path $env:ProgramFiles "SocksDeck\Agent"
 $DataDir = Join-Path $env:ProgramData "SocksDeck\Agent"
 $ScExe = Join-Path $env:SystemRoot "System32\sc.exe"
