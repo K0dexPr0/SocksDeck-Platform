@@ -87,6 +87,7 @@ done
 runuser -u postgres -- createdb --owner=postgres "$DB_NAME"
 runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d "$DB_NAME" -f "$ROLE_SQL"
 runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE $DB_NAME OWNER TO socksdeck_migrator"
+runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres -c "GRANT CONNECT ON DATABASE $DB_NAME TO socksdeck_runtime"
 for migration in "${MIGRATIONS[@]}"; do
   echo "applying_migration=$(basename "$migration")"
   runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d "$DB_NAME" -c 'SET ROLE socksdeck_migrator' -f "$migration"
