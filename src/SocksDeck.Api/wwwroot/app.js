@@ -461,6 +461,7 @@
         rotate.textContent = "Rotar credencial";
         rotate.addEventListener("click", async () => {
           if (!window.confirm("La credencial anterior dejará de funcionar. ¿Continuar?")) return;
+          showProtocolShareLink("");
           try {
             const result = await api("/api/v1/tenant/protocols/clients/" +
               encodeURIComponent(client.protocolClientId) + "/rotate-credential",
@@ -497,6 +498,7 @@
     const expiryId = isXray ? "xray-client-expires" : "singbox-client-expires";
     const button = byId(isXray ? "xray-client-create" : "singbox-client-create");
     button.disabled = true;
+    showProtocolShareLink("");
     const expiryValue = byId(expiryId).value;
     const expiresAt = expiryValue ? new Date(expiryValue).toISOString() : null;
     const endpoint = isXray
