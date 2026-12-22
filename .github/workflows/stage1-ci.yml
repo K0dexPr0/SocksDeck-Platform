@@ -98,6 +98,9 @@ jobs:
         run: dotnet build SocksDeck.sln --configuration Release --no-restore
       - name: Test CLI contract
         run: dotnet run --project tests/SocksDeck.Cli.Tests/SocksDeck.Cli.Tests.csproj --configuration Release --no-build
+      - name: Test privileged host broker allowlist (Linux)
+        if: runner.os == 'Linux'
+        run: dotnet run --project src/SocksDeck.Hostd/SocksDeck.Hostd.csproj --configuration Release --no-build -- --self-test
       - name: Test host inventory and operation contracts
         run: dotnet run --project tests/SocksDeck.Api.Tests/SocksDeck.Api.Tests.csproj --configuration Release --no-build
 
