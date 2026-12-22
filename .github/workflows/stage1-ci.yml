@@ -11,6 +11,7 @@ on:
       - "stage-1q-*"
       - "stage-1r-*"
       - "stage-1s-*"
+      - "stage-1t-*"
   pull_request:
     branches:
       - main
@@ -39,6 +40,8 @@ jobs:
           sh tests/installer/test-linux-resource-preflight.sh
           sh -n deploy/installer/linux/check-ports.sh
           sh tests/installer/test-linux-port-preflight.sh
+          sh -n deploy/installer/linux/check-dependencies.sh
+          sh tests/installer/test-linux-dependency-preflight.sh
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -61,6 +64,11 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'deploy/installer/windows/Test-PortAvailability.ps1'), [ref]$portTokens, [ref]$portErrors) | Out-Null
           if ($portErrors.Count -gt 0) { throw ($portErrors | Out-String) }
           ./tests/installer/Test-WindowsPortPreflight.ps1
+          $dependencyTokens = $null
+          $dependencyErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'deploy/installer/windows/Test-Dependencies.ps1'), [ref]$dependencyTokens, [ref]$dependencyErrors) | Out-Null
+          if ($dependencyErrors.Count -gt 0) { throw ($dependencyErrors | Out-String) }
+          ./tests/installer/Test-WindowsDependencyPreflight.ps1
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
