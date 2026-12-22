@@ -1,5 +1,6 @@
 using Npgsql;
 using SocksDeck.Api.Operations;
+using SocksDeck.Api.Tenancy;
 
 namespace SocksDeck.Api.Tests;
 
@@ -26,6 +27,13 @@ internal static class TenantIsolationTests
             VALUES (@tenant_id, @identity_id, 'owner', 'active');
             """, ("tenant_id", tenantA), ("identity_id", identityA));
 
+        var suspendedIdentity = await ResolveIdentityAsync(
+            connection, transaction, "https://id.example.test/", "user-suspended");
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_tenant_memberships (tenant_id, identity_id, role, status)
+            VALUES (@tenant_id, @identity_id, 'viewer', 'suspended');
+            """, ("tenant_id", tenantA), ("identity_id", suspendedIdentity));
+
         await SetTenantAsync(connection, transaction, tenantB);
         await ExecuteAsync(connection, transaction, """
             INSERT INTO socksdeck_tenants (tenant_id, slug, display_name)
@@ -44,7 +52,7 @@ internal static class TenantIsolationTests
         var visibleMemberships = await ScalarIntAsync(connection, transaction,
             "SELECT count(*) FROM socksdeck_tenant_memberships;");
         Check(visibleTenants == 1, "RLS exposes only the active tenant");
-        Check(visibleMemberships == 1, "RLS exposes only memberships in the active tenant");
+        Check(visibleMemberships == 2, "RLS exposes only memberships in the active tenant, including suspended records for administrative review");
 
         var sameIdentity = await ResolveIdentityAsync(connection, transaction,
             "https://id.example.test/", "user-alpha");
@@ -82,7 +90,75 @@ internal static class TenantIsolationTests
         }
 
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
-        Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, missing context, stable external identity).");
+
+        var runtimeFactory = new RuntimeRoleConnectionFactory(factory);
+        var resolver = new TenantMembershipResolver(runtimeFactory);
+        await using (var restrictedConnection = await runtimeFactory.OpenConnectionAsync())
+        {
+            var directIdentityReadDenied = false;
+            try
+            {
+                await using var restrictedCommand = restrictedConnection.CreateCommand();
+                restrictedCommand.CommandText = "SELECT count(*) FROM socksdeck_external_identities;";
+                await restrictedCommand.ExecuteScalarAsync();
+            }
+            catch (PostgresException exception) when (exception.SqlState == "42501")
+            {
+                directIdentityReadDenied = true;
+            }
+            Check(directIdentityReadDenied, "runtime role cannot directly read the global external identity table");
+        }
+
+        var membershipsA = await resolver.ListActiveAsync("https://id.example.test/", "user-alpha");
+        Check(membershipsA.Count == 1 && membershipsA[0].TenantId == tenantA &&
+            membershipsA[0].Role == "owner", "membership resolver returns only active memberships for the exact OIDC identity");
+
+        var sessionA = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (sessionA)
+        {
+            Check(sessionA.Membership.TenantId == tenantA, "tenant session binds the authorized tenant");
+            await using var scopedCommand = sessionA.Connection.CreateCommand();
+            scopedCommand.Transaction = sessionA.Transaction;
+            scopedCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
+            Check(Convert.ToInt32(await scopedCommand.ExecuteScalarAsync()) == 1,
+                "tenant session sets transaction-local RLS context before returning");
+        }
+
+        await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
+        await using (var reusedTransaction = await reusedConnection.BeginTransactionAsync())
+        {
+            await using var noLeakCommand = reusedConnection.CreateCommand();
+            noLeakCommand.Transaction = reusedTransaction;
+            noLeakCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
+            Check(Convert.ToInt32(await noLeakCommand.ExecuteScalarAsync()) == 0,
+                "disposing a tenant session rolls back its transaction-local context before connection reuse");
+            await reusedTransaction.RollbackAsync();
+        }
+
+        var wrongTenantRejected = false;
+        try
+        {
+            await using var invalidSession = await resolver.OpenTenantSessionAsync(
+                "https://id.example.test/", "user-alpha", tenantB);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            wrongTenantRejected = true;
+        }
+        Check(wrongTenantRejected, "a valid tenant ID cannot bypass the identity's membership check");
+
+        var membershipsB = await resolver.ListActiveAsync("https://id.example.test/", "user-bravo");
+        Check(membershipsB.Count == 1 && membershipsB[0].TenantId == tenantB,
+            "another identity resolves only its own tenant membership");
+
+        var emptyMemberships = await resolver.ListActiveAsync("https://id.example.test/", "unknown-subject");
+        Check(emptyMemberships.Count == 0, "unknown external identities receive no tenant memberships");
+
+        var suspendedMemberships = await resolver.ListActiveAsync("https://id.example.test/", "user-suspended");
+        Check(suspendedMemberships.Count == 0, "suspended memberships are not returned by the resolver");
+
+        Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, membership resolution, validated tenant selection and transaction-scoped sessions).");
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId)
@@ -118,6 +194,28 @@ internal static class TenantIsolationTests
     {
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         return Convert.ToInt32(await command.ExecuteScalarAsync());
+    }
+
+    private sealed class RuntimeRoleConnectionFactory(ISocksDeckDbConnectionFactory inner)
+        : ISocksDeckDbConnectionFactory
+    {
+        public async Task<System.Data.Common.DbConnection> OpenConnectionAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var connection = await inner.OpenConnectionAsync(cancellationToken);
+            try
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SET ROLE socksdeck_runtime;";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
     }
 
     private static void Check(bool condition, string description)

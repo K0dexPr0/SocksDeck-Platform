@@ -13,10 +13,15 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_api') THEN
         CREATE ROLE socksdeck_api LOGIN;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_identity_resolver') THEN
+        CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
+    END IF;
 END
 $$;
 
+ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
 GRANT socksdeck_runtime TO socksdeck_api;
+GRANT socksdeck_identity_resolver TO socksdeck_migrator;
 
 -- The database administrator must separately:
 -- 1. Create the dedicated SocksDeck database.
@@ -25,3 +30,7 @@ GRANT socksdeck_runtime TO socksdeck_api;
 -- 4. Run migrations as socksdeck_migrator (not as the API login).
 -- 5. Ensure the migration owner owns the created objects.
 -- 6. Apply 002_runtime_role_grants.sql after migration 001.
+-- 7. Keep socksdeck_identity_resolver NOLOGIN and never grant it to socksdeck_api.
+--    Its BYPASSRLS capability is restricted to the two SECURITY DEFINER resolver functions;
+--    it has only SELECT on tenant/membership tables and INSERT+SELECT on external identities.
+-- 8. Apply migrations 003 and 004 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
