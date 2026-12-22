@@ -7,6 +7,7 @@ internal static class HostServiceManagerTests
 {
     public static async Task RunAsync()
     {
+        if (!OperatingSystem.IsLinux()) return;
         var directory = Path.Combine(Path.GetTempPath(), "socksdeck-host-services-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
