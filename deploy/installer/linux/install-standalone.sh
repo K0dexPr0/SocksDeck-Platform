@@ -69,8 +69,8 @@ PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432)
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-010\n'
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-011\n'
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
   printf 'plan=start_api=yes\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
