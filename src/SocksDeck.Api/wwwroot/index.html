@@ -38,7 +38,37 @@
           <div class="card-icon">↗</div>
           <h2>Acceso seguro</h2>
           <p id="login-description" class="muted">Inicia sesión con el proveedor de identidad configurado para tu organización.</p>
-          <button id="login-button" class="button button-primary button-wide" type="button">Iniciar sesión</button>
+          <form id="local-login-form" class="enrollment-form hidden">
+            <div class="field">
+              <label for="local-login-email">Correo electrónico</label>
+              <input id="local-login-email" name="email" type="email" maxlength="320" autocomplete="username" required>
+            </div>
+            <div class="field">
+              <label for="local-login-password">Contraseña</label>
+              <input id="local-login-password" name="password" type="password" maxlength="128" autocomplete="current-password" required>
+            </div>
+            <button id="local-login-submit" class="button button-primary button-wide" type="submit">Iniciar sesión</button>
+          </form>
+          <form id="bootstrap-form" class="enrollment-form hidden">
+            <div class="field">
+              <label for="bootstrap-email">Correo del administrador</label>
+              <input id="bootstrap-email" name="email" type="email" maxlength="320" autocomplete="email" required>
+            </div>
+            <div class="field">
+              <label for="bootstrap-password">Contraseña inicial (mínimo 12 caracteres)</label>
+              <input id="bootstrap-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+            </div>
+            <div class="field">
+              <label for="bootstrap-tenant-name">Nombre de la instalación</label>
+              <input id="bootstrap-tenant-name" name="tenantDisplayName" maxlength="160" value="SocksDeck" required>
+            </div>
+            <div class="field">
+              <label for="bootstrap-tenant-slug">Identificador</label>
+              <input id="bootstrap-tenant-slug" name="tenantSlug" maxlength="63" pattern="[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])" value="socksdeck" required>
+            </div>
+            <button id="bootstrap-submit" class="button button-primary button-wide" type="submit">Crear administrador</button>
+          </form>
+          <button id="login-button" class="button button-primary button-wide hidden" type="button">Iniciar sesión con SSO</button>
           <p id="configuration-message" class="notice hidden"></p>
           <p id="login-error" class="error-text hidden" role="alert"></p>
           <p class="fine-print">Autenticación OIDC · Authorization Code + PKCE</p>
