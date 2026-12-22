@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** The API/agent foundation and initial cross-platform agent packaging are implemented. Standalone local authentication and the one-command Debian/Ubuntu VPS installer are in active development. Proxy engines and host administration remain subsequent stages. Components are not production-ready merely because their architecture or installer work has started.
+> **Development status:** The API/agent foundation and initial cross-platform agent packaging are implemented. Standalone local authentication, one-command Debian/Ubuntu VPS installation, isolated host-service management, and the first authenticated 3proxy engine are in active development. Xray-core and sing-box remain subsequent stages. Components are not production-ready merely because their architecture or installer work has started.
 
 ## Engineering documentation
 
@@ -46,6 +46,7 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 2A local authentication security](docs/security/stage-2a-local-auth-service.md)
 - [Stage 2B standalone VPS installation](docs/operations/stage-2b-standalone-vps-installation.md)
 - [Stage 2C local host service management](docs/operations/stage-2c-host-service-management.md)
+- [Stage 2D authenticated 3proxy engine](docs/operations/stage-2d-3proxy-engine.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
