@@ -136,6 +136,33 @@
     }).format(date);
   }
 
+  function formatBytes(value) {
+    const bytes = Number(value);
+    if (!Number.isFinite(bytes) || bytes < 0) return "—";
+    if (bytes === 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    return (bytes / Math.pow(1024, exponent)).toFixed(exponent >= 2 ? 1 : 0) + " " + units[exponent];
+  }
+
+  function telemetrySummary(node) {
+    const telemetry = node.telemetrySnapshot;
+    if (!telemetry) return "Esperando primer informe";
+    const cpu = "CPU " + (telemetry.logicalProcessorCount || "—");
+    const memory = telemetry.memory && Number.isFinite(Number(telemetry.memory.totalBytes)) &&
+      Number.isFinite(Number(telemetry.memory.availableBytes))
+      ? "RAM " + formatBytes(Math.max(0, Number(telemetry.memory.totalBytes) - Number(telemetry.memory.availableBytes))) +
+        " / " + formatBytes(telemetry.memory.totalBytes)
+      : "RAM —";
+    const disks = Array.isArray(telemetry.disks) ? telemetry.disks : [];
+    const disk = disks.find(item => item.mountPoint === "/" || String(item.mountPoint).toUpperCase() === "C:\\") || disks[0];
+    const storage = disk
+      ? "Disco " + formatBytes(Math.max(0, Number(disk.totalBytes) - Number(disk.availableBytes))) +
+        " / " + formatBytes(disk.totalBytes)
+      : "Disco —";
+    return [cpu, memory, storage].join(" · ");
+  }
+
   function makeActionButton(label, action, danger) {
     const button = document.createElement("button");
     button.type = "button";
@@ -175,6 +202,17 @@
       const versionCell = document.createElement("td");
       versionCell.textContent = node.agentVersion || "—";
 
+      const resourcesCell = document.createElement("td");
+      const resources = document.createElement("span");
+      resources.textContent = telemetrySummary(node);
+      const resourcesMeta = document.createElement("span");
+      resourcesMeta.className = "node-id";
+      resourcesMeta.textContent = node.telemetrySnapshot
+        ? String(node.telemetrySnapshot.operatingSystem || "Sistema operativo no disponible") +
+          " · " + formatDate(node.telemetryCollectedAt)
+        : "Sin telemetría recibida";
+      resourcesCell.append(resources, resourcesMeta);
+
       const actionsCell = document.createElement("td");
       const actions = document.createElement("div");
       actions.className = "row-actions";
@@ -188,7 +226,7 @@
         }
       }
       actionsCell.appendChild(actions);
-      row.append(nameCell, platformCell, statusCell, seenCell, versionCell, actionsCell);
+      row.append(nameCell, platformCell, statusCell, seenCell, versionCell, resourcesCell, actionsCell);
       body.appendChild(row);
     });
 
