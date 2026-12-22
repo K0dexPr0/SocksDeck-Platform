@@ -42,6 +42,39 @@ public sealed class HostServiceAuditWriter(ISocksDeckDbConnectionFactory connect
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+
+    public async Task<IReadOnlyList<HostServiceAuditEvent>> ReadRecentAsync(
+        int limit = 50, CancellationToken cancellationToken = default)
+    {
+        limit = Math.Clamp(limit, 1, 100);
+        await using var connection = await connections.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT event_id, occurred_at, actor_issuer, actor_subject,
+                   operation, service_name, reason, outcome, detail_code
+              FROM socksdeck_host_service_audit
+             ORDER BY occurred_at DESC, event_id DESC
+             LIMIT @limit;
+            """;
+        Add(command, "limit", limit);
+        var events = new List<HostServiceAuditEvent>(limit);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            events.Add(new HostServiceAuditEvent(
+                reader.GetGuid(0),
+                reader.GetFieldValue<DateTimeOffset>(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetString(6),
+                reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8)));
+        }
+        return events;
+    }
+
     private static void Add(DbCommand command, string name, object value)
     {
         var parameter = command.CreateParameter();
