@@ -646,6 +646,7 @@ if (authentication.Configured && persistence.Configured)
                 tenant.DatabaseSession, issuer, subject, cancellationToken);
             var result = await commandQueue.EnqueueAsync(
                 tenant.DatabaseSession, actorId, nodeId, request, cancellationToken);
+            await tenant.DatabaseSession.CommitAsync(cancellationToken);
             return Results.Ok(result);
         }
         catch (KeyNotFoundException)
