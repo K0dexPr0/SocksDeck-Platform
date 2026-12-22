@@ -301,13 +301,7 @@ bash "$SCRIPT_DIR/install-control-plane.sh" \
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py" \
   /usr/local/libexec/socksdeck-hostctl-server.py
-if [[ ! -e /etc/socksdeck/managed-services.allowlist ]]; then
-  install -o root -g root -m 0644 "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example" \
-    /etc/socksdeck/managed-services.allowlist
-else
-  chown root:root /etc/socksdeck/managed-services.allowlist
-  chmod 0644 /etc/socksdeck/managed-services.allowlist
-fi
+install -d -o root -g root -m 0755 /etc/socksdeck
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket" \
   /etc/systemd/system/socksdeck-hostctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example" \
@@ -364,6 +358,25 @@ if ! caddy validate --config "$CADDY_MAIN" --adapter caddyfile; then
 fi
 
 systemctl daemon-reload
+
+# Materialize only candidate service units that actually exist on this OS.
+ALLOWLIST_TMP="$(mktemp)"
+while IFS= read -r unit; do
+  [[ -z "$unit" || "$unit" == \\#* ]] && continue
+  if systemctl show --no-pager --property=LoadState "$unit" 2>/dev/null |
+      grep -qx 'LoadState=loaded'; then
+    printf '%s\\n' "$unit" >> "$ALLOWLIST_TMP"
+  fi
+done < "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
+for required_unit in socksdeck-api.service socksdeck-3proxy.service \\
+                     socksdeck-xray.service socksdeck-sing-box.service \\
+                     caddy.service postgresql.service; do
+  grep -qx "$required_unit" "$ALLOWLIST_TMP" ||
+    fail "required_managed_service_unit_missing:$required_unit" 3
+done
+install -o root -g root -m 0644 "$ALLOWLIST_TMP" /etc/socksdeck/managed-services.allowlist
+rm -f "$ALLOWLIST_TMP"
+
 systemctl enable --now socksdeck-hostctl.socket
 systemctl enable --now socksdeck-proxyctl.socket
 systemctl enable --now socksdeck-protocolctl.socket
