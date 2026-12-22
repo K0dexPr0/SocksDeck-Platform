@@ -2,6 +2,7 @@ using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Tests;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
+using SocksDeck.Api.Tenancy;
 
 var inventory = await new HostInventoryService().CollectAsync();
 var failures = new List<string>();
@@ -28,6 +29,7 @@ try
     ServiceOperationApprovalPolicyTests.Run();
     PostgresPersistenceRegistrationTests.Run();
     AuthenticationRegistrationTests.Run();
+    TenantRoleAuthorizationTests.Run();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
     Console.WriteLine("Local configuration and service-operation planner tests passed.");
 }
