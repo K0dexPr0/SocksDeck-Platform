@@ -186,6 +186,7 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
     {
         oidcConfigured = configured,
         localAuthAvailable = persistence.Configured,
+        standaloneMode = string.Equals(configuration["SocksDeck:Deployment:Mode"], "standalone", StringComparison.OrdinalIgnoreCase),
         authority = configured ? authorityUri!.AbsoluteUri : null,
         clientId = configured ? clientId : null,
         scope = configured ? scope : null,
