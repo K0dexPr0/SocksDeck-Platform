@@ -14,7 +14,32 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.socksdeck_external_identities') IS NOT NULL
             AND to_regclass('public.socksdeck_nodes') IS NOT NULL
             AND to_regclass('public.socksdeck_node_enrollment_tokens') IS NOT NULL
-            AND to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_nodes')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_node_enrollment_tokens')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_nodes'
+                   AND policyname = 'socksdeck_node_tenant_scope'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_node_enrollment_tokens'
+                   AND policyname = 'socksdeck_node_enrollment_tenant_scope'
+            )
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_nodes'), 'SELECT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_node_enrollment_tokens'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_nodes'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_node_enrollment_tokens'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_nodes'), 'SELECT')
+            AND NOT to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
             AND (
                 SELECT count(*) = 2
