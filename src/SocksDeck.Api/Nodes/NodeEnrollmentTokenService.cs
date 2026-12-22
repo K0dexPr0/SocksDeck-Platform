@@ -6,6 +6,8 @@ using SocksDeck.Api.Tenancy;
 
 namespace SocksDeck.Api.Nodes;
 
+public sealed record CreateNodeEnrollmentTokenRequest(string NodeName, int LifetimeMinutes = 15);
+
 public sealed record IssuedNodeEnrollmentToken(
     Guid EnrollmentId, string NodeName, string Token, DateTimeOffset ExpiresAt);
 
