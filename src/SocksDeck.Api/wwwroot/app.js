@@ -671,7 +671,8 @@
     catch (error) { setText("dashboard-error", error.message); show(byId("dashboard-error"), true); }
   });
 
-  byId("host-services-refresh").addEventListener("click", loadHostServices);\n  byId("proxy-refresh").addEventListener("click", loadThreeProxy);\n  byId("proxy-user-form").addEventListener("submit", createProxyUser);
+  byId("host-services-refresh").addEventListener("click", loadHostServices);
+  byId("proxy-refresh").addEventListener("click", loadThreeProxy);\n  byId("proxy-user-form").addEventListener("submit", createProxyUser);
 
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
