@@ -4,7 +4,8 @@ using Npgsql;
 
 namespace SocksDeck.Api.Security;
 
-public sealed record ProtocolClientCreateHttpRequest(string DisplayName, DateTimeOffset? ExpiresAt);\npublic sealed record ProtocolClientRenewHttpRequest(DateTimeOffset? ExpiresAt);
+public sealed record ProtocolClientCreateHttpRequest(string DisplayName, DateTimeOffset? ExpiresAt);
+public sealed record ProtocolClientRenewHttpRequest(DateTimeOffset? ExpiresAt);
 
 public static class ProtocolEngineEndpointExtensions
 {
