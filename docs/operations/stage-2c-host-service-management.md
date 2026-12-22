@@ -43,4 +43,4 @@ The standalone `install.sh` release bundle installs the Hostd binary and hardene
 
 ## Limitations
 
-This is the first host-service management slice. It does not yet manage package updates, arbitrary system services, firewall rules, DNS, users, kernel settings, files, or unrestricted shell commands. Proxy engines are not installed by this stage; their service entries remain visible as not installed until later engine installation stages.
+This is the first host-service management slice. It does not manage package updates, arbitrary system services, firewall rules, DNS, users, kernel settings, files, or unrestricted shell commands. The 3proxy engine is now installed and managed through the separate typed proxy-configuration operation described in [Stage 2D](stage-2d-3proxy-engine.md). Xray-core and sing-box remain subsequent stages.
