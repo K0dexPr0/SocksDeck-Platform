@@ -148,6 +148,26 @@
             <button id="copy-token-button" class="button button-secondary" type="button">Copiar token</button>
           </div>
         </section>
+        <section id="host-services-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Servicios del VPS</h2>
+              <p class="muted">Control limitado a servicios incluidos en la lista segura del administrador.</p>
+            </div>
+            <button id="host-services-refresh" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="host-services-error" class="notice notice-error hidden" role="alert"></div>
+          <div id="host-services-empty" class="empty-state hidden">
+            <h3>No hay servicios administrables</h3>
+            <p>La lista segura del servidor no contiene servicios válidos.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="host-services-table">
+              <thead><tr><th>Servicio</th><th>Estado</th><th>Arranque</th><th>Acciones</th></tr></thead>
+              <tbody id="host-services-body"></tbody>
+            </table>
+          </div>
+        </section>
         <p class="footer-note">SocksDeck Control Plane · El plano de control no transporta el tráfico de los proxies.</p>
       </section>
     </main>
@@ -161,6 +181,10 @@
         <p id="reason-description" class="muted">Escribe el motivo que quedará registrado en la auditoría.</p>
       </div>
       <label for="reason-input">Motivo</label>
+      <div id="host-service-confirmation-field" class="field hidden">
+        <label for="host-service-confirmation">Confirmación adicional: escribe CONFIRM</label>
+        <input id="host-service-confirmation" autocomplete="off" maxlength="16" placeholder="CONFIRM">
+      </div>
       <textarea id="reason-input" rows="3" maxlength="500" required placeholder="Describe brevemente el motivo..."></textarea>
       <div class="dialog-actions">
         <button id="cancel-reason-button" class="button button-quiet" type="button">Cancelar</button>
