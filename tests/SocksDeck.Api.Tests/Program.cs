@@ -32,6 +32,7 @@ try
     AuthenticationRegistrationTests.Run();
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
+    AgentHeartbeatServiceTests.Run();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
     Console.WriteLine("API security, authentication, tenant isolation and service-operation tests passed.");
 }
