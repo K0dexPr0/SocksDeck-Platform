@@ -10,7 +10,7 @@
 - Inbound claim mapping and token persistence disabled.
 - Tokens without a subject claim are rejected.
 - A named authorization policy requires an authenticated principal with a subject.
-- Health endpoints remain anonymous. Host inventory is unavailable (503) until OIDC is configured; when configured it requires authentication.
+- Health endpoints remain anonymous. Host inventory is unavailable (503) until OIDC is configured; when configured it requires the signed platform permission claim socksdeck:platform:host.read in addition to an authenticated subject. Ordinary tenant users must not receive this claim.
 
 ## Configuration
 
