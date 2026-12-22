@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Net.Sockets;
+using SocksDeck.Api.HostManagement;
 using Npgsql;
 using SocksDeck.Api.Tenancy;
 
@@ -36,7 +38,7 @@ public static class ProxyManagementEndpoints
             TenantRequestContext tenant,
             TenantMembershipResolver resolver,
             ProxyManagementService proxies,
-            HostManagement.HostdClient hostd,
+            HostdClient hostd,
             ClaimsPrincipal principal,
             CancellationToken cancellationToken) =>
         {
@@ -96,7 +98,7 @@ public static class ProxyManagementEndpoints
             TenantRequestContext tenant,
             TenantMembershipResolver resolver,
             ProxyManagementService proxies,
-            HostManagement.HostdClient hostd,
+            HostdClient hostd,
             ClaimsPrincipal principal,
             CancellationToken cancellationToken) =>
         {
@@ -171,7 +173,7 @@ public static class ProxyManagementEndpoints
             TenantRequestContext tenant,
             TenantMembershipResolver resolver,
             ProxyManagementService proxies,
-            HostManagement.HostdClient hostd,
+            HostdClient hostd,
             ClaimsPrincipal principal,
             CancellationToken cancellationToken) =>
         {
@@ -221,7 +223,7 @@ public static class ProxyManagementEndpoints
             TenantRequestContext tenant,
             TenantMembershipResolver resolver,
             ProxyManagementService proxies,
-            HostManagement.HostdClient hostd,
+            HostdClient hostd,
             ClaimsPrincipal principal,
             CancellationToken cancellationToken) =>
         {
@@ -269,7 +271,7 @@ public static class ProxyManagementEndpoints
             TenantRequestContext tenant,
             TenantMembershipResolver resolver,
             ProxyManagementService proxies,
-            HostManagement.HostdClient hostd,
+            HostdClient hostd,
             ClaimsPrincipal principal,
             CancellationToken cancellationToken) =>
         {
@@ -312,7 +314,7 @@ public static class ProxyManagementEndpoints
         return tenantApi;
     }
 
-    private static async Task<HostManagement.HostServiceResponse> ReconcileAsync(
+    private static async Task<HostServiceResponse> ReconcileAsync(
         TenantMembershipResolver resolver, ProxyManagementService proxies,
         string issuer, string subject, Guid tenantId, CancellationToken cancellationToken)
     {
