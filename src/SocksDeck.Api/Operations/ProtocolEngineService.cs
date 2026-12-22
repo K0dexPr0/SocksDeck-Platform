@@ -274,6 +274,30 @@ public sealed class ProtocolEngineService
         return new ProtocolClientCreated(record, credential);
     }
 
+    public async Task<ProtocolClientRecord> UpdateExpiryAsync(
+        TenantDatabaseSession session, Guid protocolClientId, DateTimeOffset? expiresAt,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateExpiry(expiresAt);
+        await using var command = session.Connection.CreateCommand();
+        command.Transaction = session.Transaction;
+        command.CommandText = """
+            UPDATE public.socksdeck_protocol_clients
+               SET expires_at = @expires_at,
+                   is_enabled = CASE
+                       WHEN @expires_at IS NOT NULL AND @expires_at <= now() THEN FALSE
+                       ELSE is_enabled
+                   END,
+                   updated_at = now()
+             WHERE protocol_client_id = @id
+            RETURNING protocol_client_id, engine, protocol, display_name, client_name,
+                      is_enabled, expires_at, created_at, last_rotated_at;
+            """;
+        Add(command, "expires_at", expiresAt.HasValue ? expiresAt.Value.ToUniversalTime() : DBNull.Value);
+        Add(command, "id", protocolClientId);
+        return await ReadOneAsync(command, cancellationToken);
+    }
+
     public async Task SetEnabledAsync(
         TenantDatabaseSession session, Guid protocolClientId, bool enabled,
         CancellationToken cancellationToken = default)
