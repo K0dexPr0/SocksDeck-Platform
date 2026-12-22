@@ -136,7 +136,7 @@ public static class PostgresSchemaReadiness
             AND to_regprocedure('public.socksdeck_record_agent_heartbeat(uuid, bytea)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_record_agent_telemetry(uuid, bytea, jsonb)') IS NOT NULL
             AND (
-                SELECT count(*) = 2
+                SELECT count(*) = 3
                   FROM pg_proc AS p
                   JOIN pg_roles AS r ON r.oid = p.proowner
                  WHERE p.proname IN ('socksdeck_get_agent_identity', 'socksdeck_record_agent_heartbeat', 'socksdeck_record_agent_telemetry')
