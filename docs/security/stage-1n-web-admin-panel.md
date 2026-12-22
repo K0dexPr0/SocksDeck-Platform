@@ -32,7 +32,7 @@ Register the client at the identity provider as a public client:
 5. Access tokens are JWTs with the configured API audience.
 6. ID-token signing algorithm is RS256, ES256 or PS256.
 
-No client secret is used by the browser. No refresh token is requested. The access token remains in JavaScript memory only; sessionStorage holds only the short-lived PKCE verifier/state/nonce during the redirect round trip. Reloading the page requires a new login. ID-token signature, issuer, audience, expiry and nonce are verified against the provider JWKS before the access token is accepted by the UI. The API independently validates every access token.
+No client secret is used by the browser. No refresh token is requested. The access token remains in JavaScript memory only; sessionStorage holds only the short-lived PKCE verifier/state/nonce during the redirect round trip. Reloading the page requires a new login. The sign-out control clears the local browser session; it does not terminate the identity provider's single-sign-on session. ID-token signature, issuer, audience, expiry and nonce are verified against the provider JWKS before the access token is accepted by the UI. The API independently validates every access token.
 
 ## API additions
 
