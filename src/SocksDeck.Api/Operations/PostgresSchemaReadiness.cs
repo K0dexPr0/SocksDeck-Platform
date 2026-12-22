@@ -12,6 +12,8 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.socksdeck_tenants') IS NOT NULL
             AND to_regclass('public.socksdeck_tenant_memberships') IS NOT NULL
             AND to_regclass('public.socksdeck_external_identities') IS NOT NULL
+            AND to_regclass('public.socksdeck_nodes') IS NOT NULL
+            AND to_regclass('public.socksdeck_node_enrollment_tokens') IS NOT NULL
             AND to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
             AND (
