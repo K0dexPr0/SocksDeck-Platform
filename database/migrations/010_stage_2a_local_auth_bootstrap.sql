@@ -53,8 +53,8 @@ ALTER TABLE socksdeck_local_auth_bootstrap
 REVOKE ALL ON TABLE socksdeck_local_auth_bootstrap FROM PUBLIC;
 REVOKE ALL ON TABLE socksdeck_local_accounts FROM PUBLIC;
 
-GRANT SELECT, UPDATE ON TABLE socksdeck_local_auth_bootstrap TO socksdeck_runtime;
-GRANT SELECT, INSERT, UPDATE ON TABLE socksdeck_local_accounts TO socksdeck_runtime;
+GRANT SELECT ON TABLE socksdeck_local_auth_bootstrap TO socksdeck_runtime;
+GRANT SELECT, UPDATE ON TABLE socksdeck_local_accounts TO socksdeck_runtime;
 
 -- The bootstrap routine runs with a narrowly scoped NOLOGIN BYPASSRLS owner.
 -- The runtime role receives EXECUTE only; it cannot directly create tenants,
@@ -62,7 +62,6 @@ GRANT SELECT, INSERT, UPDATE ON TABLE socksdeck_local_accounts TO socksdeck_runt
 CREATE OR REPLACE FUNCTION socksdeck_bootstrap_local_owner(
     p_account_id UUID,
     p_identity_id UUID,
-    p_subject UUID,
     p_email_normalized VARCHAR(320),
     p_password_hash VARCHAR(2048),
     p_tenant_slug VARCHAR(63),
@@ -81,7 +80,7 @@ DECLARE
     v_tenant_id UUID;
     v_issuer VARCHAR(512);
 BEGIN
-    IF p_account_id IS NULL OR p_identity_id IS NULL OR p_subject IS NULL
+    IF p_account_id IS NULL OR p_identity_id IS NULL
        OR p_email_normalized IS NULL
        OR length(p_email_normalized) NOT BETWEEN 3 AND 320
        OR p_email_normalized <> lower(btrim(p_email_normalized))
@@ -122,7 +121,7 @@ BEGIN
     RETURNING socksdeck_tenants.tenant_id INTO v_tenant_id;
 
     INSERT INTO public.socksdeck_external_identities (identity_id, issuer, subject)
-    VALUES (p_identity_id, v_issuer, p_subject::text);
+    VALUES (p_identity_id, v_issuer, p_account_id::text);
 
     INSERT INTO public.socksdeck_tenant_memberships (tenant_id, identity_id, role, status)
     VALUES (v_tenant_id, p_identity_id, 'owner', 'active');
@@ -143,10 +142,10 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION socksdeck_bootstrap_local_owner(
-    UUID, UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
+    UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
 ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION socksdeck_bootstrap_local_owner(
-    UUID, UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
+    UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
 ) TO socksdeck_runtime;
 
 -- Ownership and grants are finalized by this migration. Keep the owner
