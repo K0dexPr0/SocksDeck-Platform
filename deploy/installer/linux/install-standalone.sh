@@ -56,7 +56,7 @@ DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
 [[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
 
-for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
+for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -68,13 +68,13 @@ case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debia
 
 RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)" || fail "required_tcp_port_conflict_or_inventory_error" 2
+PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128 tcp:8443 tcp:8388 udp:8388)" || fail "required_tcp_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-012\n'
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
-  printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
 
@@ -109,7 +109,7 @@ for unit in 3proxy.service socksdeck-3proxy.service; do
   fi
 done
 apt-get update
-apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3
+apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
 
@@ -138,6 +138,9 @@ apt-get install -y 3proxy
 THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
 dpkg --compare-versions "$THREEPROXY_VERSION" ge "1.0.6" || \
   fail "3proxy_1.0.6_or_newer_required_for_BLAKE2b_password_hashes" 3
+ARCH="$(printf '%s\\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
+bash "$SCRIPT_DIR/install-protocol-engines.sh" "$ARCH"
+
 THREEPROXY_BIN="$(command -v 3proxy || true)"
 THREEPROXY_CRYPT="$(command -v 3proxy_crypt || true)"
 [[ -x "$THREEPROXY_BIN" && -x "$THREEPROXY_CRYPT" ]] || fail "3proxy_tools_missing" 3
