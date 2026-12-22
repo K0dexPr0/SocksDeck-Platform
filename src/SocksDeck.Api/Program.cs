@@ -3,6 +3,7 @@ using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
 using SocksDeck.Api.Tenancy;
+using SocksDeck.Api.Nodes;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
@@ -82,6 +83,13 @@ if (authentication.Configured && persistence.Configured)
         role = tenant.Membership.Role
     }))
     .WithName("GetCurrentTenantContext").WithTags("Tenant");
+
+    tenantApi.MapGet("/nodes", async (
+        TenantRequestContext tenant,
+        PostgresNodeInventoryStore nodes,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await nodes.ListAsync(tenant.DatabaseSession, cancellationToken)))
+        .WithName("ListTenantNodes").WithTags("Nodes");
 }
 else
 {
