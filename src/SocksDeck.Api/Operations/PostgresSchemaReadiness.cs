@@ -75,7 +75,7 @@ public static class PostgresSchemaReadiness
             AND to_regprocedure('public.socksdeck_validate_local_session(uuid, character varying, character varying, uuid)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_enroll_agent_node(bytea, character varying, character varying, character varying, character varying, bytea, character varying)') IS NOT NULL
             AND (
-                SELECT count(*) = 2
+                SELECT count(*) = 3
                   FROM pg_proc AS p
                   JOIN pg_roles AS r ON r.oid = p.proowner
                  WHERE p.proname IN ('socksdeck_resolve_external_identity', 'socksdeck_list_active_memberships')
@@ -169,7 +169,7 @@ public static class PostgresSchemaReadiness
                 SELECT count(*) = 2
                   FROM pg_proc AS p
                   JOIN pg_roles AS r ON r.oid = p.proowner
-                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login')
+                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login', 'socksdeck_validate_local_session')
                    AND p.prosecdef
                    AND p.pronamespace = 'public'::regnamespace
                    AND r.rolname = 'socksdeck_local_authenticator'
