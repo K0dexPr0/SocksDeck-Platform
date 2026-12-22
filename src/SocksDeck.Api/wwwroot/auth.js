@@ -113,6 +113,7 @@ window.SocksDeckAuth = (() => {
     const jwks = await jwksResponse.json();
     const jwk = Array.isArray(jwks.keys) ? jwks.keys.find(key =>
       key.kid === header.kid && (!key.use || key.use === "sig") &&
+      (!key.alg || key.alg === header.alg) &&
       (!Array.isArray(key.key_ops) || key.key_ops.includes("verify"))) : null;
     if (!jwk) throw new Error("No se encontró la clave pública del ID token.");
 
@@ -169,7 +170,7 @@ window.SocksDeckAuth = (() => {
           query.get("state") !== pending.state)
         throw new Error("La respuesta de inicio de sesión no coincide con esta sesión.");
 
-      const document = await getDiscovery();
+      const oidcDocument = await getDiscovery();
       const body = new URLSearchParams();
       body.set("grant_type", "authorization_code");
       body.set("client_id", config.clientId);
@@ -177,7 +178,7 @@ window.SocksDeckAuth = (() => {
       body.set("redirect_uri", config.redirectUri);
       body.set("code_verifier", pending.verifier);
 
-      const tokenResponse = await fetch(document.token_endpoint, {
+      const tokenResponse = await fetch(oidcDocument.token_endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
         body: body.toString(),
@@ -192,14 +193,14 @@ window.SocksDeckAuth = (() => {
           !Number.isFinite(tokens.expires_in) || tokens.expires_in <= 0)
         throw new Error("El proveedor no devolvió los tokens requeridos.");
 
-      const claims = await verifyIdToken(tokens.id_token, pending.nonce, document);
+      const claims = await verifyIdToken(tokens.id_token, pending.nonce, oidcDocument);
       accessToken = tokens.access_token;
       expiresAt = Date.now() + (tokens.expires_in * 1000);
       idTokenClaims = claims;
-      window.history.replaceState({}, document.title, window.location.pathname);
+      window.history.replaceState({}, window.document.title, window.location.pathname);
       return true;
     } catch (errorDuringCallback) {
-      window.history.replaceState({}, document.title, window.location.pathname);
+      window.history.replaceState({}, window.document.title, window.location.pathname);
       clearLocalSession();
       throw errorDuringCallback;
     }
