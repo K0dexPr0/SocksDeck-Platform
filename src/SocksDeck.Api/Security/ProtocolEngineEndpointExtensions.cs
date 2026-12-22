@@ -92,6 +92,10 @@ public static class ProtocolEngineEndpointExtensions
                     });
                 }
             }
+            catch (ProtocolClientCapacityException)
+            {
+                return Results.Conflict(new { error = "protocol_engine_client_capacity_reached", maximumActiveClients = 1000 });
+            }
             catch (ArgumentException exception)
             {
                 return Results.BadRequest(new { error = "invalid_protocol_client_request", detail = exception.Message });
