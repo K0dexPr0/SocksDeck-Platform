@@ -2,7 +2,7 @@
 
 ## Scope of this slice
 
-This change establishes the PostgreSQL security boundary for a standalone installation's first local owner. It does **not** yet expose the HTTP bootstrap, login, cookie-session, logout, recovery, or browser UI endpoints; those are the next application slice.
+This change establishes the PostgreSQL security boundary for a standalone installation's first local owner. The companion local-authentication service and endpoint slices expose one-time bootstrap, login, secure cookie sessions, CSRF protection, session inspection, and logout. Password recovery and account administration remain later work.
 
 ## Identity contract
 
@@ -25,7 +25,7 @@ Concurrent first-owner requests serialize on the singleton row. Exactly one can 
 
 ## Database privilege boundary
 
-- `socksdeck_local_authenticator` is `NOLOGIN BYPASSRLS`, is granted to the migration role only, and owns only the bootstrap function.
+`socksdeck_local_authenticator` is `NOLOGIN BYPASSRLS`, is granted to the migration role only, and owns only the bootstrap and scoped login-lookup functions.
 - It receives only the table privileges needed to create the first tenant, identity, owner membership, account, and bootstrap marker.
 - `socksdeck_runtime` can read/update local account records for authentication and can execute the one-time bootstrap function. It cannot directly insert identities, tenants, memberships, or change bootstrap completion state.
 - The API login must never be granted the local-authenticator role.
