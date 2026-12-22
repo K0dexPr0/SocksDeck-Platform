@@ -23,6 +23,7 @@ try
 {
     await LocalConfigurationStoreTests.RunAsync();
     ServiceOperationPlannerTests.Run();
+    ServiceOperationPreflightTests.Run();
     Console.WriteLine("Local configuration and service-operation planner tests passed.");
 }
 catch (Exception exception)
