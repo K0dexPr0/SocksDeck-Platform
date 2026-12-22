@@ -73,6 +73,13 @@ systemctl is-system-running >/dev/null 2>&1 || {
   [[ "$state" == "degraded" ]] || { echo "error=systemd_not_running" >&2; exit 3; }
 }
 [[ ! -e "$UNIT" && ! -e "$PREFIX" ]] || { echo "error=existing_control_plane_installation; refusing_to_overwrite" >&2; exit 4; }
+# Detect conflicting configuration before creating users or copying binaries.
+if [[ -e "$ENV_DEST" ]] && ! cmp -s "$ENV_SOURCE" "$ENV_DEST"; then
+  echo "error=existing_control_plane_env_differs_refusing_overwrite" >&2; exit 4
+fi
+if [[ -e "$CA_DEST" ]] && ! cmp -s "$CA_SOURCE" "$CA_DEST"; then
+  echo "error=existing_postgres_ca_differs_refusing_overwrite" >&2; exit 4
+fi
 if [[ -e "$CONFIG_DIR" ]]; then
   [[ -d "$CONFIG_DIR" && ! -L "$CONFIG_DIR" ]] || { echo "error=unsafe_socksdeck_config_path" >&2; exit 4; }
   CONFIG_UID="$(stat -c '%u' "$CONFIG_DIR")"
