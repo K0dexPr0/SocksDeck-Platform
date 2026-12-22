@@ -19,7 +19,7 @@ The agent does not collect process command lines, environment variables, credent
 
 Telemetry uses a distinct v2 canonical request signature. The ECDSA P-256 signature binds the node UUID, HTTP method, exact endpoint, timestamp, 192-bit random nonce and SHA-256 hash of the exact request-body bytes. The API verifies the registered public key, a 60-second clock-skew window and the body hash before calling the database function.
 
-The endpoint accepts JSON only, rejects content encoding and limits the request body to 16 KiB. Snapshot timestamps must be no older than ten minutes and no more than one minute in the future. The database function atomically records the nonce for replay protection and updates telemetry only for an enrolled node whose status permits authentication.
+The endpoint accepts JSON only, rejects content encoding and limits the request body to 16 KiB. Behind the local Caddy reverse proxy, forwarded client metadata is trusted only from loopback addresses so IP-based rate limiting uses the actual client address rather than the proxy address. Snapshot timestamps must be no older than ten minutes and no more than one minute in the future. The database function atomically records the nonce for replay protection and updates telemetry only for an enrolled node whose status permits authentication.
 
 ## Tenant isolation and storage
 
