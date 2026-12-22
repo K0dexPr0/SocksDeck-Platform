@@ -68,6 +68,10 @@ Before replacing any BAT workflow, capture expected behavior and execute the fol
 
 The matrix is a test plan. Results must be recorded with Windows version, PowerShell version, test input, expected result, actual result and pass/fail status.
 
+## Automated integrity check
+
+A Windows GitHub Actions workflow now verifies the archived file's expected SHA-256 and required structural markers on changes. This check does **not** execute the BAT or replace the manual regression matrix. Its first run is pending.
+
 ## Migration rules
 
 1. Preserve the original BAT artifact and its SHA-256 in the compatibility archive.
