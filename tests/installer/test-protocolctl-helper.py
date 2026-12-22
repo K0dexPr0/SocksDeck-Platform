@@ -128,7 +128,8 @@ class ProtocolCtlHelperTests(unittest.TestCase):
         self.assertIn("SocketMode=0660", socket_unit)
         self.assertIn("NoNewPrivileges=true", service_unit)
         self.assertIn("ReadWritePaths=/etc/socksdeck-xray /etc/socksdeck-sing-box", service_unit)
-        self.assertIn("CapabilityBoundingSet=", service_unit)
+        self.assertIn("CapabilityBoundingSet=CAP_CHOWN", service_unit)
+        self.assertIn("AmbientCapabilities=CAP_CHOWN", service_unit)
 
 
 if __name__ == "__main__":
