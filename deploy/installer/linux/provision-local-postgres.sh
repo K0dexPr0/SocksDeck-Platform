@@ -94,13 +94,7 @@ done
 
 install -d -o root -g root -m 0700 "$DB_SECRET_DIR"
 DB_PASSWORD="$(openssl rand -base64 48 | tr -d '\n')"
-SQL_FILE="$(mktemp)"
-chmod 0600 "$SQL_FILE"
-trap 'rm -f "$SQL_FILE"' EXIT
-{
-  printf "ALTER ROLE socksdeck_api PASSWORD '%s';\n" "$DB_PASSWORD"
-} > "$SQL_FILE"
-runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres -f "$SQL_FILE"
+printf "ALTER ROLE socksdeck_api PASSWORD '%s';\\n" "$DB_PASSWORD" | runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres
 umask 077
 printf 'SOCKSDECK_DB_PASSWORD=%s\n' "$DB_PASSWORD" > "$DB_SECRET_FILE"
 chown root:root "$DB_SECRET_FILE"
