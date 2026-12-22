@@ -144,7 +144,6 @@ curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt |
 apt-get update
 apt-get install -y caddy
 
-groupadd --system "$SERVICE_GROUP"
 systemctl enable --now postgresql
 command -v runuser >/dev/null 2>&1 || fail "runuser_missing"
 runuser -u postgres -- psql -Atqc "SELECT version();" postgres >/dev/null || fail "postgresql_not_ready"
@@ -156,6 +155,7 @@ done
 if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME';" postgres | grep -qx 1; then
   fail "database_already_exists_refusing_to_reuse"
 fi
+groupadd --system "$SERVICE_GROUP"
 
 log "Creating private PostgreSQL CA and loopback server certificate"
 install -d -o root -g root -m 0700 /root/.socksdeck-ca
