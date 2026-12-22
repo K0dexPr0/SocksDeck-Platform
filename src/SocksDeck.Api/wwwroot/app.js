@@ -8,6 +8,8 @@
   let currentRole = null;
   let nodes = [];
   let hostServices = [];
+  let proxyInbounds = [];
+  let proxyClients = [];
   let pendingLifecycle = null;
 
   function show(element, visible) {
@@ -106,7 +108,13 @@
     const context = await api("/api/v1/tenant/context", {}, selectedTenantId);
     currentRole = context.role;
     await loadNodes();
-    await loadHostServices();
+    if (publicConfig && publicConfig.standaloneMode === true) {
+      await loadHostServices();
+      await loadProxies();
+    } else {
+      show(byId("host-services-card"), false);
+      show(byId("proxy-card"), false);
+    }
     show(byId("enrollment-card"), currentRole === "owner" || currentRole === "admin");
   }
 
@@ -334,6 +342,194 @@
     }
   }
 
+  function proxyStatus(enabled, expiresAt) {
+    if (!enabled) return { label: "Deshabilitado", css: "status-offline" };
+    if (expiresAt && new Date(expiresAt).getTime() <= Date.now())
+      return { label: "Expirado", css: "status-revoked" };
+    return { label: "Activo", css: "status-online" };
+  }
+
+  function renderProxyInbounds() {
+    const body = byId("proxy-inbounds-body");
+    body.replaceChildren();
+    const canManage = currentRole === "owner" || currentRole === "admin";
+    proxyInbounds.forEach((inbound) => {
+      const row = document.createElement("tr");
+      const protocol = document.createElement("td");
+      protocol.textContent = inbound.protocol === "socks5" ? "SOCKS5" : "HTTP CONNECT";
+      const address = document.createElement("td");
+      address.textContent = inbound.listenAddress + ":" + inbound.listenPort;
+      const stateCell = document.createElement("td");
+      const state = document.createElement("span");
+      state.className = "status " + (inbound.enabled ? "status-online" : "status-offline");
+      state.textContent = inbound.enabled ? "Habilitado" : "Deshabilitado";
+      stateCell.appendChild(state);
+      const created = document.createElement("td");
+      created.textContent = formatDate(inbound.createdAt);
+      const actionsCell = document.createElement("td");
+      if (canManage) {
+        actionsCell.appendChild(makeProxyToggleButton(
+          inbound.enabled ? "Deshabilitar" : "Habilitar",
+          "inbound", inbound.inboundId, inbound.enabled));
+      }
+      row.append(protocol, address, stateCell, created, actionsCell);
+      body.appendChild(row);
+    });
+  }
+
+  function renderProxyClients() {
+    const body = byId("proxy-clients-body");
+    body.replaceChildren();
+    const canManage = currentRole === "owner" || currentRole === "admin";
+    proxyClients.forEach((client) => {
+      const row = document.createElement("tr");
+      const username = document.createElement("td");
+      const user = document.createElement("span");
+      user.className = "node-name";
+      user.textContent = client.username;
+      username.appendChild(user);
+
+      const protocols = document.createElement("td");
+      protocols.textContent = [
+        client.allowSocks5 ? "SOCKS5" : null,
+        client.allowHttpConnect ? "HTTP CONNECT" : null
+      ].filter(Boolean).join(", ");
+
+      const quota = document.createElement("td");
+      quota.textContent = client.dailyQuotaMb == null
+        ? "Sin límite diario" : Number(client.dailyQuotaMb).toLocaleString("es") + " MB/día";
+
+      const expiry = document.createElement("td");
+      expiry.textContent = formatDate(client.expiresAt);
+
+      const statusCell = document.createElement("td");
+      const statusData = proxyStatus(client.enabled, client.expiresAt);
+      const status = document.createElement("span");
+      status.className = "status " + statusData.css;
+      status.textContent = statusData.label;
+      statusCell.appendChild(status);
+
+      const actionsCell = document.createElement("td");
+      if (canManage) {
+        actionsCell.appendChild(makeProxyToggleButton(
+          client.enabled ? "Deshabilitar" : "Habilitar",
+          "client", client.clientId, client.enabled));
+      }
+      row.append(username, protocols, quota, expiry, statusCell, actionsCell);
+      body.appendChild(row);
+    });
+  }
+
+  function makeProxyToggleButton(label, resourceType, resourceId, currentlyEnabled) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-small " +
+      (currentlyEnabled ? "button-danger" : "button-secondary");
+    button.textContent = label;
+    button.addEventListener("click", () => openReasonDialog({
+      kind: "proxy",
+      resourceType: resourceType,
+      resourceId: resourceId,
+      enabled: !currentlyEnabled,
+      action: currentlyEnabled ? "disable" : "enable"
+    }));
+    return button;
+  }
+
+  function renderProxies() {
+    renderProxyInbounds();
+    renderProxyClients();
+  }
+
+  async function loadProxies() {
+    if (!publicConfig || publicConfig.standaloneMode !== true) {
+      show(byId("proxy-card"), false);
+      return;
+    }
+    try {
+      const result = await api("/api/v1/tenant/proxies", {}, selectedTenantId);
+      proxyInbounds = result.inbounds || [];
+      proxyClients = result.clients || [];
+      show(byId("proxy-card"), true);
+      show(byId("proxy-error"), false);
+      renderProxies();
+    } catch (error) {
+      setText("proxy-error", error.message);
+      show(byId("proxy-error"), true);
+      show(byId("proxy-card"), true);
+    }
+  }
+
+  async function createProxyInbound(event) {
+    event.preventDefault();
+    const request = {
+      protocol: byId("proxy-inbound-protocol").value,
+      listenAddress: byId("proxy-inbound-address").value.trim(),
+      listenPort: Number(byId("proxy-inbound-port").value)
+    };
+    try {
+      await api("/api/v1/tenant/proxies/inbounds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request)
+      }, selectedTenantId);
+      byId("proxy-inbound-form").reset();
+      byId("proxy-inbound-address").value = "0.0.0.0";
+      byId("proxy-inbound-port").value = "1080";
+      notify("Listener creado y configuración aplicada.", false);
+      await loadProxies();
+      await loadHostServices();
+    } catch (error) {
+      notify(error.message, true);
+      await loadProxies();
+    }
+  }
+
+  async function createProxyClient(event) {
+    event.preventDefault();
+    const expiryValue = byId("proxy-client-expiry").value;
+    const quotaValue = byId("proxy-client-quota").value;
+    const request = {
+      username: byId("proxy-client-username").value.trim(),
+      password: byId("proxy-client-password").value,
+      allowSocks5: byId("proxy-client-socks5").checked,
+      allowHttpConnect: byId("proxy-client-http").checked,
+      dailyQuotaMb: quotaValue ? Number(quotaValue) : null,
+      expiresAt: expiryValue ? new Date(expiryValue).toISOString() : null
+    };
+    try {
+      await api("/api/v1/tenant/proxies/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request)
+      }, selectedTenantId);
+      byId("proxy-client-form").reset();
+      byId("proxy-client-socks5").checked = true;
+      byId("proxy-client-password").value = "";
+      notify("Cliente creado. La contraseña no se almacena en texto plano ni podrá recuperarse.", false);
+      await loadProxies();
+      await loadHostServices();
+    } catch (error) {
+      notify(error.message, true);
+      await loadProxies();
+    }
+  }
+
+  async function reconcileProxies() {
+    try {
+      await api("/api/v1/tenant/proxies/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      }, selectedTenantId);
+      notify("Configuración de 3proxy aplicada.", false);
+      await loadHostServices();
+      await loadProxies();
+    } catch (error) {
+      notify(error.message, true);
+    }
+  }
+
   function openReasonDialog(action) {
     pendingLifecycle = action;
     const titles = {
@@ -344,16 +540,35 @@
       stop: "Detener servicio del VPS",
       restart: "Reiniciar servicio del VPS"
     };
-    setText("reason-title", titles[action.action] || "Confirmar operación");
+    setText("reason-title", action.kind === "proxy"
+      ? (action.action === "enable" ? "Habilitar recurso proxy" : "Deshabilitar recurso proxy")
+      : (titles[action.action] || "Confirmar operación"));
     setText("reason-description", action.kind === "host"
       ? "El cambio de servicio quedará registrado en la auditoría del VPS."
-      : "El motivo quedará registrado en la auditoría de la organización.");
+      : action.kind === "proxy"
+        ? "El cambio de acceso proxy quedará registrado en la auditoría de la organización."
+        : "El motivo quedará registrado en la auditoría de la organización.");
     byId("reason-input").value = "";
     byId("reason-dialog").showModal();
     byId("reason-input").focus();
   }
 
   async function executeLifecycle(action, reason) {
+    if (action.kind === "proxy") {
+      const plural = action.resourceType === "client" ? "clients" : "inbounds";
+      const proxyPath = "/api/v1/tenant/proxies/" + plural + "/" +
+        encodeURIComponent(action.resourceId) + "/enabled";
+      await api(proxyPath, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: action.enabled, reason: reason })
+      }, selectedTenantId);
+      notify("Recurso proxy " + (action.enabled ? "habilitado." : "deshabilitado."), false);
+      await loadProxies();
+      await loadHostServices();
+      return;
+    }
+
     if (action.kind === "host") {
       const hostPath = "/api/v1/tenant/host/services/" +
         encodeURIComponent(action.unit) + "/" + action.action;
@@ -408,6 +623,8 @@
       if (!configResponse.ok) throw new Error("No se pudo cargar la configuración del panel.");
       publicConfig = await configResponse.json();
       window.SocksDeckAuth.configure(publicConfig);
+      show(byId("host-services-card"), publicConfig.standaloneMode === true);
+      show(byId("proxy-card"), publicConfig.standaloneMode === true);
 
       if (publicConfig.oidcConfigured) {
         try {
@@ -522,6 +739,12 @@
   byId("refresh-host-services").addEventListener("click", async () => {
     await loadHostServices();
   });
+  byId("refresh-proxies").addEventListener("click", async () => {
+    await loadProxies();
+  });
+  byId("proxy-reconcile").addEventListener("click", reconcileProxies);
+  byId("proxy-inbound-form").addEventListener("submit", createProxyInbound);
+  byId("proxy-client-form").addEventListener("submit", createProxyClient);
 
   byId("enrollment-form").addEventListener("submit", createEnrollmentToken);
 
