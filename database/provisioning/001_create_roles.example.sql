@@ -36,7 +36,7 @@ GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 -- 2. Grant CONNECT on that database to socksdeck_runtime.
 -- 3. Set the socksdeck_api login password via a secret manager / psql \password.
 -- 4. Run migrations as socksdeck_migrator (not as the API login).
--- 5. Ensure the migration owner owns the created objects.
+-- 5. Run migrations as socksdeck_migrator; it receives USAGE/CREATE on public and owns the created objects.
 -- 6. Apply 002_runtime_role_grants.sql after migration 001.
 -- 7. Keep socksdeck_identity_resolver NOLOGIN and never grant it to socksdeck_api.
 --    Its BYPASSRLS capability is restricted to the two SECURITY DEFINER resolver functions;
