@@ -99,6 +99,11 @@ internal static class TenantIsolationTests
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
 
         var runtimeFactory = new RuntimeRoleConnectionFactory(factory);
+        await using (var runtimeReadinessConnection = await runtimeFactory.OpenConnectionAsync())
+        {
+            Check(await PostgresSchemaReadiness.IsReadyAsync(runtimeReadinessConnection),
+                "restricted runtime role can evaluate schema readiness without elevated privileges");
+        }
         var resolver = new TenantMembershipResolver(runtimeFactory);
         await using (var restrictedConnection = await runtimeFactory.OpenConnectionAsync())
         {
