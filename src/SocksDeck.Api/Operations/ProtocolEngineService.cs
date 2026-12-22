@@ -298,7 +298,7 @@ public sealed class ProtocolEngineService
         var clientName = reader.GetString(3);
         var protectedCredential = reader.GetString(4);
         var enabled = reader.GetBoolean(5);
-        var expiry = reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6);
+        DateTimeOffset? expiry = reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6);
         if (!enabled || (expiry.HasValue && expiry.Value <= DateTimeOffset.UtcNow))
             throw new InvalidOperationException("Protocol client is disabled or expired.");
         var credential = _protector.Unprotect(protectedCredential);
