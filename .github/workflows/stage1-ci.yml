@@ -41,6 +41,8 @@ jobs:
         run: |
           sh -n deploy/installer/linux/detect-platform.sh
           sh tests/installer/test-linux-platform-detection.sh
+          sh -n deploy/installer/standalone-preflight.sh
+          sh tests/installer/test-standalone-preflight.sh
           sh -n deploy/installer/linux/check-resources.sh
           sh tests/installer/test-linux-resource-preflight.sh
           sh -n deploy/installer/linux/check-ports.sh
