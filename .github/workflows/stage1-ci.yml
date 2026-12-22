@@ -133,3 +133,15 @@ jobs:
         run: dotnet build SocksDeck.sln --configuration Release --no-restore
       - name: Test PostgreSQL persistence and concurrency
         run: dotnet run --project tests/SocksDeck.Api.Tests/SocksDeck.Api.Tests.csproj --configuration Release --no-build
+      - name: Test first-owner bootstrap and privilege-escalation guard
+        shell: bash
+        run: |
+          DB_URL="postgresql://postgres:socksdeck_test_password@localhost:5432/socksdeck_test"
+          psql "$DB_URL" -v issuer="https://id.example.test/" -v subject="bootstrap-owner" -v tenant_slug="bootstrap-main" -v tenant_display_name="Bootstrap Test" -f database/provisioning/002_bootstrap_initial_owner.example.sql
+          psql "$DB_URL" -v issuer="https://id.example.test/" -v subject="bootstrap-owner" -v tenant_slug="bootstrap-main" -v tenant_display_name="Bootstrap Test" -f database/provisioning/002_bootstrap_initial_owner.example.sql
+          if psql "$DB_URL" -v issuer="https://id.example.test/" -v subject="second-user" -v tenant_slug="bootstrap-main" -v tenant_display_name="Bootstrap Test" -f database/provisioning/002_bootstrap_initial_owner.example.sql; then
+            echo "Bootstrap unexpectedly added another owner to a populated tenant." >&2
+            exit 1
+          fi
+          OWNER_COUNT="$(psql "$DB_URL" -Atqc "SELECT count(*) FROM socksdeck_tenant_memberships m JOIN socksdeck_tenants t USING (tenant_id) WHERE t.slug = 'bootstrap-main' AND m.role = 'owner' AND m.status = 'active';")"
+          test "$OWNER_COUNT" = "1"
