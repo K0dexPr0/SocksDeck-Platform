@@ -55,7 +55,7 @@ fi
 install -d -o root -g root -m 0755 "$PREFIX"
 install -d -o socksdeck-agent -g socksdeck-agent -m 0700 "$DATA"
 install -o root -g root -m 0755 "$BINARY" "$PREFIX/SocksDeck.Agent"
-install -o root -g root -m 0644 ""$SCRIPT_DIR/../../systemd/socksdeck-agent.service.example"" "$UNIT"
+install -o root -g root -m 0644 "$SCRIPT_DIR/../../systemd/socksdeck-agent.service.example" "$UNIT"
 systemctl daemon-reload
 systemctl enable socksdeck-agent.service
 printf 'status=installed\nservice=socksdeck-agent.service\nstarted=no\ndata_preserved=yes\n'
