@@ -406,10 +406,11 @@ internal static class TenantIsolationTests
         var heartbeatHeaders = new AgentHeartbeatHeaders(
             enrolledNodeId.ToString("D"), heartbeatTimestamp.ToString(),
             heartbeatNonce, heartbeatSignatureText);
-        Check(await heartbeatService.TryAcceptAsync(heartbeatHeaders),
-            "valid P-256 signature records the first authenticated heartbeat");
-        Check(!await heartbeatService.TryAcceptAsync(heartbeatHeaders),
-            "a heartbeat nonce can be accepted only once");
+        var concurrentHeartbeatResults = await Task.WhenAll(
+            heartbeatService.TryAcceptAsync(heartbeatHeaders),
+            heartbeatService.TryAcceptAsync(heartbeatHeaders));
+        Check(concurrentHeartbeatResults.Count(accepted => accepted) == 1,
+            "concurrent requests with the same signed nonce have exactly one accepted heartbeat");
 
         var staleTimestamp = heartbeatTimestamp - 120;
         var staleNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
