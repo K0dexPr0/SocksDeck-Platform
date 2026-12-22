@@ -138,6 +138,10 @@ public sealed class HostServiceManager(IConfiguration configuration)
         {
             throw new HostServiceExecutorUnavailableException();
         }
+        catch (JsonException)
+        {
+            throw new HostServiceExecutorException("The privileged executor returned malformed JSON.");
+        }
     }
 }
 
