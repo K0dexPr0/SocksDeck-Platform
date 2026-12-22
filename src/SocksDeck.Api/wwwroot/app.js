@@ -287,7 +287,8 @@
       const actionsCell = document.createElement("td");
       const actions = document.createElement("div");
       actions.className = "row-actions";
-      const manageable = ["socksdeck-agent.service", "3proxy.service", "xray.service", "sing-box.service"].includes(service.unit);
+      const manageable = ["socksdeck-agent.service", "3proxy.service", "xray.service", "sing-box.service"].includes(service.unit) &&
+        service.loadState === "loaded";
       if (canManage && manageable) {
         if (service.activeState === "active") {
           actions.appendChild(makeHostActionButton("Reiniciar", service.unit, "restart"));
