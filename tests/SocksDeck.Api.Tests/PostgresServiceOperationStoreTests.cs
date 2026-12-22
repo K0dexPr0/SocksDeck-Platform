@@ -101,6 +101,7 @@ internal static class PostgresServiceOperationStoreTests
         {
             tenantReset.CommandText = """
                 DROP FUNCTION IF EXISTS socksdeck_bootstrap_local_owner(UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR);
+                DROP FUNCTION IF EXISTS socksdeck_get_local_account_for_login(VARCHAR);
                 DROP TABLE IF EXISTS socksdeck_local_auth_bootstrap CASCADE;
                 DROP TABLE IF EXISTS socksdeck_local_accounts CASCADE;
                 DROP FUNCTION IF EXISTS socksdeck_record_agent_telemetry(UUID, BYTEA, JSONB);
@@ -234,10 +235,22 @@ internal static class PostgresServiceOperationStoreTests
             "database", "migrations", "010_stage_2a_local_auth_bootstrap.sql");
         if (!File.Exists(localAuthMigrationPath))
             throw new FileNotFoundException("Local authentication migration file was not found.", localAuthMigrationPath);
-        await using var localAuthMigration = connection.CreateCommand();
-        localAuthMigration.CommandText = await File.ReadAllTextAsync(localAuthMigrationPath);
-        Console.WriteLine("Applying PostgreSQL migration 010 (local owner bootstrap)...");
-        await localAuthMigration.ExecuteNonQueryAsync();
+        var localAuthSql = await File.ReadAllTextAsync(localAuthMigrationPath);
+        var localAuthStatements = localAuthSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var localAuthStatementNumber = 0;
+        foreach (var statement in localAuthStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            localAuthStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 010 statement {localAuthStatementNumber}...");
+            await using var localAuthCommand = connection.CreateCommand();
+            localAuthCommand.CommandText = commandText;
+            await localAuthCommand.ExecuteNonQueryAsync();
+        }
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
