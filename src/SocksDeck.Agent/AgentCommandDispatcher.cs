@@ -31,7 +31,7 @@ public static class AgentCommandDispatcher
                 "enroll" => await EnrollAsync(args, keyStore, stateStore),
                 "recover" => Recover(args, keyStore, stateStore),
                 "status" => ShowStatus(keyStore, stateStore),
-                "run" => await RunAgentAsync(keyStore, stateStore),
+                "run" => await RunAgentAsync(),
                 _ => UnknownCommand()
             };
         }
@@ -194,7 +194,7 @@ public static class AgentCommandDispatcher
         return 0;
     }
 
-    private static Task<int> RunAgentAsync(AgentKeyStore keyStore, AgentStateStore stateStore) =>
+    private static Task<int> RunAgentAsync() =>
         AgentHost.RunAsync();
 
     private static HttpClient CreateHttpClient(Uri serverUri)
