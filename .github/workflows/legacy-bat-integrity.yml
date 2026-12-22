@@ -1,4 +1,4 @@
-name: Legacy BAT integrity
+name: Legacy BAT integrity # Stage 1.2 immutable baseline check
 
 on:
   push:
