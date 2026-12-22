@@ -1,6 +1,7 @@
 using Npgsql;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Tenancy;
+using SocksDeck.Api.Nodes;
 
 namespace SocksDeck.Api.Tests;
 
@@ -20,6 +21,17 @@ internal static class TenantIsolationTests
             INSERT INTO socksdeck_tenants (tenant_id, slug, display_name)
             VALUES (@tenant_id, 'tenant-alpha', 'Tenant Alpha');
             """, ("tenant_id", tenantA));
+
+        var nodeA1 = Guid.NewGuid();
+        var nodeA2 = Guid.NewGuid();
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+            VALUES (@node_id, @tenant_id, 'edge-01', 'linux', 'x64');
+            """, ("node_id", nodeA1), ("tenant_id", tenantA));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+            VALUES (@node_id, @tenant_id, 'edge-02', 'windows', 'x64');
+            """, ("node_id", nodeA2), ("tenant_id", tenantA));
 
         var identityA = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-alpha");
         await ExecuteAsync(connection, transaction, """
@@ -47,6 +59,12 @@ internal static class TenantIsolationTests
             VALUES (@tenant_id, 'tenant-bravo', 'Tenant Bravo');
             """, ("tenant_id", tenantB));
 
+        var nodeB = Guid.NewGuid();
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+            VALUES (@node_id, @tenant_id, 'edge-01', 'linux', 'arm64');
+            """, ("node_id", nodeB), ("tenant_id", tenantB));
+
         var identityB = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-bravo");
         await ExecuteAsync(connection, transaction, """
             INSERT INTO socksdeck_tenant_memberships (tenant_id, identity_id, role, status)
@@ -72,7 +90,10 @@ internal static class TenantIsolationTests
         await ExecuteAsync(noContextConnection, noContextTransaction, "SET LOCAL ROLE socksdeck_runtime;");
         var hiddenWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_tenants;");
+        var hiddenNodesWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_nodes;");
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
+        Check(hiddenNodesWithoutContext == 0, "RLS denies node visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
@@ -125,16 +146,26 @@ internal static class TenantIsolationTests
         Check(membershipsA.Count == 1 && membershipsA[0].TenantId == tenantA &&
             membershipsA[0].Role == "owner", "membership resolver returns only active memberships for the exact OIDC identity");
 
+        var nodeStore = new PostgresNodeInventoryStore();
         var sessionA = await resolver.OpenTenantSessionAsync(
             "https://id.example.test/", "user-alpha", tenantA);
         await using (sessionA)
         {
             Check(sessionA.Membership.TenantId == tenantA, "tenant session binds the authorized tenant");
-            await using var scopedCommand = sessionA.Connection.CreateCommand();
-            scopedCommand.Transaction = sessionA.Transaction;
-            scopedCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
-            Check(Convert.ToInt32(await scopedCommand.ExecuteScalarAsync()) == 1,
-                "tenant session sets transaction-local RLS context before returning");
+            var nodesA = await nodeStore.ListAsync(sessionA);
+            Check(nodesA.Count == 2 && nodesA.Select(item => item.NodeId).ToHashSet().SetEquals(new[] { nodeA1, nodeA2 }),
+                "node inventory returns only nodes belonging to tenant A");
+            Check(nodesA.All(item => item.Status == "pending"),
+                "newly registered node records begin in pending state");
+        }
+
+        var sessionB = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-bravo", tenantB);
+        await using (sessionB)
+        {
+            var nodesB = await nodeStore.ListAsync(sessionB);
+            Check(nodesB.Count == 1 && nodesB[0].NodeId == nodeB && nodesB[0].Architecture == "arm64",
+                "node inventory returns only nodes belonging to tenant B");
         }
 
         await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
