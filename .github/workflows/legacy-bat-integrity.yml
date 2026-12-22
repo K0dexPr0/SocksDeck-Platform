@@ -3,6 +3,7 @@ name: Legacy BAT integrity # Stage 1.2 immutable baseline check
 on:
   push:
     paths:
+      - ".gitattributes"
       - "legacy/socksdeck-bat/**"
       - "tests/legacy/**"
       - ".github/workflows/legacy-bat-integrity.yml"
