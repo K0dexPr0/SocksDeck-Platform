@@ -45,11 +45,11 @@ The API requires PostgreSQL with `Ssl Mode=VerifyFull`, a trusted root certifica
 After registering the OIDC public client and applying migrations 001–008, create the first tenant owner using a PostgreSQL DBA/superuser connection (the tenant tables enforce RLS, so the restricted API runtime role cannot bootstrap itself):
 
 ```sh
-psql "$SOCKSDECK_DBA_CONNECTION" \\
-  -v issuer='https://identity.example.test/' \\
-  -v subject='EXACT_OIDC_SUB_CLAIM' \\
-  -v tenant_slug='main' \\
-  -v tenant_display_name='SocksDeck Administration' \\
+psql "$SOCKSDECK_DBA_CONNECTION" \
+  -v issuer='https://identity.example.test/' \
+  -v subject='EXACT_OIDC_SUB_CLAIM' \
+  -v tenant_slug='main' \
+  -v tenant_display_name='SocksDeck Administration' \
   -f database/provisioning/002_bootstrap_initial_owner.example.sql
 ```
 
