@@ -77,6 +77,11 @@ class HostCtlHelperTests(unittest.TestCase):
         self.assertEqual(code, 64)
         self.assertEqual(response["error"], "operation_not_allowed")
 
+    def test_non_string_operation_is_rejected(self):
+        code, response = self.invoke({"operation": ["restart"], "service": "nginx.service"})
+        self.assertEqual(code, 64)
+        self.assertEqual(response["error"], "operation_not_allowed")
+
     def test_shell_injection_in_unit_name_is_rejected(self):
         code, response = self.invoke({"operation": "restart", "service": "nginx.service;reboot"})
         self.assertEqual(code, 64)
