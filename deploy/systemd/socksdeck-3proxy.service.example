@@ -1,0 +1,37 @@
+[Unit]
+Description=SocksDeck managed 3proxy SOCKS5 and HTTP CONNECT service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=socksdeck-proxy
+Group=socksdeck-proxy
+ExecStart=/usr/bin/3proxy /etc/socksdeck/3proxy.cfg
+Restart=on-failure
+RestartSec=3
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6
+ReadOnlyPaths=/etc/socksdeck
+ReadWritePaths=/var/log/socksdeck
+ProtectProc=invisible
+ProcSubset=pid
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
