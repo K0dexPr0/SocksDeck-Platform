@@ -146,7 +146,7 @@ public sealed class ThreeProxyExecutor(IConfiguration configuration)
 /// to the browser; the only global read is the narrowly scoped config snapshot
 /// function used to rebuild the shared 3proxy process configuration.
 /// </summary>
-public sealed class ThreeProxyService(ThreeProxyExecutor executor)
+public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbConnectionFactory connections)
 {
     private static readonly Regex UsernamePattern = new(
         "^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$",
@@ -295,12 +295,8 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor)
         await executor.ApplyConfigAsync(users, cancellationToken);
     }
 
-    private async Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        // The executor and connection factory are resolved from the same API DI
-        // container; this overload is replaced by the injected factory below.
-        throw new NotSupportedException("The PostgreSQL connection factory is not configured.");
-    }
+    private Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken) =>
+        connections.OpenConnectionAsync(cancellationToken);
 
     private static async Task<ThreeProxyUser> ReadOneAsync(
         DbCommand command, CancellationToken cancellationToken)
