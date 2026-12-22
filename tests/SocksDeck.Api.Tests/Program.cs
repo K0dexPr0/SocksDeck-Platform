@@ -31,6 +31,7 @@ try
     ServiceOperationApprovalPolicyTests.Run();
     PostgresPersistenceRegistrationTests.Run();
     AuthenticationRegistrationTests.Run();
+    LocalAuthenticationInputValidatorTests.Run();
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
     AgentHeartbeatServiceTests.Run();
