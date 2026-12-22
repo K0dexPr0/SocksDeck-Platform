@@ -38,6 +38,8 @@ The Stage 0 architecture and security baseline is documented here:
 - [Legacy source review and reuse policy](docs/compatibility/legacy-source-review.md)
 - [Development environment baseline](docs/operations/development-environment.md)
 - [VPS deployment and recovery runbook (draft)](docs/operations/vps-deployment-recovery.md)
+- [Security baseline acceptance (ADR 0002)](docs/decisions/0002-security-baseline-acceptance.md)
+- [Stage 1 VPS core implementation plan](docs/operations/stage-1-vps-core-plan.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
