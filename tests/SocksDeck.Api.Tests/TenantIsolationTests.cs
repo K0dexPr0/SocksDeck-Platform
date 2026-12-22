@@ -119,6 +119,28 @@ internal static class TenantIsolationTests
 
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
 
+        await using var crossNodeConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
+        await using var crossNodeTransaction = (NpgsqlTransaction)await crossNodeConnection.BeginTransactionAsync();
+        await ExecuteAsync(crossNodeConnection, crossNodeTransaction, "SET LOCAL ROLE socksdeck_runtime;");
+        await SetTenantAsync(crossNodeConnection, crossNodeTransaction, tenantA);
+        var crossTenantNodeWriteRejected = false;
+        try
+        {
+            await ExecuteAsync(crossNodeConnection, crossNodeTransaction, """
+                INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
+                VALUES (@node_id, @tenant_id, 'unauthorized-edge', 'linux', 'x64');
+                """, ("node_id", Guid.NewGuid()), ("tenant_id", tenantB));
+        }
+        catch (PostgresException exception) when (exception.SqlState == "42501")
+        {
+            crossTenantNodeWriteRejected = true;
+        }
+        finally
+        {
+            await crossNodeTransaction.RollbackAsync();
+        }
+        Check(crossTenantNodeWriteRejected, "node RLS rejects cross-tenant writes");
+
         var runtimeFactory = new RuntimeRoleConnectionFactory(factory);
         await using (var runtimeReadinessConnection = await runtimeFactory.OpenConnectionAsync())
         {
