@@ -98,6 +98,9 @@ internal static class PostgresServiceOperationStoreTests
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
+                DROP FUNCTION IF EXISTS socksdeck_record_agent_heartbeat(UUID, BYTEA);
+                DROP FUNCTION IF EXISTS socksdeck_get_agent_identity(UUID);
+                DROP TABLE IF EXISTS socksdeck_agent_request_nonces CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenant_audit CASCADE;
                 DROP TABLE IF EXISTS socksdeck_node_enrollment_tokens CASCADE;
                 DROP TABLE IF EXISTS socksdeck_nodes CASCADE;
