@@ -117,9 +117,16 @@ public sealed class HostdClient(IConfiguration configuration)
         if (responseBuffer.Length == 0 || responseBuffer.Length > MaximumResponseBytes)
             throw new IOException("The host operations broker returned an invalid response size.");
 
-        var response = JsonSerializer.Deserialize<HostServiceResponse>(
-            responseBuffer.ToArray(), JsonOptions);
-        return response ?? throw new IOException("The host operations broker returned an empty response.");
+        try
+        {
+            var response = JsonSerializer.Deserialize<HostServiceResponse>(
+                responseBuffer.ToArray(), JsonOptions);
+            return response ?? throw new IOException("The host operations broker returned an empty response.");
+        }
+        catch (JsonException exception)
+        {
+            throw new IOException("The host operations broker returned an invalid response.", exception);
+        }
     }
 
     private sealed record HostdRequest(
