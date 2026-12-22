@@ -27,6 +27,13 @@ internal static class TenantIsolationTests
             VALUES (@tenant_id, @identity_id, 'owner', 'active');
             """, ("tenant_id", tenantA), ("identity_id", identityA));
 
+        var suspendedIdentity = await ResolveIdentityAsync(
+            connection, transaction, "https://id.example.test/", "user-suspended");
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_tenant_memberships (tenant_id, identity_id, role, status)
+            VALUES (@tenant_id, @identity_id, 'viewer', 'suspended');
+            """, ("tenant_id", tenantA), ("identity_id", suspendedIdentity));
+
         await SetTenantAsync(connection, transaction, tenantB);
         await ExecuteAsync(connection, transaction, """
             INSERT INTO socksdeck_tenants (tenant_id, slug, display_name)
@@ -119,6 +126,9 @@ internal static class TenantIsolationTests
 
         var emptyMemberships = await resolver.ListActiveAsync("https://id.example.test/", "unknown-subject");
         Check(emptyMemberships.Count == 0, "unknown external identities receive no tenant memberships");
+
+        var suspendedMemberships = await resolver.ListActiveAsync("https://id.example.test/", "user-suspended");
+        Check(suspendedMemberships.Count == 0, "suspended memberships are not returned by the resolver");
 
         Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, membership resolution, validated tenant selection and transaction-scoped sessions).");
     }
