@@ -21,19 +21,18 @@ A hash chain detects edits/deletions when independently verified, but a database
 
 ## Not yet complete
 
-- Npgsql provider and connection-factory registration are implemented in the API. Persistence services register only when `SocksDeck:Database:ConnectionString` is supplied. The configured connection is rejected unless it uses `SSL Mode=VerifyFull` and `Trust Server Certificate=false`.
+- Npgsql provider and connection-factory registration are implemented in the API. Persistence services register only when `SocksDeck:Database:ConnectionString` is supplied. The configured connection is rejected unless it uses `SSL Mode=VerifyFull`, which enforces certificate-chain and hostname verification in Npgsql 10.
 - No production authentication middleware or HTTP approval endpoints are included.
 - No transaction orchestrator yet binds approval consumption, recovery backup, service action and health verification.
 - No service execution is enabled.
 - PostgreSQL 16 integration tests cover migration, uniqueness, expiry, binding mismatch, atomic single-use concurrency and serialized audit-chain verification. Production restart/failover, certificate rotation and backup/restore drills remain required.
-
 
 ## API provider configuration
 
 Set `SocksDeck__Database__ConnectionString` through the deployment secret provider or process environment. Do not put credentials in appsettings files, command-line arguments, source control or logs. Example shape (use actual values and a trusted CA file):
 
 ```text
-Host=db.example.internal;Database=socksdeck;Username=socksdeck_api;Password=<injected-secret>;SSL Mode=VerifyFull;Trust Server Certificate=false;Root Certificate=/etc/socksdeck/postgres-ca.crt
+Host=db.example.internal;Database=socksdeck;Username=socksdeck_api;Password=<injected-secret>;SSL Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt
 ```
 
 When the key is absent, the API keeps its foundation endpoints available but reports `503 database_not_configured` from `/health/ready`. When configured, it registers the PostgreSQL approval and audit stores and readiness checks a live database connection. Invalid TLS settings fail startup rather than silently downgrading.
