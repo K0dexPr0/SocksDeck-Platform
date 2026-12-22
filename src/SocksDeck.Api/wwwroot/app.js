@@ -100,6 +100,7 @@
     if (!selectedTenantId) return;
     show(byId("token-result"), false);
     setText("enrollment-token", "");
+    setText("token-expires", "");
     show(byId("dashboard-error"), false);
     const context = await api("/api/v1/tenant/context", {}, selectedTenantId);
     currentRole = context.role;
@@ -242,6 +243,7 @@
         body: JSON.stringify({ nodeName: nodeName, lifetimeMinutes: lifetimeMinutes })
       }, selectedTenantId);
       setText("enrollment-token", result.token);
+      setText("token-expires", "Válido hasta: " + formatDate(result.expiresAt));
       show(byId("token-result"), true);
       byId("node-name").value = "";
       notify("Token generado. Cópialo ahora; no podrá recuperarse.", false);
