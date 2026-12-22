@@ -15,6 +15,7 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.socksdeck_nodes') IS NOT NULL
             AND to_regclass('public.socksdeck_node_enrollment_tokens') IS NOT NULL
             AND to_regclass('public.socksdeck_tenant_audit') IS NOT NULL
+            AND to_regclass('public.ux_socksdeck_node_enrollment_active_name') IS NOT NULL
             AND EXISTS (
                 SELECT 1 FROM pg_class
                  WHERE oid = to_regclass('public.socksdeck_nodes')
