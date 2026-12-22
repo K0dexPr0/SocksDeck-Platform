@@ -6,8 +6,6 @@ socksdeck-xray.service
 socksdeck-sing-box.service
 caddy.service
 postgresql.service
-ssh.service
-sshd.service
 fail2ban.service
 docker.service
 containerd.service
@@ -16,6 +14,3 @@ apache2.service
 redis-server.service
 mariadb.service
 mysql.service
-ufw.service
-firewalld.service
-systemd-resolved.service
