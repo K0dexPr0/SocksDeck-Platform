@@ -73,7 +73,7 @@ public sealed class ProtocolEngineExecutor(IConfiguration configuration)
             await socket.ConnectAsync(new UnixDomainSocketEndPoint(_socketPath), timeout.Token);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
             await stream.WriteAsync(payload, timeout.Token);
-            await stream.WriteAsync(new byte[] { (byte)'\\n' }, timeout.Token);
+            await stream.WriteAsync(new byte[] { (byte)'\n' }, timeout.Token);
             await stream.FlushAsync(timeout.Token);
 
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
@@ -458,7 +458,7 @@ public sealed class ProtocolEngineReconciler(
 }
 
 public sealed class ProtocolEngineExecutorUnavailableException()
-    : Exception("Protocol engine executor is unavailable.");
+    : Exception("Protocol engine executor is unavailable.") { }
 
 public sealed class ProtocolEngineExecutorException(string message)
-    : Exception(message);
+    : Exception(message) { }
