@@ -64,6 +64,8 @@ BEGIN
 END;
 $$;
 
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION socksdeck_resolve_external_identity(VARCHAR, VARCHAR) FROM PUBLIC;
 REVOKE ALL ON FUNCTION socksdeck_list_active_memberships(VARCHAR, VARCHAR) FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO socksdeck_identity_resolver;
