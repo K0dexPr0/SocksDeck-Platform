@@ -138,18 +138,25 @@ public sealed class AgentKeyStore
 
     public byte[] ReadSecureFile(string path)
     {
-        if (!File.Exists(path))
-            throw new FileNotFoundException("SocksDeck Agent state file is missing.", path);
+        var fullPath = Path.GetFullPath(path);
+        var rootPrefix = RootPath.EndsWith(Path.DirectorySeparatorChar)
+            ? RootPath
+            : RootPath + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(rootPrefix, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new ArgumentException("Secure state files must remain inside the agent data directory.", nameof(path));
+        if (!File.Exists(fullPath))
+            throw new FileNotFoundException("SocksDeck Agent state file is missing.", fullPath);
 
         if (!Directory.Exists(RootPath) ||
             (File.GetAttributes(RootPath) & FileAttributes.ReparsePoint) != 0 ||
-            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            (File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("SocksDeck Agent refuses reparse-point or missing data paths.");
 
         if (OperatingSystem.IsLinux())
         {
             var directoryMode = File.GetUnixFileMode(RootPath);
-            var fileMode = File.GetUnixFileMode(path);
+            var fileMode = File.GetUnixFileMode(fullPath);
             var sharedPermissions = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
                                     UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
             if ((directoryMode & sharedPermissions) != 0)
@@ -158,7 +165,7 @@ public sealed class AgentKeyStore
                 throw new UnauthorizedAccessException("Agent key/state file permissions must be owner-only (0600).");
         }
 
-        return File.ReadAllBytes(path);
+        return File.ReadAllBytes(fullPath);
     }
 
     private void EnsureSecureDirectory()
