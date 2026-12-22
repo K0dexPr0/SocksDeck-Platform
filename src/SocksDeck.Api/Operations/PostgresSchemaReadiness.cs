@@ -70,7 +70,7 @@ public static class PostgresSchemaReadiness
             AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_enroll_agent_node(bytea, character varying, character varying, character varying, character varying, bytea, character varying)') IS NOT NULL
             AND (
-                SELECT count(*) = 3
+                SELECT count(*) = 2
                   FROM pg_proc AS p
                   JOIN pg_roles AS r ON r.oid = p.proowner
                  WHERE p.proname IN ('socksdeck_resolve_external_identity', 'socksdeck_list_active_memberships')
