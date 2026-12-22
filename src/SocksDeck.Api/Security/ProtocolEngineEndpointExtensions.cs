@@ -70,9 +70,9 @@ public static class ProtocolEngineEndpointExtensions
             {
                 var client = await protocols.GetClientAsync(
                     tenant.DatabaseSession, protocolClientId, cancellationToken);
-                return client is null
-                    ? Results.NotFound(new { error = "protocol_client_not_found" })
-                    : Results.Ok(client);
+                if (client is null)
+                    return Results.NotFound(new { error = "protocol_client_not_found" });
+                return Results.Ok(client);
             }
             catch (System.Data.Common.DbException)
             {
