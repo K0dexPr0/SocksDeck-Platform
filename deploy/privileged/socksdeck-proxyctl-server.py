@@ -121,7 +121,7 @@ def get_dummy_hash():
         descriptor, temporary = tempfile.mkstemp(prefix=".socksdeck-dummy-", dir=CONFIG_DIR)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                stream.write(value + "\\n")
+                stream.write(value + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             os.chown(temporary, 0, 0)
@@ -161,7 +161,7 @@ def apply_config(request):
     # Keep one random, undisclosed credential when no tenant accounts exist.
     # Its hash is stored root-only and remains stable across reconciliations.
     if not users:
-        users = [("_socksdeck_disabled", get_dummy_hash())]
+        users = [("socksdeck_disabled", get_dummy_hash())]
 
     user_entries = " ".join(
         '"' + username + ":" + password_hash + '"'
