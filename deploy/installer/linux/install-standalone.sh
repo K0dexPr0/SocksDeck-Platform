@@ -101,10 +101,19 @@ for account in socksdeck-proxy socksdeck-xray socksdeck-sing-box; do
   fi
 done
 for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
+            /etc/systemd/system/socksdeck-api.service \
+            /etc/systemd/system/socksdeck-hostctl.socket \
+            /etc/systemd/system/socksdeck-hostctl@.service \
             /etc/systemd/system/socksdeck-proxyctl.socket \
+            /etc/systemd/system/socksdeck-proxyctl@.service \
             /etc/systemd/system/socksdeck-protocolctl.socket \
+            /etc/systemd/system/socksdeck-protocolctl@.service \
+            /etc/systemd/system/socksdeck-3proxy.service \
             /etc/systemd/system/socksdeck-xray.service \
-            /etc/systemd/system/socksdeck-sing-box.service; do
+            /etc/systemd/system/socksdeck-sing-box.service \
+            /usr/local/libexec/socksdeck-hostctl-server.py \
+            /usr/local/libexec/socksdeck-proxyctl-server.py \
+            /usr/local/libexec/socksdeck-protocolctl-server.py; do
   [[ ! -e "$path" ]] || fail "preexisting_proxy_engine_path_refusing_to_modify_it:$path" 4
 done
 
