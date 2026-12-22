@@ -91,8 +91,8 @@ public sealed class NodeLifecycleService
             var updatedAtValue = await updateCommand.ExecuteScalarAsync(cancellationToken);
             updatedAt = updatedAtValue switch
             {
-                DateTimeOffset timestamp => timestamp,
-                DateTime timestamp => new DateTimeOffset(DateTime.SpecifyKind(timestamp, DateTimeKind.Utc)),
+                DateTimeOffset dateTimeOffset => dateTimeOffset,
+                DateTime dateTime => new DateTimeOffset(DateTime.SpecifyKind(dateTime, DateTimeKind.Utc)),
                 _ => throw new InvalidOperationException("The locked node disappeared during lifecycle transition.")
             };
         }
