@@ -120,4 +120,62 @@ printf 'SOCKSDECK_DB_PASSWORD=%s\n' "$DB_PASSWORD" > "$DB_SECRET_FILE"
 chown root:root "$DB_SECRET_FILE"
 chmod 0600 "$DB_SECRET_FILE"
 unset DB_PASSWORD
+
+# Configure PostgreSQL TLS for the API's mandatory VerifyFull connection policy.
+# The CA private key remains root-only; the server key is readable only by postgres.
+command -v openssl >/dev/null 2>&1 || { echo "error=openssl_missing_for_tls" >&2; exit 3; }
+command -v getent >/dev/null 2>&1 || { echo "error=getent_missing" >&2; exit 3; }
+if ! getent group socksdeck-api >/dev/null 2>&1; then
+  if command -v groupadd >/dev/null 2>&1; then groupadd --system socksdeck-api
+  else echo "error=socksdeck_api_group_missing" >&2; exit 3; fi
+fi
+install -d -o root -g root -m 0700 "$DB_SECRET_DIR/pki"
+CA_KEY="$DB_SECRET_DIR/pki/postgres-ca.key"
+CA_CERT="$DB_SECRET_DIR/postgres-ca.crt"
+[[ ! -e "$CA_KEY" && ! -e "$CA_CERT" ]] || {
+  echo "error=postgres_tls_ca_already_exists_refusing_overwrite" >&2; exit 4;
+}
+openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+  -subj "/CN=SocksDeck Local PostgreSQL CA" \
+  -keyout "$CA_KEY" -out "$CA_CERT"
+chmod 0600 "$CA_KEY"
+chmod 0644 "$CA_CERT"
+
+DATA_DIR="$(runuser -u postgres -- psql --no-psqlrc -d postgres -Atqc 'SHOW data_directory')"
+[[ -n "$DATA_DIR" && -d "$DATA_DIR" ]] || { echo "error=postgres_data_directory_unavailable" >&2; exit 3; }
+SERVER_KEY="$DATA_DIR/socksdeck-server.key"
+SERVER_CSR="$(mktemp)"
+SERVER_EXT="$(mktemp)"
+trap 'rm -f "$SERVER_CSR" "$SERVER_EXT"' EXIT
+[[ ! -e "$SERVER_KEY" && ! -e "$DATA_DIR/socksdeck-server.crt" ]] || {
+  echo "error=postgres_tls_server_certificate_exists_refusing_overwrite" >&2; exit 4;
+}
+openssl req -new -newkey rsa:3072 -nodes -sha256 \
+  -subj "/CN=localhost" -keyout "$SERVER_KEY" -out "$SERVER_CSR"
+cat > "$SERVER_EXT" <<'EOF'
+subjectAltName=DNS:localhost,IP:127.0.0.1,IP:0:0:0:0:0:0:0:1
+extendedKeyUsage=serverAuth
+keyUsage=digitalSignature,keyEncipherment
+EOF
+openssl x509 -req -in "$SERVER_CSR" -CA "$CA_CERT" -CAkey "$CA_KEY" \
+  -CAcreateserial -out "$DATA_DIR/socksdeck-server.crt" -days 825 -sha256 \
+  -extfile "$SERVER_EXT"
+chown postgres:postgres "$SERVER_KEY" "$DATA_DIR/socksdeck-server.crt"
+chmod 0600 "$SERVER_KEY"
+chmod 0644 "$DATA_DIR/socksdeck-server.crt"
+runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres \
+  -c "ALTER SYSTEM SET ssl = 'on'" \
+  -c "ALTER SYSTEM SET ssl_cert_file = '$DATA_DIR/socksdeck-server.crt'" \
+  -c "ALTER SYSTEM SET ssl_key_file = '$SERVER_KEY'"
+systemctl restart postgresql
+runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres \
+  -c "SELECT current_setting('ssl') = 'on' AS ssl_enabled" | grep -q t
+
+install -d -o root -g socksdeck-api -m 0750 "$DB_SECRET_DIR"
+printf 'SocksDeck__Database__ConnectionString=Host=localhost;Port=5432;Database=%s;Username=socksdeck_api;Password=%s;SSL Mode=VerifyFull;Root Certificate=%s;Trust Server Certificate=false\n' \
+  "$DB_NAME" "$(sed -n 's/^SOCKSDECK_DB_PASSWORD=//p' "$DB_SECRET_FILE")" "$CA_CERT" \
+  > "$DB_SECRET_DIR/control-plane.env"
+chown root:socksdeck-api "$DB_SECRET_DIR/control-plane.env"
+chmod 0640 "$DB_SECRET_DIR/control-plane.env"
+unset DB_PASSWORD
 printf 'status=database_provisioned\ndatabase=%s\nsecret_file=%s\npostgres_network_access=unchanged\napi_service=not_started\n' "$DB_NAME" "$DB_SECRET_FILE"
