@@ -26,10 +26,10 @@ Register the web client with the OIDC provider as a public client using Authoriz
 After verifying the control-plane bundle and SHA-256 checksum:
 
 ```sh
-sudo bash deploy/installer/linux/install-control-plane.sh \
-  --payload ./control-plane-publish \
-  --env-file ./control-plane.env \
-  --postgres-root-cert ./postgres-root-ca.crt
+sudo bash ./deploy/installer/linux/install-control-plane.sh \
+  --payload . \
+  --env-file /secure/path/control-plane.env \
+  --postgres-root-cert /secure/path/postgres-root-ca.crt
 ```
 
 The service is enabled but not started. Review the service and Caddy configuration first, then start with `sudo systemctl start socksdeck-api.service`.
