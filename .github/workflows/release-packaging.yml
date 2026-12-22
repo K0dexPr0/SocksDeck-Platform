@@ -49,6 +49,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p ./dist
+          mkdir -p out/agent/deploy/installer/linux out/agent/deploy/systemd
+          cp deploy/installer/linux/install-agent.sh deploy/installer/linux/uninstall-agent.sh out/agent/deploy/installer/linux/
+          cp deploy/systemd/socksdeck-agent.service.example out/agent/deploy/systemd/
           tar -C out/agent -czf "dist/SocksDeck-Agent-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
@@ -57,6 +60,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force ./dist | Out-Null
+          New-Item -ItemType Directory -Force ./out/agent/deploy/installer/windows | Out-Null
+          Copy-Item deploy/installer/windows/Install-Agent.ps1,deploy/installer/windows/Uninstall-Agent.ps1 ./out/agent/deploy/installer/windows/
           Compress-Archive -Path ./out/agent/* -DestinationPath "./dist/SocksDeck-Agent-${{ matrix.rid }}.zip"
           $hash = (Get-FileHash "./dist/SocksDeck-Agent-${{ matrix.rid }}.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  SocksDeck-Agent-${{ matrix.rid }}.zip" | Set-Content ./dist/SHA256SUMS.txt
@@ -84,6 +89,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p ./dist
+          mkdir -p out/api/deploy/installer/linux out/api/deploy/systemd out/api/deploy/caddy out/api/database/migrations out/api/database/provisioning
+          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh out/api/deploy/installer/linux/
+          cp deploy/systemd/socksdeck-api.service.example out/api/deploy/systemd/
+          cp deploy/caddy/socksdeck.Caddyfile.example out/api/deploy/caddy/
+          cp database/migrations/*.sql out/api/database/migrations/
+          cp database/provisioning/*.sql out/api/database/provisioning/
+          cp docs/operations/stage-1v-control-plane-installation.md out/api/
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
