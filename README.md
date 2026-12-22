@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** The Stage 1 foundation is in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are in review. Stage 2C adds the first 3proxy SOCKS5/HTTP CONNECT engine and tenant-scoped proxy credentials. These stages are not production-ready until CI, PostgreSQL integration tests, release packaging and VPS acceptance tests pass. Xray-core, sing-box and advanced protocol lifecycle management remain subsequent stages.
+> **Development status:** The Stage 1 foundation is in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are in review. Stage 2C adds the first 3proxy SOCKS5/HTTP CONNECT engine. Stage 2D adds checksum-pinned Xray-core and sing-box, VLESS/REALITY and Shadowsocks 2022 tenant clients, encrypted credentials and share links. These stages are not production-ready until CI, PostgreSQL integration tests, release packaging and external client interoperability tests pass. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
 
 ## Engineering documentation
 
@@ -48,6 +48,8 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 2B privileged executor security](docs/security/stage-2b-host-service-management.md)
 - [Stage 2C 3proxy SOCKS5 and HTTP CONNECT](docs/operations/stage-2c-3proxy-socks-http.md)
 - [Stage 2C proxy credential security](docs/security/stage-2c-3proxy-socks-http.md)
+- [Stage 2D Xray and sing-box protocols](docs/operations/stage-2d-xray-singbox-engines.md)
+- [Stage 2D protocol security](docs/security/stage-2d-xray-singbox-engines.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
