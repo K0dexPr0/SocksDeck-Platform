@@ -46,7 +46,7 @@ public sealed class SystemServiceOperationPreflightProbe : IServiceOperationPref
 
         try
         {
-            var path = Configuration.LocalConfigurationStore.GetDefaultConfigurationPath();
+            var path = SocksDeck.Api.Configuration.LocalConfigurationStore.GetDefaultConfigurationPath();
             if (!File.Exists(path))
                 return null;
 
@@ -94,6 +94,7 @@ public sealed class ServiceOperationPreflight
             plan.UnitName != AllowedUnit ||
             plan.Executable != AllowedExecutable ||
             expectedArguments is null ||
+            plan.Arguments is null ||
             !plan.Arguments.SequenceEqual(expectedArguments))
         {
             blockers.Add(new("invalid-plan", "The operation plan does not match the server-side service and argument allowlist."));
