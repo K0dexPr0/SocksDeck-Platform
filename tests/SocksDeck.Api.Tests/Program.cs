@@ -9,10 +9,12 @@ Check("operating system is present", !string.IsNullOrWhiteSpace(inventory.Operat
 Check("architecture is present", !string.IsNullOrWhiteSpace(inventory.Architecture));
 Check("logical processor count is positive", inventory.LogicalProcessorCount > 0);
 Check("collection timestamp is UTC", inventory.CollectedAt.Offset == TimeSpan.Zero);
-Check("disk inventory is available", inventory.Disks.Count >= 0);
-Check("network inventory is available", inventory.NetworkInterfaces.Count >= 0);
+Check("disk records have valid filesystem names", inventory.Disks.All(disk => !string.IsNullOrWhiteSpace(disk.FileSystem)));
+Check("network interfaces have names and statuses", inventory.NetworkInterfaces.All(item =>
+    !string.IsNullOrWhiteSpace(item.Name) && !string.IsNullOrWhiteSpace(item.Status)));
 Check("systemd status is explicit", new[] { "available", "not-applicable", "not-detected", "unavailable", "timeout" }.Contains(inventory.Systemd.Status));
 Check("memory values are non-negative", (!inventory.Memory.TotalBytes.HasValue || inventory.Memory.TotalBytes >= 0) && (!inventory.Memory.AvailableBytes.HasValue || inventory.Memory.AvailableBytes >= 0));
+Check("available memory does not exceed total memory", !inventory.Memory.TotalBytes.HasValue || !inventory.Memory.AvailableBytes.HasValue || inventory.Memory.AvailableBytes <= inventory.Memory.TotalBytes);
 Check("disk capacities are non-negative", inventory.Disks.All(disk => disk.TotalBytes >= 0 && disk.AvailableBytes >= 0));
 Check("running services have unit names", inventory.Systemd.RunningServices.All(service => service.Unit.EndsWith(".service", StringComparison.Ordinal)));
 
