@@ -116,6 +116,7 @@
       show(byId("host-services-card"), true);
       show(byId("host-services-error"), false);
       renderHostServices();
+      await loadHostServiceAudit();
     } catch (error) {
       hostServices = [];
       if (String(error.message).includes("forbidden") ||
@@ -129,6 +130,34 @@
       setText("host-services-error", "No fue posible consultar los servicios administrables: " + error.message);
       show(byId("host-services-table"), false);
       show(byId("host-services-empty"), false);
+    }
+  }
+
+  async function loadHostServiceAudit() {
+    try {
+      const events = await api("/api/v1/host/services/audit?limit=25");
+      const body = byId("host-services-audit-body");
+      body.replaceChildren();
+      (Array.isArray(events) ? events : []).forEach((event) => {
+        const row = document.createElement("tr");
+        const date = document.createElement("td");
+        date.textContent = formatDate(event.occurredAt);
+        const operation = document.createElement("td");
+        operation.textContent = event.operation;
+        const service = document.createElement("td");
+        service.textContent = event.serviceName;
+        const outcome = document.createElement("td");
+        outcome.textContent = event.outcome;
+        const reason = document.createElement("td");
+        reason.textContent = event.reason;
+        row.append(date, operation, service, outcome, reason);
+        body.appendChild(row);
+      });
+      show(byId("host-services-audit-empty"), body.children.length === 0);
+      show(byId("host-services-audit-table"), body.children.length > 0);
+    } catch (error) {
+      show(byId("host-services-audit-empty"), true);
+      setText("host-services-audit-empty", "No se pudo cargar la auditoría: " + error.message);
     }
   }
 
