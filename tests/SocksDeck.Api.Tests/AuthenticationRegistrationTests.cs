@@ -24,7 +24,7 @@ internal static class AuthenticationRegistrationTests
         var partialConfiguration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [AuthenticationServiceCollectionExtensions.AuthorityKey] = "https://identity.example.test/"
+                [SocksDeckAuthenticationExtensions.AuthorityKey] = "https://identity.example.test/"
             }).Build();
         CheckThrows(() => new ServiceCollection().AddSocksDeckAuthentication(partialConfiguration),
             "partial OIDC configuration fails closed");
@@ -32,8 +32,8 @@ internal static class AuthenticationRegistrationTests
         var httpConfiguration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [AuthenticationServiceCollectionExtensions.AuthorityKey] = "http://identity.example.test/",
-                [AuthenticationServiceCollectionExtensions.AudienceKey] = "socksdeck-api"
+                [SocksDeckAuthenticationExtensions.AuthorityKey] = "http://identity.example.test/",
+                [SocksDeckAuthenticationExtensions.AudienceKey] = "socksdeck-api"
             }).Build();
         CheckThrows(() => new ServiceCollection().AddSocksDeckAuthentication(httpConfiguration),
             "non-HTTPS OIDC authority is rejected");
@@ -41,8 +41,8 @@ internal static class AuthenticationRegistrationTests
         var validConfiguration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [AuthenticationServiceCollectionExtensions.AuthorityKey] = "https://identity.example.test/",
-                [AuthenticationServiceCollectionExtensions.AudienceKey] = "socksdeck-api"
+                [SocksDeckAuthenticationExtensions.AuthorityKey] = "https://identity.example.test/",
+                [SocksDeckAuthenticationExtensions.AudienceKey] = "socksdeck-api"
             }).Build();
         var services = new ServiceCollection();
         services.AddSocksDeckAuthentication(validConfiguration);
@@ -73,13 +73,13 @@ internal static class AuthenticationRegistrationTests
             }) == true, "JWT algorithms are restricted to the explicit supported allowlist");
 
         var authorization = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
-        var authenticatedPolicy = authorization.GetPolicy(AuthenticationServiceCollectionExtensions.PolicyName);
-        var platformPolicy = authorization.GetPolicy(AuthenticationServiceCollectionExtensions.PlatformHostReadPolicyName);
+        var authenticatedPolicy = authorization.GetPolicy(SocksDeckAuthenticationExtensions.PolicyName);
+        var platformPolicy = authorization.GetPolicy(SocksDeckAuthenticationExtensions.PlatformHostReadPolicyName);
         Check(authenticatedPolicy?.Requirements.OfType<ClaimsAuthorizationRequirement>()
             .Any(requirement => requirement.ClaimType == "sub") == true,
             "authenticated policy requires a stable subject claim");
         Check(platformPolicy?.Requirements.OfType<ClaimsAuthorizationRequirement>()
-            .Any(requirement => requirement.ClaimType == AuthenticationServiceCollectionExtensions.PlatformHostReadClaim) == true,
+            .Any(requirement => requirement.ClaimType == SocksDeckAuthenticationExtensions.PlatformHostReadClaim) == true,
             "host inventory requires a separate platform permission claim");
     }
 
