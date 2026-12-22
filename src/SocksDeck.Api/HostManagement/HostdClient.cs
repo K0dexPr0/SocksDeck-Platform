@@ -46,6 +46,9 @@ public sealed class HostdClient(IConfiguration configuration)
         "sing-box.service"
     };
 
+    public bool IsStandalone => string.Equals(
+        configuration["SocksDeck:Deployment:Mode"], "standalone", StringComparison.OrdinalIgnoreCase);
+
     private string SocketPath => configuration["SocksDeck:Hostd:SocketPath"] ??
         "/run/socksdeck-hostd/control.sock";
 
