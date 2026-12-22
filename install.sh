@@ -148,6 +148,14 @@ groupadd --system "$SERVICE_GROUP"
 systemctl enable --now postgresql
 command -v runuser >/dev/null 2>&1 || fail "runuser_missing"
 runuser -u postgres -- psql -Atqc "SELECT version();" postgres >/dev/null || fail "postgresql_not_ready"
+for role_name in socksdeck_migrator socksdeck_runtime socksdeck_api socksdeck_identity_resolver socksdeck_agent_enroller socksdeck_agent_authenticator socksdeck_local_authenticator; do
+  if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_roles WHERE rolname = '$role_name';" postgres | grep -qx 1; then
+    fail "postgresql_role_already_exists_refusing_to_reuse:$role_name"
+  fi
+done
+if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME';" postgres | grep -qx 1; then
+  fail "database_already_exists_refusing_to_reuse"
+fi
 
 log "Creating private PostgreSQL CA and loopback server certificate"
 install -d -o root -g root -m 0700 /root/.socksdeck-ca
@@ -296,6 +304,7 @@ systemctl daemon-reload
 systemctl enable --now socksdeck-api.service
 systemctl enable caddy
 systemctl reload caddy || systemctl restart caddy
+systemctl is-active --quiet caddy || fail "caddy_service_not_active"
 
 log "Waiting for API readiness"
 ready=0
