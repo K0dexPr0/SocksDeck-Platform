@@ -222,6 +222,10 @@ public static class ProtocolEngineEndpointExtensions
             {
                 return Results.NotFound(new { error = "protocol_client_not_found" });
             }
+            catch (ProtocolEngineServiceStoppedException)
+            {
+                return Results.Conflict(new { error = "protocol_engine_service_stopped" });
+            }
             catch (InvalidOperationException)
             {
                 return Results.Conflict(new { error = "protocol_client_disabled_or_expired" });
@@ -397,5 +401,5 @@ public static class ProtocolEngineEndpointExtensions
 
     private static bool IsReconciliationFailure(Exception exception) =>
         exception is ProtocolEngineExecutorUnavailableException or
-        ProtocolEngineExecutorException or System.Data.Common.DbException or TimeoutException;
+        System.Data.Common.DbException or TimeoutException;
 }
