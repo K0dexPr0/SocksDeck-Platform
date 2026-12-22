@@ -8,5 +8,7 @@ fail2ban.service
 redis-server.service
 3proxy.service
 socksdeck-3proxy.service
+socksdeck-xray.service
+socksdeck-sing-box.service
 xray.service
 sing-box.service
