@@ -40,6 +40,7 @@ The Stage 0 architecture and security baseline is documented here:
 - [VPS deployment and recovery runbook (draft)](docs/operations/vps-deployment-recovery.md)
 - [Security baseline acceptance (ADR 0002)](docs/decisions/0002-security-baseline-acceptance.md)
 - [Stage 1 VPS core implementation plan](docs/operations/stage-1-vps-core-plan.md)
+- [Stage 1U–1V agent and control-plane installation](docs/operations/stage-1v-control-plane-installation.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
