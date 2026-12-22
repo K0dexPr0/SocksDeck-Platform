@@ -388,6 +388,8 @@ internal static class TenantIsolationTests
             expectedTokenHash, "edge-enroll-01", "linux", "x64", "1.0.0",
             agentPublicKey, agentFingerprint);
         Check(agentEnrollment is not null, "valid enrollment token atomically creates a pending node with its public key");
+        var enrolledNodeId = agentEnrollment?.NodeId
+            ?? throw new InvalidOperationException("Agent enrollment test did not return a node ID.");
 
         var heartbeatService = new AgentHeartbeatService(runtimeFactory);
         var heartbeatTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -395,14 +397,14 @@ internal static class TenantIsolationTests
         var heartbeatNonce = Convert.ToBase64String(heartbeatNonceBytes)
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var heartbeatCanonical = AgentHeartbeatService.CreateCanonicalMessage(
-            agentEnrollment!.NodeId, heartbeatTimestamp, heartbeatNonce);
+            enrolledNodeId, heartbeatTimestamp, heartbeatNonce);
         var heartbeatSignature = agentKey.SignData(
             System.Text.Encoding.UTF8.GetBytes(heartbeatCanonical),
             HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
         var heartbeatSignatureText = Convert.ToBase64String(heartbeatSignature)
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var heartbeatHeaders = new AgentHeartbeatHeaders(
-            agentEnrollment.NodeId.ToString("D"), heartbeatTimestamp.ToString(),
+            enrolledNodeId.ToString("D"), heartbeatTimestamp.ToString(),
             heartbeatNonce, heartbeatSignatureText);
         Check(await heartbeatService.TryAcceptAsync(heartbeatHeaders),
             "valid P-256 signature records the first authenticated heartbeat");
@@ -413,12 +415,12 @@ internal static class TenantIsolationTests
         var staleNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var staleCanonical = AgentHeartbeatService.CreateCanonicalMessage(
-            agentEnrollment.NodeId, staleTimestamp, staleNonce);
+            enrolledNodeId, staleTimestamp, staleNonce);
         var staleSignature = agentKey.SignData(
             System.Text.Encoding.UTF8.GetBytes(staleCanonical),
             HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
         var staleHeaders = new AgentHeartbeatHeaders(
-            agentEnrollment.NodeId.ToString("D"), staleTimestamp.ToString(), staleNonce,
+            enrolledNodeId.ToString("D"), staleTimestamp.ToString(), staleNonce,
             Convert.ToBase64String(staleSignature).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
         Check(!await heartbeatService.TryAcceptAsync(staleHeaders),
             "a correctly signed but stale heartbeat is rejected before nonce persistence");
