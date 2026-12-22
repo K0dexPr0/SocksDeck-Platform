@@ -45,4 +45,4 @@ All tenant API calls remain same-origin and use the X-SocksDeck-Tenant selector 
 
 The API adds a restrictive Content-Security-Policy, no-sniff, frame denial, no-referrer and permissions-policy headers. The page loads only first-party scripts and styles. Dynamic values are inserted as text, not HTML.
 
-Production access still requires a TLS reverse proxy in front of the loopback-bound API. Do not expose the API directly to the Internet. No VPS, DNS, firewall or public ingress changes are part of this stage.
+Production access still requires a TLS reverse proxy in front of the loopback-bound API. Configure proxy access logs to redact query parameters on the OIDC callback path so authorization codes and state values are not retained. Do not expose the API directly to the Internet. No VPS, DNS, firewall or public ingress changes are part of this stage.
