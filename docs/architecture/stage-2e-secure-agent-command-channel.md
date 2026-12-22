@@ -1,6 +1,6 @@
 # Stage 2E — secure remote agent command channel
 
-**Status:** Design baseline; implementation not yet enabled.
+**Status:** Stage 2E.1 implementation in progress; not production-enabled. Database and API contracts are present in this branch; agent polling/journaling and tenant command creation UI are not yet implemented or validated.
 **Parent:** Stage 2D, branch stage-2d-xray-singbox-engines.
 
 ## Goal
@@ -75,6 +75,20 @@ Command claim must be atomic: a node can claim only its own pending, unexpired c
 For each node show connection status and last heartbeat; operating system, architecture, agent version and reported capabilities; command queue state and last result; and a bounded, read-only service inventory.
 
 The UI must distinguish online, offline, pending, revoked, unknown and telemetry staleness. A node being online does not mean a command has completed.
+
+## Stage 2E.1 implementation snapshot
+
+The current branch adds the first server-side command channel slice:
+
+- Migration 014 creates a tenant-scoped command queue with a composite tenant/node foreign key, forced RLS, bounded typed operations, command expiry and leases.
+- Atomic node-bound claim uses the existing enrolled P-256 key identity, the shared replay-protected nonce store, a single-node lock and `SKIP LOCKED` queue selection.
+- Expired leases can be reclaimed before command expiry; expired commands become terminal and cannot be claimed.
+- Result transitions are constrained to forward-only states and bound to node ID, command ID and the stored command payload hash.
+- `GET /api/v1/agent/commands/next` and `POST /api/v1/agent/commands/result` require canonical P-256 signatures, 60-second clock skew, unique nonces and strict body binding.
+- Result payloads are capped at 8 KiB and restricted to a small field allowlist. Unknown JSON fields are rejected.
+- The standalone installer preflight now requires migration 014; its dry-run plan advertises migrations 001–014.
+
+This is not yet an end-to-end usable command feature: no tenant-facing command enqueue endpoint, Windows/Linux agent poll loop, durable agent journal, dashboard queue view or PostgreSQL concurrency test has been delivered. Do not enable it on a production VPS or merge it until those gates pass.
 
 ## Acceptance gates
 
