@@ -48,3 +48,8 @@ The standalone installer applies migration 011, installs the root-owned helper a
 ## Current boundary
 
 This is the first host-management slice. It does not yet provide firewall administration, DNS management, package management, process killing, arbitrary command execution, kernel tuning or full resource controls. Those require separate typed operations and additional safety gates.
+
+
+## Standalone installer allowlist
+
+The standalone installer treats the checked-in service allowlist as a candidate list. After installing the VPS stack and reloading systemd, it writes only candidate `.service` units whose `LoadState` is `loaded` on that operating system. Required SocksDeck, Caddy and PostgreSQL units must be present or installation fails. This avoids a status dashboard failing because an optional service such as Docker, Fail2ban, Nginx or SSH is not installed on a particular Debian/Ubuntu image.
