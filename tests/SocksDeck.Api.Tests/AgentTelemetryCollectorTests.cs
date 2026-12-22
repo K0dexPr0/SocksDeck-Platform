@@ -15,7 +15,7 @@ internal static class AgentTelemetryCollectorTests
             "host telemetry processor count is bounded");
         Check(snapshot.NetworkInterfaceCount is >= 0 and <= 256,
             "host telemetry network-interface count is bounded");
-        Check(snapshot.Disks.Count <= 16, "host telemetry disk list is bounded");
+        Check(snapshot.Disks.Count <= 8, "host telemetry disk list is bounded");
         foreach (var disk in snapshot.Disks)
             Check(disk.TotalBytes > 0 && disk.AvailableBytes >= 0 && disk.AvailableBytes <= disk.TotalBytes,
                 "reported disk capacity values are internally consistent");
@@ -26,7 +26,7 @@ internal static class AgentTelemetryCollectorTests
                 "reported memory values are internally consistent");
         Check(snapshot.Systemd.Status is "available" or "not-detected" or "not-applicable" or "unavailable" or "timeout",
             "systemd telemetry reports a known state");
-        Check(snapshot.Systemd.RunningServices.Count <= 100 &&
+        Check(snapshot.Systemd.RunningServices.Count <= 40 &&
             snapshot.Systemd.RunningServices.All(unit => unit.Length <= 128 && unit.EndsWith(".service", StringComparison.Ordinal)),
             "running service inventory is bounded and contains service-unit names only");
         Console.WriteLine("Agent telemetry collector tests passed.");
