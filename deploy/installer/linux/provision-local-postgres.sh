@@ -33,7 +33,26 @@ done
 [[ -d "$MIGRATIONS_DIR" ]] || { echo "error=migrations_directory_missing" >&2; exit 2; }
 shopt -s nullglob
 MIGRATIONS=("$MIGRATIONS_DIR"/*.sql)
-(("${#MIGRATIONS[@]}" >= 1)) || { echo "error=no_database_migrations_found" >&2; exit 2; }
+REQUIRED_MIGRATIONS=(
+  001_stage_1d_operation_security.sql
+  002_runtime_role_grants.sql
+  003_stage_1e_tenant_identity_isolation.sql
+  004_stage_1g_membership_resolution.sql
+  005_stage_1i_node_registry.sql
+  006_stage_1j_enrollment_audit.sql
+  007_stage_1k_agent_enrollment.sql
+  008_stage_1l_signed_agent_heartbeat.sql
+)
+for required in "${REQUIRED_MIGRATIONS[@]}"; do
+  [[ -s "$MIGRATIONS_DIR/$required" ]] || {
+    echo "error=required_migration_missing:$required" >&2
+    exit 2
+  }
+done
+(("${#MIGRATIONS[@]}" >= "${#REQUIRED_MIGRATIONS[@]}")) || {
+  echo "error=incomplete_migration_set" >&2
+  exit 2
+}
 for migration in "${MIGRATIONS[@]}"; do
   [[ -s "$migration" ]] || { echo "error=empty_migration:$migration" >&2; exit 2; }
 done
