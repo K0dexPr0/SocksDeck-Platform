@@ -245,10 +245,14 @@ internal static class PostgresServiceOperationStoreTests
         async Task<bool> AttemptBootstrapAsync()
         {
             await using var connection = await factory.OpenConnectionAsync();
+            await using (var setRole = connection.CreateCommand())
+            {
+                setRole.CommandText = "SET ROLE socksdeck_api;";
+                await setRole.ExecuteNonQueryAsync();
+            }
             await using var command = connection.CreateCommand();
             var accountId = Guid.NewGuid();
             command.CommandText = """
-                SET ROLE socksdeck_api;
                 SELECT installation_id, account_id, issuer
                   FROM socksdeck_bootstrap_local_owner(
                     @account_id, @identity_id, @email, @password_hash, @tenant_slug, @tenant_name);
