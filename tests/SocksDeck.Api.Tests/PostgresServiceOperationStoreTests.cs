@@ -84,6 +84,9 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_enroller'') THEN
                         CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_authenticator'') THEN
+                        CREATE ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
+                    END IF;
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
@@ -92,6 +95,9 @@ internal static class PostgresServiceOperationStoreTests
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
+                DROP FUNCTION IF EXISTS socksdeck_record_agent_heartbeat(UUID, BYTEA);
+                DROP FUNCTION IF EXISTS socksdeck_get_agent_identity(UUID);
+                DROP TABLE IF EXISTS socksdeck_agent_request_nonces CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenant_audit CASCADE;
                 DROP TABLE IF EXISTS socksdeck_node_enrollment_tokens CASCADE;
                 DROP TABLE IF EXISTS socksdeck_nodes CASCADE;
@@ -172,6 +178,28 @@ internal static class PostgresServiceOperationStoreTests
             agentEnrollmentCommand.CommandText = commandText;
             await agentEnrollmentCommand.ExecuteNonQueryAsync();
         }
+
+        var agentHeartbeatMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "008_stage_1l_signed_agent_heartbeat.sql");
+        if (!File.Exists(agentHeartbeatMigrationPath))
+            throw new FileNotFoundException("Agent heartbeat migration file was not found.", agentHeartbeatMigrationPath);
+        var agentHeartbeatSql = await File.ReadAllTextAsync(agentHeartbeatMigrationPath);
+        var agentHeartbeatStatements = agentHeartbeatSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var agentHeartbeatStatementNumber = 0;
+        foreach (var statement in agentHeartbeatStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            agentHeartbeatStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 008 statement {agentHeartbeatStatementNumber}...");
+            await using var agentHeartbeatCommand = connection.CreateCommand();
+            agentHeartbeatCommand.CommandText = commandText;
+            await agentHeartbeatCommand.ExecuteNonQueryAsync();
+        }
+
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)

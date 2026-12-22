@@ -27,6 +27,16 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    options.AddPolicy("agent-heartbeat", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 300,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 var app = builder.Build();
@@ -151,6 +161,61 @@ else
         .AllowAnonymous()
         .RequireRateLimiting("agent-enrollment")
         .WithName("EnrollAgentNodeUnavailable").WithTags("Agent");
+}
+
+if (persistence.Configured)
+{
+    app.MapPost("/api/v1/agent/heartbeat", async (
+        AgentHeartbeatService heartbeat,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+
+        if (httpContext.Request.ContentLength.GetValueOrDefault() > 0 ||
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers.TransferEncoding))
+            return Results.BadRequest(new { error = "heartbeat_body_not_allowed" });
+
+        var bodyProbe = new byte[1];
+        if (await httpContext.Request.Body.ReadAsync(bodyProbe.AsMemory(), cancellationToken) != 0)
+            return Results.BadRequest(new { error = "heartbeat_body_not_allowed" });
+
+        var headers = new AgentHeartbeatHeaders(
+            httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Nonce"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
+
+        try
+        {
+            if (!await heartbeat.TryAcceptAsync(headers, cancellationToken))
+                return Results.Unauthorized();
+            return Results.NoContent();
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_heartbeat_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_heartbeat_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-heartbeat")
+    .WithName("AgentHeartbeat").WithTags("Agent");
+}
+else
+{
+    app.MapPost("/api/v1/agent/heartbeat", () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous()
+        .RequireRateLimiting("agent-heartbeat")
+        .WithName("AgentHeartbeatUnavailable").WithTags("Agent");
 }
 
 if (authentication.Configured && persistence.Configured)
