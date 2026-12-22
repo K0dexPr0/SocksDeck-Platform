@@ -18,6 +18,11 @@ public static class PostgresSchemaReadiness
             AND to_regclass('public.ux_socksdeck_node_enrollment_active_name') IS NOT NULL
             AND to_regclass('public.ux_socksdeck_nodes_agent_key_fingerprint') IS NOT NULL
             AND EXISTS (
+                SELECT 1 FROM pg_constraint
+                 WHERE conname = 'ck_socksdeck_node_agent_key_pair'
+                   AND conrelid = to_regclass('public.socksdeck_nodes')
+            )
+            AND EXISTS (
                 SELECT 1 FROM pg_class
                  WHERE oid = to_regclass('public.socksdeck_nodes')
                    AND relrowsecurity AND relforcerowsecurity
