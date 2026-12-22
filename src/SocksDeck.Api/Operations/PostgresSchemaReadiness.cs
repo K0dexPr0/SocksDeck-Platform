@@ -213,10 +213,10 @@ public static class PostgresSchemaReadiness
             AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_local_authenticator', 'MEMBER')
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER')
             AND (
-                SELECT count(*) = 2
+                SELECT count(*) = 3
                   FROM pg_proc AS p
                   JOIN pg_roles AS r ON r.oid = p.proowner
-                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login')
+                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login', 'socksdeck_validate_local_session')
                    AND p.prosecdef
                    AND p.pronamespace = 'public'::regnamespace
                    AND r.rolname = 'socksdeck_local_authenticator'
