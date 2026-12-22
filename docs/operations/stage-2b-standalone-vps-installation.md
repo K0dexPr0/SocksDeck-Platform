@@ -39,8 +39,9 @@ The domain must be a DNS hostname, not a URL or bare IP. Point its A/AAAA record
 4. Adds narrowly scoped PostgreSQL roles and a dedicated `socksdeck` database.
 5. Applies migrations 001–010 as `socksdeck_migrator`, not as the API runtime login.
 6. Creates the non-login `socksdeck-api` service account, installs the API and static panel, and writes a generated database secret to a root-owned environment file readable only by the service group.
-7. Configures Caddy to reverse-proxy the chosen hostname to `127.0.0.1:5080`.
-8. Enables the API and Caddy services and waits for the API readiness endpoint.
+7. Installs the isolated Hostd broker, creates its dedicated Unix-socket group, and grants socket access only to the API service account.
+8. Configures Caddy to reverse-proxy the chosen hostname to `127.0.0.1:5080`.
+9. Enables Hostd, the API, and Caddy, then waits for the broker socket and API readiness endpoint.
 
 ## Network exposure
 
