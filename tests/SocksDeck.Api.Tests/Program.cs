@@ -9,8 +9,8 @@ Check("operating system is present", !string.IsNullOrWhiteSpace(inventory.Operat
 Check("architecture is present", !string.IsNullOrWhiteSpace(inventory.Architecture));
 Check("logical processor count is positive", inventory.LogicalProcessorCount > 0);
 Check("collection timestamp is UTC", inventory.CollectedAt.Offset == TimeSpan.Zero);
-Check("disk inventory is available", inventory.Disks is not null);
-Check("network inventory is available", inventory.NetworkInterfaces is not null);
+Check("disk inventory is available", inventory.Disks.Count >= 0);
+Check("network inventory is available", inventory.NetworkInterfaces.Count >= 0);
 Check("systemd status is explicit", new[] { "available", "not-applicable", "not-detected", "unavailable", "timeout" }.Contains(inventory.Systemd.Status));
 Check("memory values are non-negative", (!inventory.Memory.TotalBytes.HasValue || inventory.Memory.TotalBytes >= 0) && (!inventory.Memory.AvailableBytes.HasValue || inventory.Memory.AvailableBytes >= 0));
 Check("disk capacities are non-negative", inventory.Disks.All(disk => disk.TotalBytes >= 0 && disk.AvailableBytes >= 0));
