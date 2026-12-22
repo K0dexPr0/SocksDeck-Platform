@@ -495,6 +495,7 @@ if (authentication.Configured && persistence.Configured)
         .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
 
     tenantApi.MapThreeProxyEndpoints();
+    tenantApi.MapProtocolEngineEndpoints();
 
     tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
     {
