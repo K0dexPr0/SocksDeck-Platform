@@ -7,6 +7,7 @@
   let selectedTenantId = null;
   let currentRole = null;
   let nodes = [];
+  let hostServices = [];
   let pendingLifecycle = null;
 
   function show(element, visible) {
@@ -105,6 +106,7 @@
     const context = await api("/api/v1/tenant/context", {}, selectedTenantId);
     currentRole = context.role;
     await loadNodes();
+    await loadHostServices();
     show(byId("enrollment-card"), currentRole === "owner" || currentRole === "admin");
   }
 
@@ -243,21 +245,127 @@
     renderNodes();
   }
 
+  function hostServiceStatusClass(activeState, loadState) {
+    if (loadState === "not-found" || loadState === "error") return "status-revoked";
+    if (activeState === "active") return "status-online";
+    if (activeState === "failed") return "status-revoked";
+    if (activeState === "activating" || activeState === "deactivating" || activeState === "reloading")
+      return "status-pending";
+    return "status-offline";
+  }
+
+  function hostServiceStatusLabel(item) {
+    if (item.loadState === "not-found") return "No instalado";
+    if (item.loadState !== "loaded") return item.loadState || "Desconocido";
+    return item.activeState || "Desconocido";
+  }
+
+  function renderHostServices() {
+    const body = byId("host-services-body");
+    body.replaceChildren();
+    const canManage = currentRole === "owner" || currentRole === "admin";
+    hostServices.forEach((service) => {
+      const row = document.createElement("tr");
+      const unitCell = document.createElement("td");
+      const unit = document.createElement("span");
+      unit.className = "node-name";
+      unit.textContent = service.unit;
+      unitCell.appendChild(unit);
+
+      const descriptionCell = document.createElement("td");
+      descriptionCell.textContent = service.description || "—";
+
+      const statusCell = document.createElement("td");
+      const status = document.createElement("span");
+      status.className = "status " + hostServiceStatusClass(service.activeState, service.loadState);
+      status.textContent = hostServiceStatusLabel(service);
+      statusCell.appendChild(status);
+
+      const subStateCell = document.createElement("td");
+      subStateCell.textContent = service.subState || "—";
+
+      const actionsCell = document.createElement("td");
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      const manageable = ["socksdeck-agent.service", "3proxy.service", "xray.service", "sing-box.service"].includes(service.unit);
+      if (canManage && manageable) {
+        if (service.activeState === "active") {
+          actions.appendChild(makeHostActionButton("Reiniciar", service.unit, "restart"));
+          actions.appendChild(makeHostActionButton("Detener", service.unit, "stop", true));
+        } else {
+          actions.appendChild(makeHostActionButton("Iniciar", service.unit, "start"));
+        }
+      }
+      actionsCell.appendChild(actions);
+      row.append(unitCell, descriptionCell, statusCell, subStateCell, actionsCell);
+      body.appendChild(row);
+    });
+
+    show(byId("host-services-empty"), hostServices.length === 0);
+    show(byId("host-services-table"), hostServices.length > 0);
+  }
+
+  function makeHostActionButton(label, unit, operation, danger) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-small " + (danger ? "button-danger" : "button-secondary");
+    button.textContent = label;
+    button.addEventListener("click", () => openReasonDialog({
+      kind: "host",
+      unit: unit,
+      action: operation
+    }));
+    return button;
+  }
+
+  async function loadHostServices() {
+    try {
+      hostServices = await api("/api/v1/tenant/host/services", {}, selectedTenantId);
+      show(byId("host-services-error"), false);
+      renderHostServices();
+    } catch (error) {
+      hostServices = [];
+      byId("host-services-body").replaceChildren();
+      show(byId("host-services-table"), false);
+      show(byId("host-services-empty"), true);
+      setText("host-services-error", error.message);
+      show(byId("host-services-error"), true);
+    }
+  }
+
   function openReasonDialog(action) {
     pendingLifecycle = action;
     const titles = {
       disable: "Deshabilitar nodo",
       enable: "Habilitar nodo",
-      revoke: "Revocar nodo"
+      revoke: "Revocar nodo",
+      start: "Iniciar servicio del VPS",
+      stop: "Detener servicio del VPS",
+      restart: "Reiniciar servicio del VPS"
     };
     setText("reason-title", titles[action.action] || "Confirmar operación");
-    setText("reason-description", "El motivo quedará registrado en la auditoría de la organización.");
+    setText("reason-description", action.kind === "host"
+      ? "El cambio de servicio quedará registrado en la auditoría del VPS."
+      : "El motivo quedará registrado en la auditoría de la organización.");
     byId("reason-input").value = "";
     byId("reason-dialog").showModal();
     byId("reason-input").focus();
   }
 
   async function executeLifecycle(action, reason) {
+    if (action.kind === "host") {
+      const hostPath = "/api/v1/tenant/host/services/" +
+        encodeURIComponent(action.unit) + "/" + action.action;
+      await api(hostPath, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason })
+      }, selectedTenantId);
+      notify("Operación " + action.action + " enviada a " + action.unit + ".", false);
+      await loadHostServices();
+      return;
+    }
+
     const path = "/api/v1/tenant/nodes/" + encodeURIComponent(action.nodeId) + "/" + action.action;
     await api(path, {
       method: "POST",
@@ -408,6 +516,10 @@
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
     catch (error) { notify(error.message, true); }
+  });
+
+  byId("refresh-host-services").addEventListener("click", async () => {
+    await loadHostServices();
   });
 
   byId("enrollment-form").addEventListener("submit", createEnrollmentToken);
