@@ -8,6 +8,7 @@ on:
       - "stage-1c/**"
       - "stage-1d/**"
       - "stage-1*/**"
+      - "stage-1q-*"
   pull_request:
     branches:
       - main
