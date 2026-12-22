@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-IFS=$'\\n\\t'
+IFS=$'\n\t'
 
-fail() { printf 'error=%s\\n' "$1" >&2; exit "${2:-1}"; }
+fail() { printf 'error=%s\n' "$1" >&2; exit "${2:-1}"; }
 [[ "$EUID" -eq 0 ]] || fail root_required 77
 [[ $# -eq 1 ]] || fail "usage: install-protocol-engines.sh x86_64|aarch64" 64
 ARCH="$1"
@@ -42,7 +42,7 @@ mkdir -p "$TMP/xray" "$TMP/singbox"
 XRAY_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.22/$XRAY_ASSET"
 SINGBOX_URL="https://github.com/SagerNet/sing-box/releases/download/v1.14.10/$SINGBOX_ASSET"
 curl --fail --location --retry 3 --retry-all-errors "$XRAY_URL" -o "$TMP/$XRAY_ASSET"
-printf '%s  %s\\n' "$XRAY_SHA256" "$TMP/$XRAY_ASSET" | sha256sum --check --status || fail xray_checksum_mismatch 3
+printf '%s  %s\n' "$XRAY_SHA256" "$TMP/$XRAY_ASSET" | sha256sum --check --status || fail xray_checksum_mismatch 3
 unzip -q "$TMP/$XRAY_ASSET" -d "$TMP/xray"
 [[ -x "$TMP/xray/xray" ]] || fail xray_binary_missing 3
 install -o root -g root -m 0755 "$TMP/xray/xray" /usr/local/bin/xray
@@ -55,7 +55,7 @@ done
 /usr/local/bin/xray version | grep -Fq '26.12.22' || fail xray_version_verification_failed 3
 
 curl --fail --location --retry 3 --retry-all-errors "$SINGBOX_URL" -o "$TMP/$SINGBOX_ASSET"
-printf '%s  %s\\n' "$SINGBOX_SHA256" "$TMP/$SINGBOX_ASSET" | sha256sum --check --status || fail singbox_checksum_mismatch 3
+printf '%s  %s\n' "$SINGBOX_SHA256" "$TMP/$SINGBOX_ASSET" | sha256sum --check --status || fail singbox_checksum_mismatch 3
 SINGBOX_MEMBER="$(tar -tzf "$TMP/$SINGBOX_ASSET" | awk -F/ '$NF == "sing-box" { print; exit }')"
 [[ -n "$SINGBOX_MEMBER" ]] || fail singbox_binary_missing_from_archive 3
 tar -xzf "$TMP/$SINGBOX_ASSET" -C "$TMP/singbox" "$SINGBOX_MEMBER"
@@ -71,9 +71,9 @@ install -d -o socksdeck-xray -g socksdeck-xray -m 0750 /var/log/socksdeck-xray
 install -d -o root -g socksdeck-sing-box -m 0750 /etc/socksdeck-sing-box
 install -d -o socksdeck-sing-box -g socksdeck-sing-box -m 0750 /var/log/socksdeck-sing-box
 
-printf 'xray_version=26.12.22\\n'
-printf 'xray_sha256=%s\\n' "$XRAY_SHA256"
-printf 'sing_box_version=1.14.10\\n'
-printf 'sing_box_sha256=%s\\n' "$SINGBOX_SHA256"
-printf 'xray_binary=/usr/local/bin/xray\\n'
-printf 'sing_box_binary=/usr/local/bin/sing-box\\n'
+printf 'xray_version=26.12.22\n'
+printf 'xray_sha256=%s\n' "$XRAY_SHA256"
+printf 'sing_box_version=1.14.10\n'
+printf 'sing_box_sha256=%s\n' "$SINGBOX_SHA256"
+printf 'xray_binary=/usr/local/bin/xray\n'
+printf 'sing_box_binary=/usr/local/bin/sing-box\n'
