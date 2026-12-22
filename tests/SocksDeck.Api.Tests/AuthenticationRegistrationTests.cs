@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
@@ -20,6 +22,34 @@ internal static class AuthenticationRegistrationTests
         {
             Check(!disabledProvider.GetRequiredService<AuthenticationConfigurationStatus>().Configured,
                 "OIDC is explicitly disabled when no authority or audience is configured");
+        }
+
+        var localConfiguration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SocksDeck:Database:ConnectionString"] =
+                    "Host=localhost;Database=socksdeck;Username=socksdeck_api;Password=test;SSL Mode=VerifyFull"
+            }).Build();
+        var localServices = new ServiceCollection();
+        localServices.AddSocksDeckAuthentication(localConfiguration);
+        using (var localProvider = localServices.BuildServiceProvider())
+        {
+            Check(localProvider.GetRequiredService<AuthenticationConfigurationStatus>().Configured,
+                "local authentication is enabled when PostgreSQL is configured without OIDC");
+            var authenticationOptions = localProvider.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+            Check(authenticationOptions.DefaultScheme == SocksDeckAuthenticationExtensions.PolicyScheme,
+                "local and OIDC authentication use the explicit scheme selector");
+            var cookie = localProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(SocksDeckAuthenticationExtensions.LocalCookieScheme);
+            Check(cookie.Cookie.Name == "__Host-SocksDeck.Session",
+                "local session uses a host-only prefixed cookie name");
+            Check(cookie.Cookie.HttpOnly, "local session cookie is HttpOnly");
+            Check(cookie.Cookie.SecurePolicy == CookieSecurePolicy.Always,
+                "local session cookie is always Secure");
+            Check(cookie.Cookie.SameSite == SameSiteMode.Strict,
+                "local session cookie uses SameSite Strict");
+            Check(cookie.ExpireTimeSpan == TimeSpan.FromHours(8),
+                "local session lifetime is bounded to eight hours");
         }
 
         var partialConfiguration = new ConfigurationBuilder()
