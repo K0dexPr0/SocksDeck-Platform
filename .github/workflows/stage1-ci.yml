@@ -60,7 +60,6 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'deploy/installer/windows/Test-PortAvailability.ps1'), [ref]$portTokens, [ref]$portErrors) | Out-Null
           if ($portErrors.Count -gt 0) { throw ($portErrors | Out-String) }
           ./tests/installer/Test-WindowsPortPreflight.ps1
-          ./deploy/installer/windows/Test-PortAvailability.ps1 -Ports @('tcp:49151') | Out-Null
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
