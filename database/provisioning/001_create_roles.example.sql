@@ -29,6 +29,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_proxy_configurator') THEN
         CREATE ROLE socksdeck_proxy_configurator NOLOGIN BYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_protocol_configurator') THEN
+        CREATE ROLE socksdeck_protocol_configurator NOLOGIN BYPASSRLS;
+    END IF;
 END
 $$;
 
@@ -40,12 +43,14 @@ ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_local_authenticator NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_proxy_configurator NOLOGIN BYPASSRLS;
+ALTER ROLE socksdeck_protocol_configurator NOLOGIN BYPASSRLS;
 GRANT socksdeck_runtime TO socksdeck_api;
 GRANT socksdeck_identity_resolver TO socksdeck_migrator;
 GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 GRANT socksdeck_agent_authenticator TO socksdeck_migrator;
 GRANT socksdeck_local_authenticator TO socksdeck_migrator;
 GRANT socksdeck_proxy_configurator TO socksdeck_migrator;
+GRANT socksdeck_protocol_configurator TO socksdeck_migrator;
 
 -- The database administrator must separately:
 -- 1. Create the dedicated SocksDeck database.
