@@ -239,6 +239,141 @@ if (authentication.Configured && persistence.Configured)
         Results.Ok(await nodes.ListAsync(tenant.DatabaseSession, cancellationToken)))
         .WithName("ListTenantNodes").WithTags("Nodes");
 
+    tenantApi.MapPost("/nodes/{nodeId:guid}/disable", async (
+        Guid nodeId,
+        NodeLifecycleRequest request,
+        TenantRequestContext tenant,
+        NodeLifecycleService lifecycle,
+        TenantMembershipResolver resolver,
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken) =>
+    {
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+        try
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                tenant.DatabaseSession, issuer, subject, cancellationToken);
+            var result = await lifecycle.DisableAsync(
+                tenant.DatabaseSession, actorId, nodeId, request.Reason, cancellationToken);
+            if (result is null) return Results.NotFound(new { error = "node_not_found" });
+            await tenant.DatabaseSession.CommitAsync(cancellationToken);
+            return Results.Ok(result);
+        }
+        catch (NodeLifecycleConflictException)
+        {
+            return Results.Conflict(new { error = "node_lifecycle_conflict" });
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "invalid_node_lifecycle_request" });
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "node_lifecycle_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "node_lifecycle_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .WithName("DisableTenantNode").WithTags("Nodes")
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+
+    tenantApi.MapPost("/nodes/{nodeId:guid}/enable", async (
+        Guid nodeId,
+        NodeLifecycleRequest request,
+        TenantRequestContext tenant,
+        NodeLifecycleService lifecycle,
+        TenantMembershipResolver resolver,
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken) =>
+    {
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+        try
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                tenant.DatabaseSession, issuer, subject, cancellationToken);
+            var result = await lifecycle.EnableAsync(
+                tenant.DatabaseSession, actorId, nodeId, request.Reason, cancellationToken);
+            if (result is null) return Results.NotFound(new { error = "node_not_found" });
+            await tenant.DatabaseSession.CommitAsync(cancellationToken);
+            return Results.Ok(result);
+        }
+        catch (NodeLifecycleConflictException)
+        {
+            return Results.Conflict(new { error = "node_lifecycle_conflict" });
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "invalid_node_lifecycle_request" });
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "node_lifecycle_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "node_lifecycle_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .WithName("EnableTenantNode").WithTags("Nodes")
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+
+    tenantApi.MapPost("/nodes/{nodeId:guid}/revoke", async (
+        Guid nodeId,
+        NodeLifecycleRequest request,
+        TenantRequestContext tenant,
+        NodeLifecycleService lifecycle,
+        TenantMembershipResolver resolver,
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken) =>
+    {
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+        try
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                tenant.DatabaseSession, issuer, subject, cancellationToken);
+            var result = await lifecycle.RevokeAsync(
+                tenant.DatabaseSession, actorId, nodeId, request.Reason, cancellationToken);
+            if (result is null) return Results.NotFound(new { error = "node_not_found" });
+            await tenant.DatabaseSession.CommitAsync(cancellationToken);
+            return Results.Ok(result);
+        }
+        catch (NodeLifecycleConflictException)
+        {
+            return Results.Conflict(new { error = "node_lifecycle_conflict" });
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "invalid_node_lifecycle_request" });
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "node_lifecycle_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "node_lifecycle_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .WithName("RevokeTenantNode").WithTags("Nodes")
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+
     tenantApi.MapPost("/nodes/enrollment-tokens", async (
         CreateNodeEnrollmentTokenRequest request,
         TenantRequestContext tenant,
