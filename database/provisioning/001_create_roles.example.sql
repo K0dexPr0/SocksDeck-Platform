@@ -26,6 +26,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_local_authenticator') THEN
         CREATE ROLE socksdeck_local_authenticator NOLOGIN BYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'socksdeck_proxy_configurator') THEN
+        CREATE ROLE socksdeck_proxy_configurator NOLOGIN BYPASSRLS;
+    END IF;
 END
 $$;
 
@@ -36,11 +39,13 @@ ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_local_authenticator NOLOGIN BYPASSRLS;
+ALTER ROLE socksdeck_proxy_configurator NOLOGIN BYPASSRLS;
 GRANT socksdeck_runtime TO socksdeck_api;
 GRANT socksdeck_identity_resolver TO socksdeck_migrator;
 GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 GRANT socksdeck_agent_authenticator TO socksdeck_migrator;
 GRANT socksdeck_local_authenticator TO socksdeck_migrator;
+GRANT socksdeck_proxy_configurator TO socksdeck_migrator;
 
 -- The database administrator must separately:
 -- 1. Create the dedicated SocksDeck database.
@@ -52,6 +57,6 @@ GRANT socksdeck_local_authenticator TO socksdeck_migrator;
 --    Its BYPASSRLS capability is restricted to the two SECURITY DEFINER resolver functions;
 --    it has only SELECT on tenant/membership tables and INSERT+SELECT on external identities.
 -- 7. Apply migrations 003–009 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
--- 8. Keep resolver/enroller/authenticator/local-authenticator roles NOLOGIN and never grant them to socksdeck_api.
+-- 8. Keep resolver/enroller/authenticator/local-authenticator and proxy-configurator roles NOLOGIN and never grant them to socksdeck_api.
 --    The local-authenticator role owns only the one-time owner-bootstrap function and receives
 --    only the table privileges required by that function. Agent roles retain their narrow scopes.
