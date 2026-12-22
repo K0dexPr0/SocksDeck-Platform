@@ -72,6 +72,7 @@ public static class PostgresSchemaReadiness
             AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_bootstrap_local_owner(uuid, uuid, character varying, character varying, character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_validate_local_session(uuid, character varying, character varying, uuid)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_enroll_agent_node(bytea, character varying, character varying, character varying, character varying, bytea, character varying)') IS NOT NULL
             AND (
                 SELECT count(*) = 2
@@ -178,9 +179,14 @@ public static class PostgresSchemaReadiness
             AND has_function_privilege('socksdeck_runtime',
                 to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)'), 'EXECUTE')
             AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_auth_bootstrap'), 'SELECT')
-            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'SELECT')
-            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'UPDATE')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'account_id', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'password_hash', 'UPDATE')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'security_stamp', 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'SELECT')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'INSERT')
+            AND NOT has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'password_hash', 'SELECT')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_validate_local_session(uuid, character varying, character varying, uuid)'), 'EXECUTE')
             AND has_function_privilege('socksdeck_runtime',
                 to_regprocedure('public.socksdeck_get_agent_identity(uuid)'), 'EXECUTE')
             AND has_function_privilege('socksdeck_runtime',
