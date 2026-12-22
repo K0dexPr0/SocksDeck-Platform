@@ -93,7 +93,7 @@ chmod 0700 "$TEMP_DIR"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client
+apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
 
@@ -233,6 +233,18 @@ bash "$SCRIPT_DIR/install-control-plane.sh" \
   --env-file "$TEMP_DIR/control-plane.env" \
   --postgres-root-cert "$TEMP_DIR/postgres-ca.crt"
 
+# Install the root-owned, per-request executor. It accepts only JSON operations
+# for the root-owned allowlist and invokes fixed systemctl argument vectors.
+install -d -o root -g root -m 0755 /usr/local/libexec
+install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py" \
+  /usr/local/libexec/socksdeck-hostctl-server.py
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example" \
+  /etc/socksdeck/managed-services.allowlist
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket" \
+  /etc/systemd/system/socksdeck-hostctl.socket
+install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example" \
+  /etc/systemd/system/socksdeck-hostctl@.service
+
 # Add a separate Caddy site file and preserve the existing main configuration.
 install -d -o root -g caddy -m 0750 /etc/caddy
 CADDY_MAIN="/etc/caddy/Caddyfile"
@@ -255,6 +267,7 @@ if ! caddy validate --config "$CADDY_MAIN" --adapter caddyfile; then
 fi
 
 systemctl daemon-reload
+systemctl enable --now socksdeck-hostctl.socket
 systemctl enable --now socksdeck-api.service
 for attempt in {1..30}; do
   if curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then break; fi
