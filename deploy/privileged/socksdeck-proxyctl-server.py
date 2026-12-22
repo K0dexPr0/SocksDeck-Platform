@@ -12,7 +12,7 @@ import tempfile
 
 MAX_REQUEST = 524288
 MAX_USERS = 1000
-CONFIG_DIR = "/etc/socksdeck"
+CONFIG_DIR = "/etc/socksdeck-proxy"
 CONFIG_PATH = CONFIG_DIR + "/3proxy.cfg"
 USERS_PATH = CONFIG_DIR + "/3proxy-users.cfg"
 DUMMY_HASH_PATH = CONFIG_DIR + "/.proxy-dummy-hash"
@@ -172,7 +172,7 @@ def apply_config(request):
         "maxconn 2048\n"
         "nscache 65536\n"
         "timeouts 1 5 30 60 180 1800 15 60\n"
-        "users $/etc/socksdeck/3proxy-users.cfg\n"
+        "users $/etc/socksdeck-proxy/3proxy-users.cfg\n"
         "auth strong\n"
         "allow *\n"
         f"socks -p{socks_port} -i0.0.0.0\n"
