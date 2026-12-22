@@ -295,7 +295,10 @@ public sealed class ProtocolEngineService
             """;
         Add(command, "expires_at", expiresAt.HasValue ? expiresAt.Value.ToUniversalTime() : DBNull.Value);
         Add(command, "id", protocolClientId);
-        return await ReadOneAsync(command, cancellationToken);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new KeyNotFoundException("Protocol client not found.");
+        return ReadClient(reader);
     }
 
     public async Task SetEnabledAsync(
