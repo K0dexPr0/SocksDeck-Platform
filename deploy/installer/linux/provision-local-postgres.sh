@@ -77,9 +77,8 @@ else
 fi
 
 systemctl enable --now postgresql
-runuser -u postgres -- psql --no-psqlrc -v ON_ERROR_STOP=1 -d postgres -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -qx 1 && {
-  echo "error=database_already_exists_refusing_to_modify" >&2; exit 4;
-} || true
+DB_EXISTS="$(runuser -u postgres -- psql --no-psqlrc -d postgres -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'")"
+[[ "$DB_EXISTS" != 1 ]] || { echo "error=database_already_exists_refusing_to_modify" >&2; exit 4; }
 for role in socksdeck_migrator socksdeck_runtime socksdeck_api socksdeck_identity_resolver socksdeck_agent_enroller socksdeck_agent_authenticator; do
   exists="$(runuser -u postgres -- psql --no-psqlrc -d postgres -Atqc "SELECT 1 FROM pg_roles WHERE rolname = '$role'")"
   [[ "$exists" != 1 ]] || { echo "error=database_role_already_exists:$role; refusing_to_reuse" >&2; exit 4; }
