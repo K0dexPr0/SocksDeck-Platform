@@ -50,7 +50,7 @@ internal static class TenantIsolationTests
             "https://id.example.test/", "user-alpha");
         Check(sameIdentity == identityA, "OIDC issuer/subject pair resolves to a stable identity across tenants");
 
-        await transaction.RollbackAsync();
+        await transaction.CommitAsync();
 
         await using var noContextConnection = await factory.OpenConnectionAsync();
         await using var noContextTransaction = await noContextConnection.BeginTransactionAsync();
@@ -60,7 +60,29 @@ internal static class TenantIsolationTests
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
-        Console.WriteLine("Tenant isolation integration tests passed (RLS, missing context, membership scoping, stable external identity).");
+        await using var crossTenantConnection = await factory.OpenConnectionAsync();
+        await using var crossTenantTransaction = await crossTenantConnection.BeginTransactionAsync();
+        await ExecuteAsync(crossTenantConnection, crossTenantTransaction, "SET LOCAL ROLE socksdeck_runtime;");
+        await SetTenantAsync(crossTenantConnection, crossTenantTransaction, tenantA);
+        var crossTenantWriteRejected = false;
+        try
+        {
+            await ExecuteAsync(crossTenantConnection, crossTenantTransaction, """
+                INSERT INTO socksdeck_tenant_memberships (tenant_id, identity_id, role, status)
+                VALUES (@tenant_id, @identity_id, 'viewer', 'active');
+                """, ("tenant_id", tenantB), ("identity_id", identityB));
+        }
+        catch (PostgresException exception) when (exception.SqlState == "42501")
+        {
+            crossTenantWriteRejected = true;
+        }
+        finally
+        {
+            await crossTenantTransaction.RollbackAsync();
+        }
+
+        Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
+        Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, missing context, stable external identity).");
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId)
