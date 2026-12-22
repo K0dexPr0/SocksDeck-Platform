@@ -138,7 +138,7 @@ BEGIN
 
     INSERT INTO public.socksdeck_tenants (tenant_id, slug, display_name, status)
     VALUES (gen_random_uuid(), p_tenant_slug, btrim(p_tenant_display_name), 'active')
-    RETURNING public.socksdeck_tenants.tenant_id INTO v_tenant_id;
+    RETURNING tenant_id INTO v_tenant_id;
 
     INSERT INTO public.socksdeck_external_identities (identity_id, issuer, subject)
     VALUES (p_identity_id, v_issuer, p_account_id::text);
