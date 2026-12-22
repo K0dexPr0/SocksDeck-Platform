@@ -1,5 +1,3 @@
-using SocksDeck.Api.Tenancy;
-
 namespace SocksDeck.Api.Tenancy;
 
 /// <summary>Request-scoped tenant context populated only by TenantContextMiddleware.</summary>
