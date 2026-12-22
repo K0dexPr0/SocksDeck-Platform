@@ -494,6 +494,8 @@ if (authentication.Configured && persistence.Configured)
     var tenantApi = app.MapGroup("/api/v1/tenant")
         .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
 
+    tenantApi.MapThreeProxyEndpoints();
+
     tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
     {
         tenantId = tenant.Membership.TenantId,
