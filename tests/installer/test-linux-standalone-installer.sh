@@ -12,10 +12,13 @@ mkdir -p "$PAYLOAD/wwwroot" "$PAYLOAD/deploy/installer/linux" \
   "$PAYLOAD/deploy/systemd" "$PAYLOAD/database/migrations" "$PAYLOAD/database/provisioning"
 printf '#!/bin/sh\nexit 0\n' > "$PAYLOAD/SocksDeck.Api"
 chmod 0755 "$PAYLOAD/SocksDeck.Api"
+printf '#!/bin/sh\nexit 0\n' > "$PAYLOAD/SocksDeck.Hostd"
+chmod 0755 "$PAYLOAD/SocksDeck.Hostd"
 cp "$ROOT/deploy/installer/linux/detect-platform.sh" \
    "$ROOT/deploy/installer/linux/check-resources.sh" \
    "$ROOT/deploy/installer/linux/check-ports.sh" "$PAYLOAD/deploy/installer/linux/"
-cp "$ROOT/deploy/systemd/socksdeck-api.service.example" "$PAYLOAD/deploy/systemd/"
+cp "$ROOT/deploy/systemd/socksdeck-api.service.example" \
+   "$ROOT/deploy/systemd/socksdeck-hostd.service.example" "$PAYLOAD/deploy/systemd/"
 cp "$ROOT/database/migrations/010_stage_2a_local_auth_bootstrap.sql" "$PAYLOAD/database/migrations/"
 cp "$ROOT/database/provisioning/001_create_roles.example.sql" "$PAYLOAD/database/provisioning/"
 
