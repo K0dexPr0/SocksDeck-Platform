@@ -997,7 +997,8 @@ function SdKeyQuit {
 function SdH($s) { if ($null -eq $s) { return '' }; [Net.WebUtility]::HtmlEncode([string]$s) }
 
 # ---------- compilacion del modulo C# (con degradacion elegante) ----------
-function SdInitNet {    try {
+function SdInitNet {
+    try {
         if (-not ('SdNet.Net' -as [type])) { Add-Type -TypeDefinition $SD.CSharp -ErrorAction Stop }
         $SD.NetOk = $true
     } catch {
@@ -1996,7 +1997,8 @@ function SdAddMenu {
             }
             SdAfterAdd @(SdAddEntries $items)
         }
-        default { SdWarn 'Opcion invalida.' }    }
+        default { SdWarn 'Opcion invalida.' }
+    }
 }
 function SdWizard {
     SdBanner
