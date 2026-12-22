@@ -36,5 +36,10 @@ assert.match(html, /id="local-login-form"/);
 assert.match(html, /id="bootstrap-form"/);
 assert.match(app, /getBootstrapStatus/);
 assert.match(app, /bootstrapLocalOwner/);
+assert.match(html, /id="host-services-card"/);
+assert.match(html, /id="host-services-body"/);
+assert.match(app, /\/api\/v1\/tenant\/host\/services/);
+assert.match(app, /makeHostActionButton/);
+assert.match(app, /sing-box\.service/);
 
 console.log("SocksDeck web panel security contract tests passed.");
