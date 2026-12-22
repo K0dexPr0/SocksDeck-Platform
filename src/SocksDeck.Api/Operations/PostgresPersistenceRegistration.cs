@@ -1,4 +1,5 @@
 using Npgsql;
+using SocksDeck.Api.Tenancy;
 
 namespace SocksDeck.Api.Operations;
 
@@ -59,6 +60,7 @@ public static class PostgresPersistenceServiceCollectionExtensions
         services.AddSingleton<ISocksDeckDbConnectionFactory, NpgsqlSocksDeckConnectionFactory>();
         services.AddSingleton<IServiceOperationApprovalStore, PostgresServiceOperationApprovalStore>();
         services.AddSingleton<IServiceOperationAuditWriter, PostgresServiceOperationAuditWriter>();
+        services.AddSingleton<TenantMembershipResolver>();
         services.AddSingleton(new PostgresPersistenceStatus(true));
         return services;
     }
