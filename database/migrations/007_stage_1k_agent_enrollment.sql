@@ -1,11 +1,15 @@
 -- Stage 1K: enroll an agent atomically using a single-use token and an ECDSA public key.
+-- socksdeck:statement
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+-- socksdeck:statement
 ALTER TABLE socksdeck_nodes
     ADD COLUMN IF NOT EXISTS agent_public_key_spki BYTEA NULL,
     ADD COLUMN IF NOT EXISTS agent_key_fingerprint VARCHAR(64) NULL;
 
+-- socksdeck:statement
 ALTER TABLE socksdeck_nodes
     DROP CONSTRAINT IF EXISTS ck_socksdeck_node_agent_key_pair;
+-- socksdeck:statement
 ALTER TABLE socksdeck_nodes
     ADD CONSTRAINT ck_socksdeck_node_agent_key_pair
     CHECK (
@@ -18,10 +22,12 @@ ALTER TABLE socksdeck_nodes
          AND translate(agent_key_fingerprint, '0123456789abcdef', repeat(' ', 16)) = repeat(' ', 64))
     );
 
+-- socksdeck:statement
 CREATE UNIQUE INDEX IF NOT EXISTS ux_socksdeck_nodes_agent_key_fingerprint
     ON socksdeck_nodes (agent_key_fingerprint)
     WHERE agent_key_fingerprint IS NOT NULL;
 
+-- socksdeck:statement
 CREATE OR REPLACE FUNCTION socksdeck_enroll_agent_node(
     p_token_hash BYTEA,
     p_node_name VARCHAR(128),
@@ -104,20 +110,29 @@ SELECT created.node_id, created.tenant_id
   JOIN audited ON audited.resource_id = created.node_id
 $$;
 
+-- socksdeck:statement
 REVOKE ALL ON FUNCTION socksdeck_enroll_agent_node(
     BYTEA, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BYTEA, VARCHAR
 ) FROM PUBLIC;
 
+-- socksdeck:statement
 GRANT USAGE ON SCHEMA public TO socksdeck_agent_enroller;
+-- socksdeck:statement
 GRANT SELECT, UPDATE ON TABLE socksdeck_node_enrollment_tokens TO socksdeck_agent_enroller;
+-- socksdeck:statement
 GRANT INSERT ON TABLE socksdeck_nodes TO socksdeck_agent_enroller;
+-- socksdeck:statement
 GRANT INSERT ON TABLE socksdeck_tenant_audit TO socksdeck_agent_enroller;
+-- socksdeck:statement
 GRANT CREATE ON SCHEMA public TO socksdeck_agent_enroller;
+-- socksdeck:statement
 ALTER FUNCTION socksdeck_enroll_agent_node(
     BYTEA, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BYTEA, VARCHAR
 ) OWNER TO socksdeck_agent_enroller;
+-- socksdeck:statement
 REVOKE CREATE ON SCHEMA public FROM socksdeck_agent_enroller;
 
+-- socksdeck:statement
 GRANT EXECUTE ON FUNCTION socksdeck_enroll_agent_node(
     BYTEA, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BYTEA, VARCHAR
 ) TO socksdeck_runtime;
