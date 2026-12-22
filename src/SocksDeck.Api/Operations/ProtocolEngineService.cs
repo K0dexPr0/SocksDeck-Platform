@@ -285,7 +285,7 @@ public sealed class ProtocolEngineService
         command.Transaction = session.Transaction;
         command.CommandText = """
             SELECT engine, protocol, display_name, client_name,
-                   credential_protected, is_enabled, expires_at
+                   credential_protected, is_enabled, expires_at, created_at, last_rotated_at
               FROM public.socksdeck_get_protocol_client_credential(@id);
             """;
         Add(command, "id", protocolClientId);
@@ -302,9 +302,11 @@ public sealed class ProtocolEngineService
         if (!enabled || (expiry.HasValue && expiry.Value <= DateTimeOffset.UtcNow))
             throw new InvalidOperationException("Protocol client is disabled or expired.");
         var credential = _protector.Unprotect(protectedCredential);
+        var createdAt = reader.GetFieldValue<DateTimeOffset>(7);
+        var lastRotatedAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8);
         var record = new ProtocolClientRecord(
             protocolClientId, engine, protocol, displayName, clientName,
-            enabled, expiry, DateTimeOffset.MinValue, null);
+            enabled, expiry, createdAt, lastRotatedAt);
         var runtime = await ReconcileAsync(cancellationToken);
         return new ProtocolClientShareLink(record, BuildShareLink(record, credential, runtime));
     }
@@ -384,7 +386,8 @@ public sealed class ProtocolEngineService
             SELECT protocol_client_id, engine, protocol, display_name, client_name,
                    is_enabled, expires_at, created_at, last_rotated_at
               FROM public.socksdeck_protocol_clients
-             WHERE protocol_client_id = @id;
+             WHERE protocol_client_id = @id
+             FOR UPDATE;
             """;
         Add(command, "id", id);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
