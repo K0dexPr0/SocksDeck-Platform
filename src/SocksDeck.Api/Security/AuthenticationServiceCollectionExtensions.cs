@@ -90,9 +90,12 @@ public static class SocksDeckAuthenticationExtensions
                 options.ForwardDefaultSelector = context =>
                 {
                     var authorization = context.Request.Headers.Authorization.ToString();
-                    if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                    if (hasAuthority &&
+                        authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                         return JwtBearerDefaults.AuthenticationScheme;
-                    return LocalCookieScheme;
+                    return localAuthenticationConfigured
+                        ? LocalCookieScheme
+                        : JwtBearerDefaults.AuthenticationScheme;
                 };
             });
 
