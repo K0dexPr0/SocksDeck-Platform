@@ -126,6 +126,7 @@ jobs:
           cp docs/operations/stage-1v-control-plane-installation.md out/api/
           cp docs/operations/stage-2b-standalone-vps-installation.md out/api/
           cp docs/operations/stage-2c-host-service-management.md out/api/
+          cp docs/operations/stage-2d-3proxy-engine.md out/api/
           cp docs/security/stage-1w-node-telemetry.md out/api/
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
