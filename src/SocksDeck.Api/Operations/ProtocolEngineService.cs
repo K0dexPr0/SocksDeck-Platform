@@ -303,7 +303,7 @@ public sealed class ProtocolEngineService
             throw new InvalidOperationException("Protocol client is disabled or expired.");
         var credential = _protector.Unprotect(protectedCredential);
         var createdAt = reader.GetFieldValue<DateTimeOffset>(7);
-        var lastRotatedAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8);
+        DateTimeOffset? lastRotatedAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8);
         var record = new ProtocolClientRecord(
             protocolClientId, engine, protocol, displayName, clientName,
             enabled, expiry, createdAt, lastRotatedAt);
