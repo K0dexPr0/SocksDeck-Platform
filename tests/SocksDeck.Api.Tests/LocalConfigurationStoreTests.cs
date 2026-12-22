@@ -14,6 +14,8 @@ public static class LocalConfigurationStoreTests
         {
             await SavesAndLoadsVersionedConfiguration(root);
             await CreatesBackupAndUsesAtomicReplacement(root);
+            await CreatesVerifiedRecoveryBackupAndRestoresAtomically(root);
+            await RejectsRecoveryBackupWithWrongFingerprintWithoutChangingConfiguration(root);
             await MigratesLegacyVersionZero(root);
             await RejectsUnknownSchemaVersion(root);
             await RejectsRelativeDataDirectory(root);
@@ -56,6 +58,49 @@ public static class LocalConfigurationStoreTests
             "Atomic replacement must publish the new configuration.");
         Assert(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any(),
             "Temporary files must be cleaned after a successful write.");
+    }
+
+    private static async Task CreatesVerifiedRecoveryBackupAndRestoresAtomically(string root)
+    {
+        var path = Path.Combine(root, "recovery", "config.json");
+        var store = new LocalConfigurationStore(path);
+        var original = NewConfiguration(Path.Combine(root, "recovery-original-data"));
+        var replacement = NewConfiguration(Path.Combine(root, "recovery-replacement-data"));
+
+        await store.SaveAsync(original);
+        var backup = await store.CreateRecoveryBackupAsync();
+        Assert(backup.ContentSha256.Length == 64, "Recovery backup must return a SHA-256 fingerprint.");
+        Assert(File.Exists(path + ".recovery"), "Recovery backup must use the fixed recovery path.");
+
+        await store.SaveAsync(replacement);
+        var restore = await store.RestoreRecoveryBackupAsync(backup.ContentSha256);
+        var loaded = await store.LoadAsync();
+
+        Assert(loaded.Configuration == original, "Recovery must restore the exact original configuration.");
+        Assert(restore.RestoredContentSha256 == backup.ContentSha256, "Restore must report the verified payload fingerprint.");
+        Assert(restore.PreRestoreContentSha256 is { Length: 64 }, "The replaced configuration fingerprint must be retained.");
+        Assert(File.Exists(path + ".pre-restore"), "The pre-restore configuration must be preserved.");
+        Assert(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any(),
+            "Temporary files must be cleaned after recovery.");
+    }
+
+    private static async Task RejectsRecoveryBackupWithWrongFingerprintWithoutChangingConfiguration(string root)
+    {
+        var path = Path.Combine(root, "recovery-integrity", "config.json");
+        var store = new LocalConfigurationStore(path);
+        var original = NewConfiguration(Path.Combine(root, "integrity-original-data"));
+        var replacement = NewConfiguration(Path.Combine(root, "integrity-replacement-data"));
+
+        await store.SaveAsync(original);
+        await store.CreateRecoveryBackupAsync();
+        await store.SaveAsync(replacement);
+
+        await AssertThrows<InvalidDataException>(
+            () => store.RestoreRecoveryBackupAsync(new string('0', 64)),
+            "Recovery must reject a mismatched expected fingerprint.");
+
+        Assert((await store.LoadAsync()).Configuration == replacement,
+            "A failed recovery integrity check must not change the active configuration.");
     }
 
     private static async Task MigratesLegacyVersionZero(string root)
