@@ -197,7 +197,10 @@ public static class LocalAuthenticationEndpointExtensions
             new Claim(SocksDeckAuthenticationExtensions.LocalSessionStartedClaim, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new Claim(ClaimTypes.NameIdentifier, accountId.ToString("D")),
             new Claim(ClaimTypes.Email, email),
-            new Claim(ClaimTypes.Name, email)
+            new Claim(ClaimTypes.Name, email),
+            new Claim(SocksDeckAuthenticationExtensions.PlatformHostReadClaim, "true"),
+            new Claim(SocksDeckAuthenticationExtensions.PlatformHostServicesReadClaim, "true"),
+            new Claim(SocksDeckAuthenticationExtensions.PlatformHostServicesManageClaim, "true")
         ], SocksDeckAuthenticationExtensions.LocalCookieScheme);
     }
 
