@@ -23,6 +23,6 @@ assert.match(auth, /X-SocksDeck-Tenant/);
 assert.match(app, /textContent/);
 assert.doesNotMatch(app, /innerHTML/, "untrusted API values must not be inserted as HTML");
 assert.match(app, /nodes\/enrollment-tokens/);
-assert.match(app, /\/revoke/);
+assert.match(app, /action: "revoke"/);
 
 console.log("SocksDeck web panel security contract tests passed.");
