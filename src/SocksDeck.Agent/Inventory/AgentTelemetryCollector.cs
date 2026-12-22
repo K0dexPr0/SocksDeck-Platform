@@ -28,8 +28,8 @@ public sealed record AgentTelemetrySnapshot(
 public sealed class AgentTelemetryCollector
 {
     private static readonly string[] SystemctlPaths = ["/usr/bin/systemctl", "/bin/systemctl"];
-    private const int MaximumDisks = 16;
-    private const int MaximumRunningServices = 100;
+    private const int MaximumDisks = 8;
+    private const int MaximumRunningServices = 40;
 
     public async Task<AgentTelemetrySnapshot> CollectAsync(CancellationToken cancellationToken = default)
     {
