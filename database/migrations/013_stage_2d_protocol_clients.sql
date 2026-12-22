@@ -106,7 +106,9 @@ RETURNS TABLE (
     client_name VARCHAR(112),
     credential_protected VARCHAR(4096),
     is_enabled BOOLEAN,
-    expires_at TIMESTAMPTZ
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ,
+    last_rotated_at TIMESTAMPTZ
 )
 LANGUAGE sql
 STABLE
@@ -114,7 +116,8 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
     SELECT p.engine, p.protocol, p.display_name, p.client_name,
-           p.credential_protected, p.is_enabled, p.expires_at
+           p.credential_protected, p.is_enabled, p.expires_at,
+           p.created_at, p.last_rotated_at
       FROM public.socksdeck_protocol_clients AS p
      WHERE p.protocol_client_id = p_protocol_client_id
        AND p.tenant_id = NULLIF(current_setting('socksdeck.tenant_id', TRUE), '')::uuid;
