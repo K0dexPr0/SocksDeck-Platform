@@ -18,7 +18,7 @@ assert.match(auth, /crypto\.subtle\.verify/);
 assert.match(auth, /claims\.nonce !== expectedNonce/);
 assert.match(auth, /claims\.iat/);
 assert.doesNotMatch(auth, /offline_access/);
-assert.doesNotMatch(auth, /sessionStorage\\.setItem\\([\"']accessToken/);
+assert.doesNotMatch(auth, /sessionStorage\.setItem\(["']accessToken/);
 assert.match(auth, /claims\.iss !== document\.issuer/);
 assert.match(auth, /audiences\.includes\(config\.clientId\)/);
 assert.match(app, /\/api\/v1\/me\/tenants/);
