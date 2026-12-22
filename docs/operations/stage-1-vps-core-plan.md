@@ -37,11 +37,12 @@ The loopback binding is temporary for development. The eventual installed produc
 
 ## Stage 1C — VPS host inventory and local state
 
-- Define versioned, validated application configuration.
-- Add read-only Linux host inventory: OS, architecture, CPU, memory, disk, network interfaces, systemd and relevant service state.
-- Inspect service status using fixed executable paths and argument arrays.
-- Exclude secrets and sensitive environment values from diagnostics.
-- Test missing tools, permission errors, malformed output and unsupported OS versions.
+- [x] Add a read-only host inventory API for hostname, OS/distribution, architecture, logical CPU count, memory, ready disks, network-interface metadata and running systemd services when available.
+- [x] Inspect systemd using a fixed executable and fixed argument list; no shell or user-supplied command input.
+- [x] Exclude IP/MAC addresses, environment values, credentials, private keys and service environment data.
+- [x] Bound systemd inspection to a three-second timeout and 500 returned services.
+- [x] Add Linux/Windows CI coverage for inventory invariants.
+- [ ] Run the collector against the contracted Ubuntu VPS after the remote access and approval procedure is ready; no VPS changes are required for this read-only check.
 
 ## Stage 1D — Safe local service operations
 
