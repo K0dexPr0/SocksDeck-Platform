@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.socksdeck_proxy_users (
     proxy_username VARCHAR(96) NOT NULL UNIQUE
         CHECK (proxy_username ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{2,95}$'),
     password_hash VARCHAR(256) NOT NULL
-        CHECK (password_hash ~ '^CR:\\$3\\$[a-f0-9]{32}\\$[A-Za-z0-9+/=]{20,160}$'),
+        CHECK (password_hash ~ '^CR:\$3\$[a-f0-9]{32}\$[A-Za-z0-9+/=]{20,160}$'),
     is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     expires_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
