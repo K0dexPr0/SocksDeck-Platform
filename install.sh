@@ -117,14 +117,15 @@ command -v systemctl >/dev/null 2>&1 || fail "systemd_required" 3
 SYSTEM_STATE="$(systemctl is-system-running 2>/dev/null || true)"
 [[ "$SYSTEM_STATE" == "running" || "$SYSTEM_STATE" == "degraded" ]] || fail "systemd_not_active" 3
 
-for path in "$PREFIX" "$CONFIG_DIR" "$PG_CERT_DIR" "/etc/systemd/system/socksdeck-api.service" "/etc/caddy/socksdeck"; do
+for path in "$PREFIX" "/opt/socksdeck-hostd" "$CONFIG_DIR" "$PG_CERT_DIR" "/etc/systemd/system/socksdeck-api.service" "/etc/systemd/system/socksdeck-hostd.service" "/etc/caddy/socksdeck"; do
   [[ ! -e "$path" ]] || fail "existing_path_refusing_to_overwrite:$path" 4
 done
 if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" postgres 2>/dev/null | grep -qx 1; then
   fail "database_already_exists_refusing_to_reuse"
 fi
-if getent passwd "$SERVICE_USER" >/dev/null || getent group "$SERVICE_GROUP" >/dev/null; then
-  fail "service_account_already_exists_refusing_to_reuse"
+if getent passwd "$SERVICE_USER" >/dev/null || getent group "$SERVICE_GROUP" >/dev/null ||
+   getent group socksdeck-hostd >/dev/null; then
+  fail "service_account_or_hostd_group_already_exists_refusing_to_reuse"
 fi
 
 if [[ "$ASSUME_YES" -ne 1 ]]; then
@@ -317,6 +318,7 @@ for attempt in $(seq 1 15); do
   sleep 1
 done
 [[ -S /run/socksdeck-hostd/control.sock ]] || fail "hostd_socket_not_ready"
+systemctl is-active --quiet socksdeck-hostd.service || fail "hostd_service_not_active"
 systemctl enable --now socksdeck-api.service
 systemctl enable caddy
 systemctl reload caddy || systemctl restart caddy
