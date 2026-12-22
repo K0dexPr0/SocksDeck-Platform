@@ -138,7 +138,7 @@ apt-get install -y 3proxy
 THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
 dpkg --compare-versions "$THREEPROXY_VERSION" ge "1.0.6" || \
   fail "3proxy_1.0.6_or_newer_required_for_BLAKE2b_password_hashes" 3
-ARCH="$(printf '%s\\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
+ARCH="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
 bash "$SCRIPT_DIR/install-protocol-engines.sh" "$ARCH"
 
 THREEPROXY_BIN="$(command -v 3proxy || true)"
