@@ -140,7 +140,7 @@ public static class AgentCommandDispatcher
 
     private static int Recover(string[] args, AgentKeyStore keyStore, AgentStateStore stateStore)
     {
-        if (args.Length != 3)
+        if (args.Length is not (3 or 4))
         {
             PrintHelp();
             return 64;
@@ -152,12 +152,15 @@ public static class AgentCommandDispatcher
         var serverUri = ValidateServerUri(args[1]);
         if (!Guid.TryParseExact(args[2], "D", out var nodeId) || nodeId == Guid.Empty)
             throw new ArgumentException("Node ID must be a valid UUID in D format.");
+        var nodeName = args.Length == 4 ? args[3] : "recovered-node";
+        if (!IsValidNodeName(nodeName))
+            throw new ArgumentException("Recovered node name is invalid.");
 
         using var key = keyStore.LoadPrivateKey();
         stateStore.Save(new AgentState(
             serverUri.GetLeftPart(UriPartial.Authority) + "/",
             nodeId,
-            "recovered-node",
+            nodeName,
             GetPlatform(),
             GetArchitecture(),
             GetAgentVersion()));
@@ -294,7 +297,7 @@ public static class AgentCommandDispatcher
         Console.WriteLine("SocksDeck Agent");
         Console.WriteLine("  SocksDeck.Agent enroll <https-control-plane-url> <node-name>");
         Console.WriteLine("      Reads the one-time enrollment token from hidden terminal input or stdin.");
-        Console.WriteLine("  SocksDeck.Agent recover <https-control-plane-url> <node-id>");
+        Console.WriteLine("  SocksDeck.Agent recover <https-control-plane-url> <node-id> [node-name]");
         Console.WriteLine("      Rebuilds local state after an enrollment response was lost; existing private key required.");
         Console.WriteLine("  SocksDeck.Agent status");
         Console.WriteLine("  SocksDeck.Agent run");
