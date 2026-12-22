@@ -18,8 +18,14 @@ public sealed record HostServiceResponse(
     HostServiceStatus? Service = null,
     IReadOnlyList<HostServiceStatus>? Services = null);
 
+public sealed record HostProxyListener(string Protocol, string ListenAddress, int Port);
+public sealed record HostProxyClient(
+    string Username, string PasswordHash, bool AllowSocks5, bool AllowHttpConnect,
+    long CounterIndex, long? DailyQuotaMb);
+
 public sealed class HostdClient(IConfiguration configuration)
 {
+    private const int MaximumRequestBytes = 256 * 1024;
     private const int MaximumResponseBytes = 16 * 1024;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(18);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -66,8 +72,16 @@ public sealed class HostdClient(IConfiguration configuration)
         string operation, string unit, CancellationToken cancellationToken = default) =>
         SendAsync(operation, unit, cancellationToken);
 
+    public Task<HostServiceResponse> Apply3ProxyConfigAsync(
+        IReadOnlyList<HostProxyListener> listeners,
+        IReadOnlyList<HostProxyClient> clients,
+        CancellationToken cancellationToken = default) =>
+        SendAsync("apply3proxy", null, cancellationToken, listeners, clients);
+
     private async Task<HostServiceResponse> SendAsync(
-        string operation, string? unit, CancellationToken cancellationToken)
+        string operation, string? unit, CancellationToken cancellationToken,
+        IReadOnlyList<HostProxyListener>? listeners = null,
+        IReadOnlyList<HostProxyClient>? clients = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(RequestTimeout);
@@ -77,8 +91,8 @@ public sealed class HostdClient(IConfiguration configuration)
         await using var stream = new NetworkStream(socket, ownsSocket: false);
 
         var request = JsonSerializer.SerializeToUtf8Bytes(
-            new HostdRequest(operation, unit), JsonOptions);
-        if (request.Length > 4096)
+            new HostdRequest(operation, unit, listeners, clients), JsonOptions);
+        if (request.Length > MaximumRequestBytes)
             throw new InvalidOperationException("The host operation request exceeds its size limit.");
 
         var requestLine = new byte[request.Length + 1];
@@ -108,5 +122,8 @@ public sealed class HostdClient(IConfiguration configuration)
         return response ?? throw new IOException("The host operations broker returned an empty response.");
     }
 
-    private sealed record HostdRequest(string Operation, string? Unit);
+    private sealed record HostdRequest(
+        string Operation, string? Unit,
+        IReadOnlyList<HostProxyListener>? Listeners,
+        IReadOnlyList<HostProxyClient>? Clients);
 }
