@@ -74,8 +74,12 @@ systemctl is-system-running >/dev/null 2>&1 || {
 }
 [[ ! -e "$UNIT" && ! -e "$PREFIX" ]] || { echo "error=existing_control_plane_installation; refusing_to_overwrite" >&2; exit 4; }
 # Detect conflicting configuration before creating users or copying binaries.
-if [[ -e "$ENV_DEST" ]] && ! cmp -s "$ENV_SOURCE" "$ENV_DEST"; then
-  echo "error=existing_control_plane_env_differs_refusing_overwrite" >&2; exit 4
+if [[ -e "$ENV_DEST" ]]; then
+  EXISTING_DB_LINE="$(grep -E '^[[:space:]]*SocksDeck__Database__ConnectionString=' "$ENV_DEST" || true)"
+  NEW_DB_LINE="$(grep -E '^[[:space:]]*SocksDeck__Database__ConnectionString=' "$ENV_SOURCE" || true)"
+  [[ -n "$EXISTING_DB_LINE" && "$EXISTING_DB_LINE" == "$NEW_DB_LINE" ]] || {
+    echo "error=existing_database_connection_differs_refusing_overwrite" >&2; exit 4;
+  }
 fi
 if [[ -e "$CA_DEST" ]] && ! cmp -s "$CA_SOURCE" "$CA_DEST"; then
   echo "error=existing_postgres_ca_differs_refusing_overwrite" >&2; exit 4
@@ -107,11 +111,7 @@ chown -R root:root "$PREFIX"
 chmod 0755 "$PREFIX/SocksDeck.Api"
 chown root:socksdeck-api "$CONFIG_DIR"
 chmod 0750 "$CONFIG_DIR"
-if [[ -e "$ENV_DEST" ]]; then
-  cmp -s "$ENV_SOURCE" "$ENV_DEST" || { echo "error=existing_control_plane_env_differs_refusing_overwrite" >&2; exit 4; }
-else
-  install -o root -g socksdeck-api -m 0640 "$ENV_SOURCE" "$ENV_DEST"
-fi
+install -o root -g socksdeck-api -m 0640 "$ENV_SOURCE" "$ENV_DEST"
 if [[ -e "$CA_DEST" ]]; then
   cmp -s "$CA_SOURCE" "$CA_DEST" || { echo "error=existing_postgres_ca_differs_refusing_overwrite" >&2; exit 4; }
 else
