@@ -32,6 +32,7 @@ try
     PostgresPersistenceRegistrationTests.Run();
     AuthenticationRegistrationTests.Run();
     LocalAuthenticationInputValidatorTests.Run();
+    ProtocolEngineServiceTests.Run();
     await HostServiceManagerTests.RunAsync();
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
