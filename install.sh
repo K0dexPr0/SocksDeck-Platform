@@ -128,6 +128,9 @@ done
 if runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" postgres 2>/dev/null | grep -qx 1; then
   fail "database_already_exists_refusing_to_reuse"
 fi
+if dpkg-query -W -f='${Status}' 3proxy 2>/dev/null | grep -q 'install ok installed'; then
+  fail "3proxy_package_already_installed_refusing_to_reuse"
+fi
 if getent passwd "$SERVICE_USER" >/dev/null || getent group "$SERVICE_GROUP" >/dev/null ||
    getent group socksdeck-hostd >/dev/null || getent passwd socksdeck-proxy >/dev/null ||
    getent group socksdeck-proxy >/dev/null; then
