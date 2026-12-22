@@ -1,0 +1,135 @@
+using System.Security.Cryptography;
+using System.Text;
+using Npgsql;
+using SocksDeck.Api.Operations;
+
+namespace SocksDeck.Api.Tests;
+
+internal static class PostgresServiceOperationStoreTests
+{
+    public static async Task RunIfConfiguredAsync()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("SOCKSDECK_TEST_POSTGRES");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            Console.WriteLine("SKIP: PostgreSQL integration tests (SOCKSDECK_TEST_POSTGRES is not configured).");
+            return;
+        }
+
+        var factory = new TestConnectionFactory(connectionString);
+        await ResetDatabaseAsync(factory);
+        var approvals = new PostgresServiceOperationApprovalStore(factory);
+        var audit = new PostgresServiceOperationAuditWriter(factory);
+        var now = DateTimeOffset.UtcNow;
+
+        var approval = NewApproval(now);
+        Check(await approvals.TryCreateAsync(approval), "PostgreSQL creates a valid approval");
+        Check(!await approvals.TryCreateAsync(approval), "PostgreSQL rejects duplicate approval");
+        Check(!await approvals.TryConsumeAsync(approval.ApprovalId, new string('B', 64), DateTimeOffset.UtcNow),
+            "PostgreSQL rejects a mismatched approval binding");
+
+        var concurrentApproval = NewApproval(DateTimeOffset.UtcNow);
+        Check(await approvals.TryCreateAsync(concurrentApproval), "PostgreSQL creates concurrent-consumption fixture");
+        var consumeAt = DateTimeOffset.UtcNow;
+        var consumeResults = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ =>
+            approvals.TryConsumeAsync(concurrentApproval.ApprovalId, concurrentApproval.BindingSha256, consumeAt)));
+        Check(consumeResults.Count(result => result) == 1,
+            "PostgreSQL permits exactly one concurrent approval consumer");
+
+        var expired = NewApproval(DateTimeOffset.UtcNow.AddMinutes(-20), TimeSpan.FromMinutes(5));
+        Check(await approvals.TryCreateAsync(expired), "PostgreSQL stores an expired approval fixture");
+        Check(!await approvals.TryConsumeAsync(expired.ApprovalId, expired.BindingSha256, DateTimeOffset.UtcNow),
+            "PostgreSQL rejects expired approvals");
+
+        var events = Enumerable.Range(0, 12).Select(index => NewAuditEvent(index)).ToArray();
+        await Task.WhenAll(events.Select(item => audit.AppendAsync(item)));
+        await VerifyAuditChainAsync(factory, events.Length);
+
+        Console.WriteLine("PostgreSQL integration tests passed (migration, uniqueness, expiry, binding, atomic single-use concurrency, serialized audit chain).");
+    }
+
+    private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using (var reset = connection.CreateCommand())
+        {
+            reset.CommandText = """
+                DROP TABLE IF EXISTS socksdeck_operation_audit CASCADE;
+                DROP TABLE IF EXISTS socksdeck_operation_approvals CASCADE;
+                """;
+            await reset.ExecuteNonQueryAsync();
+        }
+
+        var migrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "001_stage_1d_operation_security.sql");
+        if (!File.Exists(migrationPath))
+            throw new FileNotFoundException("PostgreSQL migration file was not found.", migrationPath);
+        await using var migration = connection.CreateCommand();
+        migration.CommandText = await File.ReadAllTextAsync(migrationPath);
+        await migration.ExecuteNonQueryAsync();
+    }
+
+    private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
+    {
+        var planId = Guid.NewGuid();
+        return new ServiceOperationApproval(
+            Guid.NewGuid(), planId, "socksdeck-api.service", ServiceOperation.Restart,
+            new string('A', 64), new string('C', 64), "integration-test-actor",
+            createdAt, createdAt.Add(lifetime ?? TimeSpan.FromMinutes(10)));
+    }
+
+    private static ServiceOperationAuditEvent NewAuditEvent(int index) =>
+        new(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMilliseconds(index), "integration-test-actor",
+            "operation.test", Guid.NewGuid(), null, "socksdeck-api.service", ServiceOperation.Restart,
+            new string('A', 64), new string('C', 64), "accepted", $"test-{index}");
+
+    private static async Task VerifyAuditChainAsync(TestConnectionFactory factory, int expectedCount)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT previous_event_sha256, event_sha256, payload_json::text
+              FROM socksdeck_operation_audit
+             ORDER BY sequence_id;
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        var previous = new string('0', 64);
+        var count = 0;
+        while (await reader.ReadAsync())
+        {
+            var storedPrevious = reader.GetString(0);
+            var storedHash = reader.GetString(1);
+            var canonicalPayload = reader.GetString(2);
+            var expectedHash = Convert.ToHexString(SHA256.HashData(
+                Encoding.UTF8.GetBytes(previous + "\n" + canonicalPayload)));
+            Check(storedPrevious == previous, $"Audit event {count + 1} links to its predecessor");
+            Check(storedHash == expectedHash, $"Audit event {count + 1} hash matches canonical JSONB payload");
+            previous = storedHash;
+            count++;
+        }
+        Check(count == expectedCount, "PostgreSQL persists every concurrent audit event");
+    }
+
+    private static void Check(bool condition, string description)
+    {
+        if (!condition) throw new InvalidOperationException($"PostgreSQL integration test failed: {description}.");
+    }
+
+    private sealed class TestConnectionFactory(string connectionString) : ISocksDeckDbConnectionFactory
+    {
+        public async Task<System.Data.Common.DbConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
+        {
+            var connection = new NpgsqlConnection(connectionString);
+            try
+            {
+                await connection.OpenAsync(cancellationToken);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
+    }
+}
