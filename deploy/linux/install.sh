@@ -32,16 +32,16 @@ EOF
 }
 
 rollback() {
-  local status=$?
+  local status="$1"
   if [[ "$SUCCESS" -eq 1 || "$status" -eq 0 ]]; then
-    return
+    return 0
   fi
 
   echo "Installation failed; rolling back files created by this run." >&2
-  if [[ -n "$STAGING_DIR" && -e "$STAGING_DIR" ]]; then rm -rf -- "$STAGING_DIR"; fi
-  if [[ "$CREATED_UNIT" -eq 1 ]]; then rm -f -- "$UNIT_PATH"; fi
-  if [[ "$CREATED_INSTALL" -eq 1 ]]; then rm -rf -- "$INSTALL_DIR"; fi
-  if [[ "$CREATED_DATA" -eq 1 ]]; then rm -rf -- "$DATA_DIR"; fi
+  if [[ -n "$STAGING_DIR" && -e "$STAGING_DIR" ]]; then rm -rf -- "$STAGING_DIR" || true; fi
+  if [[ "$CREATED_UNIT" -eq 1 ]]; then rm -f -- "$UNIT_PATH" || true; fi
+  if [[ "$CREATED_INSTALL" -eq 1 ]]; then rm -rf -- "$INSTALL_DIR" || true; fi
+  if [[ "$CREATED_DATA" -eq 1 ]]; then rm -rf -- "$DATA_DIR" || true; fi
   if [[ "$DATA_PREEXISTED" -eq 0 && "$CREATED_USER" -eq 1 ]]; then userdel "$SERVICE_USER" >/dev/null 2>&1 || true; fi
   if [[ "$DATA_PREEXISTED" -eq 0 && "$CREATED_GROUP" -eq 1 ]]; then groupdel "$SERVICE_GROUP" >/dev/null 2>&1 || true; fi
   local systemd_state=""
@@ -51,8 +51,15 @@ rollback() {
       running|degraded|starting|maintenance) systemctl daemon-reload >/dev/null 2>&1 || true ;;
     esac
   fi
+  return 0
 }
-trap rollback EXIT
+on_exit() {
+  local status="$?"
+  trap - EXIT
+  rollback "$status"
+  exit "$status"
+}
+trap on_exit EXIT
 trap 'exit 130' INT TERM
 
 while [[ $# -gt 0 ]]; do
