@@ -114,6 +114,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("PostgreSQL migration file was not found.", migrationPath);
         await using var migration = connection.CreateCommand();
         migration.CommandText = await File.ReadAllTextAsync(migrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 001...");
         await migration.ExecuteNonQueryAsync();
 
         var tenantMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -122,6 +123,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Tenant isolation migration file was not found.", tenantMigrationPath);
         await using var tenantMigration = connection.CreateCommand();
         tenantMigration.CommandText = await File.ReadAllTextAsync(tenantMigrationPath);
+        Console.WriteLine("Applying PostgreSQL tenant migrations 003-004...");
         await tenantMigration.ExecuteNonQueryAsync();
 
         var membershipMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -138,6 +140,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Node registry migration file was not found.", nodeMigrationPath);
         await using var nodeMigration = connection.CreateCommand();
         nodeMigration.CommandText = await File.ReadAllTextAsync(nodeMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 005...");
         await nodeMigration.ExecuteNonQueryAsync();
 
         var enrollmentAuditMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -146,6 +149,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Enrollment audit migration file was not found.", enrollmentAuditMigrationPath);
         await using var enrollmentAuditMigration = connection.CreateCommand();
         enrollmentAuditMigration.CommandText = await File.ReadAllTextAsync(enrollmentAuditMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 006...");
         await enrollmentAuditMigration.ExecuteNonQueryAsync();
 
         var agentEnrollmentMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
@@ -154,6 +158,7 @@ internal static class PostgresServiceOperationStoreTests
             throw new FileNotFoundException("Agent enrollment migration file was not found.", agentEnrollmentMigrationPath);
         await using var agentEnrollmentMigration = connection.CreateCommand();
         agentEnrollmentMigration.CommandText = await File.ReadAllTextAsync(agentEnrollmentMigrationPath);
+        Console.WriteLine("Applying PostgreSQL migration 007...");
         await agentEnrollmentMigration.ExecuteNonQueryAsync();
     }
 
