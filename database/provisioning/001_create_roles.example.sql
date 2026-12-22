@@ -38,4 +38,6 @@ GRANT socksdeck_agent_enroller TO socksdeck_migrator;
 -- 7. Keep socksdeck_identity_resolver NOLOGIN and never grant it to socksdeck_api.
 --    Its BYPASSRLS capability is restricted to the two SECURITY DEFINER resolver functions;
 --    it has only SELECT on tenant/membership tables and INSERT+SELECT on external identities.
--- 8. Apply migrations 003 and 004 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
+-- 8. Apply migrations 003–007 as socksdeck_migrator (or a DBA with equivalent owner-transfer rights).
+-- 9. Keep both resolver/enroller roles NOLOGIN and never grant them to socksdeck_api.
+--    socksdeck_agent_enroller may SELECT/UPDATE enrollment tokens and INSERT nodes/audit rows only.
