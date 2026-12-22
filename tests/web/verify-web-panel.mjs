@@ -19,7 +19,7 @@ assert.match(auth, /claims\.nonce !== expectedNonce/);
 assert.match(auth, /claims\.iss !== document\.issuer/);
 assert.match(auth, /audiences\.includes\(config\.clientId\)/);
 assert.match(app, /\/api\/v1\/me\/tenants/);
-assert.match(app, /X-SocksDeck-Tenant/);
+assert.match(auth, /X-SocksDeck-Tenant/);
 assert.match(app, /textContent/);
 assert.doesNotMatch(app, /innerHTML/, "untrusted API values must not be inserted as HTML");
 assert.match(app, /nodes\/enrollment-tokens/);
