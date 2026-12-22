@@ -369,7 +369,7 @@ internal static class Program
             {
                 if (current.ActiveState == "active")
                 {
-                    var stopExisting = await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
+                    var stopExisting = await RunSystemctlAsync(["disable", "--now", "3proxy.service"], cancellationToken);
                     return stopExisting.Success
                         ? new HostdResponse(true, Service: await GetStatusAsync("3proxy.service", cancellationToken))
                         : new HostdResponse(false, "proxy_service_stop_failed");
@@ -391,7 +391,7 @@ internal static class Program
 
             if (!hasConfiguredListeners)
             {
-                var stop = await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
+                var stop = await RunSystemctlAsync(["disable", "--now", "3proxy.service"], cancellationToken);
                 return stop.Success
                     ? new HostdResponse(true, Service: await GetStatusAsync("3proxy.service", cancellationToken))
                     : new HostdResponse(false, "proxy_service_stop_failed");
@@ -422,7 +422,7 @@ internal static class Program
             else
             {
                 File.Delete(ThreeProxyConfigPath);
-                await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
+                await RunSystemctlAsync(["disable", "--now", "3proxy.service"], cancellationToken);
             }
 
             return new HostdResponse(false, "proxy_service_start_failed");
