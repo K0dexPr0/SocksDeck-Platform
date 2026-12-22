@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param([ValidateSet('Agent')][string]$Role = 'Agent')
 $ErrorActionPreference = 'Stop'
-$computer = Get-CimInstance -ClassName Win32_ComputerSystem
+$operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem
 $processor = Get-CimInstance -ClassName Win32_Processor | Measure-Object -Property NumberOfLogicalProcessors -Sum
 $systemDrive = $env:SystemDrive
 $disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$systemDrive'"
-$availableMemoryMb = [math]::Floor([double]$computer.TotalPhysicalMemory / 1MB)
+# FreePhysicalMemory is reported in KiB; total installed RAM is not a valid availability check.
+$availableMemoryMb = [math]::Floor([double]$operatingSystem.FreePhysicalMemory / 1024)
 $cpuCount = [int]$processor.Sum
 $availableDiskMb = [math]::Floor([double]$disk.FreeSpace / 1MB)
 $minimumMemoryMb = 512; $minimumCpu = 1; $minimumDiskMb = 2048
