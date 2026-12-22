@@ -96,6 +96,14 @@ public static class PostgresSchemaReadiness
             AND to_regprocedure('public.socksdeck_get_protocol_client_credential(uuid)') IS NOT NULL
             AND has_function_privilege('socksdeck_runtime',
                 to_regprocedure('public.socksdeck_get_protocol_client_credential(uuid)'), 'EXECUTE')
+            AND EXISTS (
+                SELECT 1 FROM pg_proc AS p
+                  JOIN pg_roles AS r ON r.oid = p.proowner
+                 WHERE p.proname = 'socksdeck_get_protocol_client_credential'
+                   AND p.pronamespace = 'public'::regnamespace
+                   AND p.prosecdef
+                   AND r.rolname = 'socksdeck_protocol_configurator'
+            )
             AND has_table_privilege('socksdeck_protocol_configurator',
                 to_regclass('public.socksdeck_protocol_clients'), 'SELECT')
             AND NOT has_table_privilege('socksdeck_runtime',
