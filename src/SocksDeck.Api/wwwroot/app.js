@@ -300,30 +300,55 @@
       publicConfig = await configResponse.json();
       window.SocksDeckAuth.configure(publicConfig);
 
-      if (!publicConfig.oidcConfigured) {
-        byId("login-button").disabled = true;
-        setText("login-description", "El panel está instalado, pero todavía falta configurar el proveedor OIDC y el cliente web.");
-        setText("configuration-message", "Configura SocksDeck:Authentication:Authority, SocksDeck:Authentication:Audience, SocksDeck:Web:ClientId, SocksDeck:Web:Scope y SocksDeck:Web:RedirectUri. El redirect URI debe ser HTTPS y usar el mismo host del panel.");
-        show(byId("configuration-message"), true);
-        return;
+      if (publicConfig.oidcConfigured) {
+        try {
+          const callbackHandled = await window.SocksDeckAuth.handleCallback();
+          if (callbackHandled && window.SocksDeckAuth.isAuthenticated()) {
+            showDashboard();
+            await loadTenants();
+            return;
+          }
+        } catch (callbackError) {
+          showLogin(callbackError.message);
+          return;
+        }
       }
 
-      try {
-        const callbackHandled = await window.SocksDeckAuth.handleCallback();
-        if (callbackHandled && window.SocksDeckAuth.isAuthenticated()) {
+      if (publicConfig.localAuthAvailable) {
+        const status = await window.SocksDeckAuth.getBootstrapStatus();
+        if (status.bootstrapRequired) {
+          setText("login-description", "Crea el primer propietario para activar esta instalación.");
+          show(byId("bootstrap-form"), true);
+          show(byId("local-login-form"), false);
+          show(byId("login-button"), false);
+          return;
+        }
+
+        if (await window.SocksDeckAuth.restoreLocalSession()) {
           showDashboard();
           await loadTenants();
           return;
         }
-      } catch (callbackError) {
-        showLogin(callbackError.message);
+
+        setText("login-description", "Inicia sesión con la cuenta local de esta instalación.");
+        show(byId("local-login-form"), true);
+        show(byId("bootstrap-form"), false);
+        show(byId("login-button"), Boolean(publicConfig.oidcConfigured));
+        if (publicConfig.oidcConfigured)
+          setText("login-description", "Usa tu cuenta local o el proveedor de identidad de tu organización.");
         return;
       }
 
-      if (window.SocksDeckAuth.isAuthenticated()) {
-        showDashboard();
-        await loadTenants();
+      if (publicConfig.oidcConfigured) {
+        setText("login-description", "Inicia sesión con el proveedor de identidad configurado para tu organización.");
+        show(byId("login-button"), true);
+        return;
       }
+
+      byId("login-button").disabled = true;
+      setText("login-description", "El panel está instalado, pero la autenticación todavía no está disponible.");
+      setText("configuration-message", "Configura PostgreSQL para habilitar el modo autónomo o configura un proveedor OIDC para el modo Cloud.");
+      show(byId("configuration-message"), true);
     } catch (error) {
       showLogin(error.message);
     }
@@ -332,6 +357,44 @@
   byId("login-button").addEventListener("click", async () => {
     try { await window.SocksDeckAuth.login(); }
     catch (error) { setText("login-error", error.message); show(byId("login-error"), true); }
+  });
+
+  byId("local-login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setText("login-error", "");
+    show(byId("login-error"), false);
+    const email = byId("local-login-email").value.trim();
+    const password = byId("local-login-password").value;
+    try {
+      await window.SocksDeckAuth.loginLocal(email, password);
+      byId("local-login-password").value = "";
+      showDashboard();
+      await loadTenants();
+    } catch (error) {
+      setText("login-error", error.message);
+      show(byId("login-error"), true);
+    }
+  });
+
+  byId("bootstrap-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setText("login-error", "");
+    show(byId("login-error"), false);
+    const data = {
+      email: byId("bootstrap-email").value.trim(),
+      password: byId("bootstrap-password").value,
+      tenantDisplayName: byId("bootstrap-tenant-name").value.trim(),
+      tenantSlug: byId("bootstrap-tenant-slug").value.trim()
+    };
+    try {
+      await window.SocksDeckAuth.bootstrapLocalOwner(data);
+      byId("bootstrap-password").value = "";
+      showDashboard();
+      await loadTenants();
+    } catch (error) {
+      setText("login-error", error.message);
+      show(byId("login-error"), true);
+    }
   });
 
   byId("logout-button").addEventListener("click", () => window.SocksDeckAuth.logout());
