@@ -86,6 +86,10 @@ systemctl is-system-running >/dev/null 2>&1 || {
   [[ "$state" == degraded ]] || fail systemd_not_running 3
 }
 systemctl is-active --quiet postgresql && fail "existing_postgresql_service_active_refusing_to_modify_it" 4
+if command -v pg_lsclusters >/dev/null 2>&1; then
+  EXISTING_CLUSTERS="$(pg_lsclusters --no-header)"
+  [[ -z "$EXISTING_CLUSTERS" ]] || fail "existing_postgresql_cluster_detected_refusing_to_modify_it" 4
+fi
 [[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
 
 TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
