@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -86,7 +87,7 @@ public sealed class AgentCommandQueueStore
 
         var commandId = Guid.NewGuid();
         const string argumentsJson = "{}";
-        var payloadCanonical = $"SocksDeck-Command-v1\n{commandId:D}\n{nodeId:D}\n{sequence}\n{request.Operation}\n{argumentsJson}\n";
+        var payloadCanonical = $"SocksDeck-Command-v1\n{commandId:D}\n{nodeId:D}\n{sequence.ToString(CultureInfo.InvariantCulture)}\n{request.Operation}\n{argumentsJson}\n";
         var payloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payloadCanonical));
         DateTimeOffset expiresAt;
         await using (var insertCommand = session.Connection.CreateCommand())
