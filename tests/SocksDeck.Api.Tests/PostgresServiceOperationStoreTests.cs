@@ -535,7 +535,7 @@ internal static class PostgresServiceOperationStoreTests
             }
             await using var count = tenantConnection.CreateCommand();
             count.Transaction = transaction;
-            count.CommandText = "SELECT count(*) FROM socksdeck_proxy_users;";
+            count.CommandText = "SELECT count(display_username) FROM socksdeck_proxy_users;";
             Check(Convert.ToInt64(await count.ExecuteScalarAsync()) == 1,
                 "proxy user RLS limits tenant queries to the selected organization");
             await transaction.RollbackAsync();
