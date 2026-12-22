@@ -91,6 +91,10 @@ if command -v pg_lsclusters >/dev/null 2>&1; then
   [[ -z "$EXISTING_CLUSTERS" ]] || fail "existing_postgresql_cluster_detected_refusing_to_modify_it" 4
 fi
 [[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
+[[ ! -e /etc/socksdeck-proxy ]] || fail "preexisting_socksdeck_proxy_configuration_refusing_to_modify_it" 4
+if getent passwd socksdeck-proxy >/dev/null 2>&1; then
+  fail "preexisting_socksdeck_proxy_account_refusing_to_reuse_it" 4
+fi
 
 TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
 chmod 0700 "$TEMP_DIR"
@@ -285,9 +289,6 @@ install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.ser
 
 # Install the 3proxy engine under a dedicated unprivileged account. Its
 # credential file is root-owned and readable only by that service account.
-if getent passwd socksdeck-proxy >/dev/null 2>&1; then
-  fail "preexisting_socksdeck_proxy_account_refusing_to_reuse_it" 4
-fi
 useradd --system --user-group --no-create-home --home-dir /nonexistent \
   --shell /usr/sbin/nologin socksdeck-proxy
 install -d -o root -g socksdeck-proxy -m 0750 /etc/socksdeck-proxy
