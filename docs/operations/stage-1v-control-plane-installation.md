@@ -38,9 +38,22 @@ The service is enabled but not started. Review the service and Caddy configurati
 
 The API binds to `127.0.0.1:5080` and must not be exposed directly. Review `deploy/caddy/socksdeck.Caddyfile.example`, replace the example hostname, add the site block to the existing Caddy configuration, verify DNS and then reload Caddy. The installer does not alter the existing Caddyfile, DNS, firewall or public listeners.
 
-## Database provisioning
+## Database provisioning and first owner
 
 The API requires PostgreSQL with `Ssl Mode=VerifyFull`, a trusted root certificate, the ordered migrations and the restricted runtime role. This installer does not create databases, roles, tenants or OIDC users, and it does not run migrations automatically. Follow the database provisioning SQL and migration order in `database/provisioning` and `database/migrations` using a dedicated migration operator.
+
+After registering the OIDC public client and applying migrations 001–008, create the first tenant owner using a PostgreSQL DBA/superuser connection (the tenant tables enforce RLS, so the restricted API runtime role cannot bootstrap itself):
+
+```sh
+psql "$SOCKSDECK_DBA_CONNECTION" \\
+  -v issuer='https://identity.example.test/' \\
+  -v subject='EXACT_OIDC_SUB_CLAIM' \\
+  -v tenant_slug='main' \\
+  -v tenant_display_name='SocksDeck Administration' \\
+  -f database/provisioning/002_bootstrap_initial_owner.example.sql
+```
+
+Use the exact `iss` and `sub` claim values from the administrator's validated ID/access token. The bootstrap script creates an owner only for an empty tenant, is safe to rerun for the same active owner, and refuses to add a new owner to a tenant that already has members. Never run it using the API runtime login.
 
 ## Uninstall
 
