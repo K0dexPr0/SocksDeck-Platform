@@ -101,6 +101,9 @@ jobs:
       - name: Test privileged host broker allowlist (Linux)
         if: runner.os == 'Linux'
         run: dotnet run --project src/SocksDeck.Hostd/SocksDeck.Hostd.csproj --configuration Release --no-build -- --self-test
+      - name: Test real 3proxy SOCKS5 and HTTP CONNECT authentication (Linux)
+        if: runner.os == 'Linux'
+        run: bash tests/installer/test-3proxy-integration.sh
       - name: Test host inventory and operation contracts
         run: dotnet run --project tests/SocksDeck.Api.Tests/SocksDeck.Api.Tests.csproj --configuration Release --no-build
 
