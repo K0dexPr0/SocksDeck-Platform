@@ -145,8 +145,8 @@ def get_reality_material():
         )
         if completed.returncode != 0:
             raise RuntimeError("xray_x25519_key_generation_failed")
-        private_match = re.search(r"(?im)^\\s*Private\\s*Key\\s*:\\s*([A-Za-z0-9_-]{40,64})\\s*$", completed.stdout)
-        public_match = re.search(r"(?im)^\\s*(?:Password|Public\\s*Key)\\s*:\\s*([A-Za-z0-9_-]{40,64})\\s*$", completed.stdout)
+        private_match = re.search(r"(?im)^\s*Private\s*Key\s*:\s*([A-Za-z0-9_-]{40,64})\s*$", completed.stdout)
+        public_match = re.search(r"(?im)^\s*(?:Password|Public\s*Key)\s*:\s*([A-Za-z0-9_-]{40,64})\s*$", completed.stdout)
         if not private_match or not public_match:
             raise RuntimeError("xray_x25519_output_format_unrecognized")
         material = {
