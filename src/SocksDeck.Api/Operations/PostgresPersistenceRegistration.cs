@@ -1,6 +1,8 @@
 using Npgsql;
 using SocksDeck.Api.Tenancy;
 using SocksDeck.Api.Nodes;
+using SocksDeck.Api.Security;
+using Microsoft.AspNetCore.Identity;
 
 namespace SocksDeck.Api.Operations;
 
@@ -68,6 +70,9 @@ public static class PostgresPersistenceServiceCollectionExtensions
         services.AddSingleton<AgentHeartbeatService>();
         services.AddSingleton<AgentTelemetryService>();
         services.AddSingleton<AgentEnrollmentService>();
+        services.AddOptions<PasswordHasherOptions>();
+        services.AddSingleton<IPasswordHasher<LocalPasswordSubject>, PasswordHasher<LocalPasswordSubject>>();
+        services.AddSingleton<LocalAuthenticationService>();
         services.AddSingleton(new PostgresPersistenceStatus(true));
         return services;
     }
