@@ -62,8 +62,9 @@ jobs:
           sh tests/installer/test-linux-agent-installer.sh
           sh tests/installer/test-linux-control-plane-installer.sh
           bash tests/installer/test-linux-standalone-installer.sh
-          python3 -m py_compile deploy/privileged/socksdeck-hostctl-server.py
+          python3 -m py_compile deploy/privileged/socksdeck-hostctl-server.py deploy/privileged/socksdeck-proxyctl-server.py
           python3 tests/installer/test-hostctl-helper.py
+          python3 tests/installer/test-proxyctl-helper.py
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
