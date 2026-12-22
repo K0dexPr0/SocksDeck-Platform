@@ -5,7 +5,9 @@ import io
 import json
 import os
 import pathlib
+import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -45,10 +47,19 @@ class HostCtlHelperTests(unittest.TestCase):
         with mock.patch.object(MODULE.os, "geteuid", return_value=0), \
              mock.patch.object(MODULE.sys, "stdin", input_stream), \
              mock.patch.object(MODULE.sys, "stdout", output_stream), \
-             mock.patch.object(MODULE.sys, "stderr", io.StringIO()):
+             mock.patch.object(MODULE.sys, "stderr", io.StringIO()), \\
+             mock.patch.object(MODULE.os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=0)):
             code = MODULE.main()
         input_stream.detach()
         return code, json.loads(output_stream.getvalue())
+
+    def test_group_or_world_writable_allowlist_is_rejected(self):
+        with mock.patch.object(
+            MODULE.os, "fstat",
+            return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o664, st_uid=0)
+        ):
+            with self.assertRaises(PermissionError):
+                MODULE.load_allowlist()
 
     def test_allowlisted_status_returns_structured_state(self):
         code, response = self.invoke({"operation": "status", "service": "nginx.service"})
