@@ -25,6 +25,7 @@ try
     ServiceOperationPlannerTests.Run();
     ServiceOperationPreflightTests.Run();
     ServiceOperationApprovalPolicyTests.Run();
+    PostgresPersistenceRegistrationTests.Run();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
     Console.WriteLine("Local configuration and service-operation planner tests passed.");
 }
