@@ -66,6 +66,15 @@ try {
     if ((Get-Item -LiteralPath $DataDir).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw "Agent data directory cannot be a reparse point."
     }
+    foreach ($stateName in @("agent-key.p8", "agent.json")) {
+        $statePath = Join-Path $DataDir $stateName
+        if (Test-Path -LiteralPath $statePath) {
+            $stateItem = Get-Item -LiteralPath $statePath -Force
+            if (($stateItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $stateItem.PSIsContainer) {
+                throw "Agent key/state path must be a regular file: $statePath"
+            }
+        }
+    }
 
     & $IcaclsExe $DataDir /reset /T /C
     if ($LASTEXITCODE -ne 0) { throw "Could not reset the dedicated agent data ACL." }
