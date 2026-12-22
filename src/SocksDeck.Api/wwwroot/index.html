@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>SocksDeck — Control Plane</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/auth.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="SocksDeck inicio">
+        <span class="brand-mark">SD</span>
+        <span>SocksDeck<span class="brand-light"> / CONTROL</span></span>
+      </a>
+      <div class="topbar-right">
+        <span id="connection-state" class="connection-state"><span class="dot"></span> Control plane</span>
+        <button id="logout-button" class="button button-quiet hidden" type="button">Cerrar sesión local</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="login-view" class="login-layout">
+        <div class="login-copy">
+          <p class="eyebrow">VPS & PROXY MANAGEMENT</p>
+          <h1>Administra tu infraestructura desde un solo lugar.</h1>
+          <p class="lead">Control centralizado de nodos, agentes y operaciones. El tráfico proxy permanece en los nodos; SocksDeck administra el plano de control.</p>
+          <div class="feature-row">
+            <span><span class="feature-dot"></span> Multi-tenant</span>
+            <span><span class="feature-dot"></span> Agentes autenticados</span>
+            <span><span class="feature-dot"></span> Auditoría</span>
+          </div>
+        </div>
+        <div class="login-card">
+          <div class="card-icon">↗</div>
+          <h2>Acceso seguro</h2>
+          <p id="login-description" class="muted">Inicia sesión con el proveedor de identidad configurado para tu organización.</p>
+          <button id="login-button" class="button button-primary button-wide" type="button">Iniciar sesión</button>
+          <p id="configuration-message" class="notice hidden"></p>
+          <p id="login-error" class="error-text hidden" role="alert"></p>
+          <p class="fine-print">Autenticación OIDC · Authorization Code + PKCE</p>
+        </div>
+      </section>
+
+      <section id="dashboard-view" class="hidden">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">CONTROL PLANE</p>
+            <h1>Infraestructura</h1>
+            <p id="welcome-line" class="muted">Nodos y recursos de tu organización.</p>
+          </div>
+          <div class="tenant-picker">
+            <label for="tenant-select">Organización</label>
+            <select id="tenant-select" aria-label="Seleccionar organización"></select>
+          </div>
+        </div>
+
+        <div id="dashboard-error" class="notice notice-error hidden" role="alert"></div>
+
+        <section class="stats-grid" aria-label="Resumen de nodos">
+          <article class="stat-card"><span class="stat-label">Total de nodos</span><strong id="stat-total">—</strong><span class="stat-foot">Registrados</span></article>
+          <article class="stat-card"><span class="stat-label">En línea</span><strong id="stat-online">—</strong><span class="stat-foot">Heartbeat recibido</span></article>
+          <article class="stat-card"><span class="stat-label">Pendientes</span><strong id="stat-pending">—</strong><span class="stat-foot">Esperando agente</span></article>
+          <article class="stat-card"><span class="stat-label">Suspendidos / revocados</span><strong id="stat-disabled">—</strong><span class="stat-foot">Acceso suspendido</span></article>
+        </section>
+
+        <section class="content-card">
+          <div class="section-heading">
+            <div>
+              <h2>Nodos</h2>
+              <p class="muted">Servidores y equipos conectados a SocksDeck.</p>
+            </div>
+            <button id="refresh-button" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="nodes-empty" class="empty-state hidden">
+            <div class="empty-icon">⌁</div>
+            <h3>Aún no hay nodos</h3>
+            <p>Genera un token de inscripción y úsalo desde el equipo que deseas administrar.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="nodes-table">
+              <thead><tr><th>Nodo</th><th>Plataforma</th><th>Estado</th><th>Último contacto</th><th>Versión agente</th><th>Acciones</th></tr></thead>
+              <tbody id="nodes-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="enrollment-card" class="content-card enrollment-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Inscribir un nodo</h2>
+              <p class="muted">El token es de un solo uso y solo se muestra una vez.</p>
+            </div>
+            <span class="role-chip">OWNER / ADMIN</span>
+          </div>
+          <form id="enrollment-form" class="enrollment-form">
+            <div class="field">
+              <label for="node-name">Nombre del nodo</label>
+              <input id="node-name" name="nodeName" maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="edge-santiago-01" required>
+            </div>
+            <div class="field field-small">
+              <label for="token-lifetime">Validez</label>
+              <select id="token-lifetime" name="lifetimeMinutes">
+                <option value="5">5 minutos</option>
+                <option value="15" selected>15 minutos</option>
+                <option value="30">30 minutos</option>
+                <option value="60">60 minutos</option>
+              </select>
+            </div>
+            <button class="button button-primary" type="submit">Generar token</button>
+          </form>
+          <div id="token-result" class="token-result hidden">
+            <div><strong>Token de inscripción</strong><p class="muted">Cópialo ahora. No podrás recuperarlo después.</p><p id="token-expires" class="muted"></p></div>
+            <code id="enrollment-token"></code>
+            <button id="copy-token-button" class="button button-secondary" type="button">Copiar token</button>
+          </div>
+        </section>
+        <p class="footer-note">SocksDeck Control Plane · El plano de control no transporta el tráfico de los proxies.</p>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="reason-dialog" class="dialog">
+    <form id="reason-form">
+      <div class="dialog-heading">
+        <p class="eyebrow">NODE LIFECYCLE</p>
+        <h2 id="reason-title">Confirmar operación</h2>
+        <p id="reason-description" class="muted">Escribe el motivo que quedará registrado en la auditoría.</p>
+      </div>
+      <label for="reason-input">Motivo</label>
+      <textarea id="reason-input" rows="3" maxlength="500" required placeholder="Describe brevemente el motivo..."></textarea>
+      <div class="dialog-actions">
+        <button id="cancel-reason-button" class="button button-quiet" type="button">Cancelar</button>
+        <button id="confirm-reason-button" class="button button-primary" type="submit">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

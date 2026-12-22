@@ -43,6 +43,30 @@ var app = builder.Build();
 var authentication = app.Services.GetRequiredService<AuthenticationConfigurationStatus>();
 var persistence = app.Services.GetRequiredService<PostgresPersistenceStatus>();
 
+var configuredAuthority = builder.Configuration["SocksDeck:Authentication:Authority"];
+var identityOrigin = Uri.TryCreate(configuredAuthority, UriKind.Absolute, out var identityUri) &&
+    identityUri.Scheme == Uri.UriSchemeHttps
+        ? identityUri.GetLeftPart(UriPartial.Authority)
+        : null;
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+    var connectSources = identityOrigin is null ? "'self'" : "'self' " + identityOrigin;
+    context.Response.Headers["Content-Security-Policy"] =
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+        "connect-src " + connectSources + "; form-action 'self'; base-uri 'self'; " +
+        "frame-ancestors 'none'; object-src 'none'";
+    await next();
+});
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 if (authentication.Configured)
 {
     app.UseAuthentication();
@@ -82,6 +106,96 @@ app.MapGet("/health/ready", async Task<IResult> (IServiceProvider services, Canc
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }).WithName("Readiness").WithTags("Health").AllowAnonymous();
+
+app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpContext) =>
+{
+    httpContext.Response.Headers["Cache-Control"] = "no-store";
+    httpContext.Response.Headers["Pragma"] = "no-cache";
+
+    var authority = configuration["SocksDeck:Authentication:Authority"];
+    var audience = configuration["SocksDeck:Authentication:Audience"];
+    var clientId = configuration["SocksDeck:Web:ClientId"];
+    var scope = configuration["SocksDeck:Web:Scope"];
+    var redirectUriText = configuration["SocksDeck:Web:RedirectUri"];
+
+    var authorityValid = Uri.TryCreate(authority, UriKind.Absolute, out var authorityUri) &&
+        authorityUri.Scheme == Uri.UriSchemeHttps &&
+        string.IsNullOrEmpty(authorityUri.UserInfo) &&
+        string.IsNullOrEmpty(authorityUri.Query) &&
+        string.IsNullOrEmpty(authorityUri.Fragment);
+    var redirectValid = Uri.TryCreate(redirectUriText, UriKind.Absolute, out var redirectUri) &&
+        redirectUri.Scheme == Uri.UriSchemeHttps &&
+        redirectUri.AbsolutePath == "/" &&
+        string.IsNullOrEmpty(redirectUri.UserInfo) &&
+        string.IsNullOrEmpty(redirectUri.Query) &&
+        string.IsNullOrEmpty(redirectUri.Fragment) &&
+        string.Equals(redirectUri.Host, httpContext.Request.Host.Host, StringComparison.OrdinalIgnoreCase) &&
+        (httpContext.Request.Host.Port is null
+            ? redirectUri.IsDefaultPort
+            : redirectUri.Port == httpContext.Request.Host.Port);
+
+    var configured = authentication.Configured &&
+        authorityValid &&
+        !string.IsNullOrWhiteSpace(audience) &&
+        !string.IsNullOrWhiteSpace(clientId) &&
+        !string.IsNullOrWhiteSpace(scope) &&
+        scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("openid", StringComparer.Ordinal) &&
+        redirectValid;
+
+    return Results.Ok(new
+    {
+        oidcConfigured = configured,
+        authority = configured ? authorityUri!.AbsoluteUri : null,
+        clientId = configured ? clientId : null,
+        scope = configured ? scope : null,
+        redirectUri = configured ? redirectUri!.AbsoluteUri : null,
+        apiBaseUrl = "/"
+    });
+}).WithName("GetWebClientConfiguration").WithTags("Web").AllowAnonymous();
+
+if (authentication.Configured && persistence.Configured)
+{
+    app.MapGet("/api/v1/me/tenants", async (
+        System.Security.Claims.ClaimsPrincipal principal,
+        TenantMembershipResolver resolver,
+        CancellationToken cancellationToken) =>
+    {
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+
+        try
+        {
+            return Results.Ok(await resolver.ListActiveAsync(issuer, subject, cancellationToken));
+        }
+        catch (ArgumentException)
+        {
+            return Results.Unauthorized();
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "tenant_memberships_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "tenant_memberships_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .RequireAuthorization()
+    .WithName("ListMyTenants").WithTags("Tenant");
+}
+else
+{
+    app.MapGet("/api/v1/me/tenants", () =>
+        Results.Json(new { status = "unavailable", reason = !authentication.Configured
+            ? "authentication_not_configured" : "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous()
+        .WithName("ListMyTenantsUnavailable").WithTags("Tenant");
+}
 
 if (authentication.Configured)
 {
