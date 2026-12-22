@@ -375,7 +375,7 @@ import socket
 
 def invoke(payload):
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.settimeout(45)
+    client.settimeout(120)
     client.connect("/run/socksdeck-protocolctl.sock")
     client.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
     response = b""
