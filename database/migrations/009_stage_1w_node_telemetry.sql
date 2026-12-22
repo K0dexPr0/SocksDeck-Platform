@@ -53,7 +53,8 @@ BEGIN
         RETURN FALSE;
     END;
 
-    IF collected_at < clock_timestamp() - interval '10 minutes'
+    IF collected_at IS NULL
+       OR collected_at < clock_timestamp() - interval '10 minutes'
        OR collected_at > clock_timestamp() + interval '1 minute' THEN
         RETURN FALSE;
     END IF;
