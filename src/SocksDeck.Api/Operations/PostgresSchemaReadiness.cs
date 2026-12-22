@@ -170,7 +170,44 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_agent_request_nonces'), 'UPDATE')
             AND has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_agent_request_nonces'), 'DELETE')
             AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_node_enrollment_tokens'), 'SELECT')
-            AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'INSERT');
+            AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
+            AND to_regclass('public.socksdeck_local_auth_bootstrap') IS NOT NULL
+            AND to_regclass('public.socksdeck_local_accounts') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_bootstrap_local_owner(uuid, uuid, character varying, character varying, character varying, character varying)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)') IS NOT NULL
+            AND (
+                SELECT count(*) = 2
+                  FROM pg_proc AS p
+                  JOIN pg_roles AS r ON r.oid = p.proowner
+                 WHERE p.proname IN ('socksdeck_bootstrap_local_owner', 'socksdeck_get_local_account_for_login')
+                   AND p.prosecdef
+                   AND p.pronamespace = 'public'::regnamespace
+                   AND r.rolname = 'socksdeck_local_authenticator'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_local_authenticator'
+                   AND rolbypassrls AND NOT rolcanlogin
+            )
+            AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_local_authenticator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER')
+            AND NOT has_schema_privilege('socksdeck_local_authenticator', 'public', 'CREATE')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_bootstrap_local_owner(uuid, uuid, character varying, character varying, character varying, character varying)'),
+                'EXECUTE')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)'),
+                'EXECUTE')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_auth_bootstrap'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_auth_bootstrap'), 'UPDATE')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'SELECT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_external_identities'), 'SELECT')
+            AND has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_external_identities'), 'SELECT')
+            AND has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_external_identities'), 'INSERT')
+            AND has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_tenant_memberships'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_local_authenticator', to_regclass('public.socksdeck_tenant_memberships'), 'UPDATE');
         """;
 
     public static async Task<bool> IsReadyAsync(
