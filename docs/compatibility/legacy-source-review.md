@@ -8,7 +8,7 @@
 
 ## Repository-level findings
 
-GitHub repository metadata currently reports no detected license for either source repository (`license: null`). This does not establish that the code is public domain or that third-party components bundled, downloaded or installed by the scripts may be redistributed.
+GitHub repository metadata currently reports no detected license for either source repository (`license: null`). This does not establish that the code is public domain or that third-party components bundled, downloaded or installed by the scripts may be redistributed. A recursive scan of both current `main` trees also found no root-level `LICENSE`, `LICENCE`, `COPYING` or `NOTICE` file. This is a repository-tree check, not a file-by-file legal review.
 
 Before copying or redistributing code, inspect the actual source files, headers, notices, downloaded components and their respective licenses. Obtain an explicit license decision for the legacy project code. Preserve attribution and notices for any code that is lawfully reused.
 
