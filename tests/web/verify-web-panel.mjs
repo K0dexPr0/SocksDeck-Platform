@@ -52,3 +52,12 @@ assert.match(html, /id="proxy-users-table"/);
 assert.match(app, /\/api\/v1\/tenant\/proxy\/3proxy\/users/);
 assert.match(app, /loadThreeProxy/);
 assert.match(app, /proxyUsername/);
+
+assert.match(html, /id="protocols-card"/);
+assert.match(html, /id="xray-client-form"/);
+assert.match(html, /id="singbox-client-form"/);
+assert.match(html, /id="protocol-share-link"/);
+assert.match(app, /\/api\/v1\/tenant\/protocols\/xray\/vless-reality\/clients/);
+assert.match(app, /\/api\/v1\/tenant\/protocols\/sing-box\/shadowsocks-2022\/clients/);
+assert.match(app, /rotate-credential/);
+assert.match(app, /share-link/);
