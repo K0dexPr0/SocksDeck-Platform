@@ -39,6 +39,13 @@ internal static class TenantIsolationTests
             VALUES (@enrollment_id, @tenant_id, 'edge-03', @token_hash, now() + interval '10 minutes');
             """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantA),
             ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_node_enrollment_tokens
+                (enrollment_id, tenant_id, node_name, token_hash, created_at, expires_at)
+            VALUES (@enrollment_id, @tenant_id, 'edge-expired', @token_hash,
+                    now() - interval '2 hours', now() - interval '1 hour');
+            """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantA),
+            ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
 
         var identityA = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-alpha");
         await ExecuteAsync(connection, transaction, """
@@ -240,6 +247,33 @@ internal static class TenantIsolationTests
         }
         Check(duplicateIssueRejected, "only one active enrollment token can exist for a tenant/node name");
 
+        var expiredReplacementSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (expiredReplacementSession)
+        {
+            await enrollmentService.IssueAsync(
+                expiredReplacementSession, "https://id.example.test/", "user-alpha", "edge-expired", 15);
+            await expiredReplacementSession.CommitAsync();
+        }
+
+        var expiredVerificationSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (expiredVerificationSession)
+        {
+            var revokedExpired = await ScalarIntAsync(expiredVerificationSession.Connection, expiredVerificationSession.Transaction, """
+                SELECT count(*) FROM socksdeck_node_enrollment_tokens
+                 WHERE node_name = 'edge-expired' AND revoked_at IS NOT NULL
+                   AND consumed_at IS NULL;
+                """);
+            var activeReplacement = await ScalarIntAsync(expiredVerificationSession.Connection, expiredVerificationSession.Transaction, """
+                SELECT count(*) FROM socksdeck_node_enrollment_tokens
+                 WHERE node_name = 'edge-expired' AND revoked_at IS NULL
+                   AND consumed_at IS NULL AND expires_at > clock_timestamp();
+                """);
+            Check(revokedExpired == 1 && activeReplacement == 1,
+                "expired enrollment token is revoked before a replacement becomes active");
+        }
+
         var concurrentSessionOne = await resolver.OpenTenantSessionAsync(
             "https://id.example.test/", "user-alpha", tenantA);
         var concurrentSessionTwo = await resolver.OpenTenantSessionAsync(
@@ -321,8 +355,8 @@ internal static class TenantIsolationTests
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
             var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_tenant_audit;");
-            Check(tenantATokens == 3, "enrollment-token hashes are visible only within tenant A context");
-            Check(tenantAAudit == 2, "successful token issuances append exactly two tenant audit events");
+            Check(tenantATokens == 5, "enrollment-token hashes are visible only within tenant A context");
+            Check(tenantAAudit == 3, "successful token issuances append exactly three tenant audit events");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
