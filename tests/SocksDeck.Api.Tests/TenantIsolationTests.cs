@@ -158,6 +158,8 @@ internal static class TenantIsolationTests
         var suspendedMemberships = await resolver.ListActiveAsync("https://id.example.test/", "user-suspended");
         Check(suspendedMemberships.Count == 0, "suspended memberships are not returned by the resolver");
 
+        await TenantContextMiddlewareTests.RunAsync(resolver, tenantA, tenantB);
+
         Console.WriteLine("Tenant isolation integration tests passed (RLS reads/writes, membership resolution, validated tenant selection and transaction-scoped sessions).");
     }
 
