@@ -29,7 +29,8 @@ for account in socksdeck-xray socksdeck-sing-box; do
   fi
 done
 for path in /etc/socksdeck-xray /etc/socksdeck-sing-box \
-            /usr/local/bin/xray /usr/local/bin/sing-box \
+            /var/log/socksdeck-xray /var/log/socksdeck-sing-box \
+            /usr/local/share/xray /usr/local/bin/xray /usr/local/bin/sing-box \
             /etc/systemd/system/socksdeck-xray.service \
             /etc/systemd/system/socksdeck-sing-box.service; do
   [[ ! -e "$path" ]] || fail "preexisting_protocol_engine_path:$path" 4
