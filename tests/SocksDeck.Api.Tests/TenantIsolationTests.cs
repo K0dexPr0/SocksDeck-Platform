@@ -470,8 +470,8 @@ internal static class TenantIsolationTests
                 Check(await nodeKeyReader.ReadAsync(), "enrolled node is visible in its owning tenant");
                 Check(nodeKeyReader.GetFieldValue<byte[]>(0).SequenceEqual(agentPublicKey) &&
                     nodeKeyReader.GetString(1) == agentFingerprint &&
-                    nodeKeyReader.GetString(2) == "pending",
-                    "node stores the exact P-256 SPKI fingerprint and remains pending until authenticated heartbeat");
+                    nodeKeyReader.GetString(2) == "online",
+                    "node stores the exact P-256 SPKI fingerprint and becomes online only after authenticated heartbeat");
             }
 
             await using var consumedCommand = verifyAgentSession.Connection.CreateCommand();
