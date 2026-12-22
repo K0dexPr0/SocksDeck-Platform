@@ -99,6 +99,9 @@ for account in socksdeck-proxy socksdeck-xray socksdeck-sing-box; do
   if getent passwd "$account" >/dev/null 2>&1; then
     fail "preexisting_service_account_refusing_to_reuse_it:$account" 4
   fi
+  if getent group "$account" >/dev/null 2>&1; then
+    fail "preexisting_service_group_refusing_to_reuse_it:$account" 4
+  fi
 done
 for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
             /etc/systemd/system/socksdeck-api.service \
