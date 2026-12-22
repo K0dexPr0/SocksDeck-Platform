@@ -211,6 +211,7 @@ MIGRATIONS=(
   008_stage_1l_signed_agent_heartbeat.sql
   009_stage_1w_node_telemetry.sql
   010_stage_2a_local_auth_bootstrap.sql
+  011_stage_2b_host_service_management.sql
 )
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
