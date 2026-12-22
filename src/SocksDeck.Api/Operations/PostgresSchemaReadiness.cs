@@ -34,7 +34,14 @@ public static class PostgresSchemaReadiness
                  WHERE rolname = 'socksdeck_runtime' AND rolbypassrls
             )
             AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_identity_resolver', 'MEMBER')
-            AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER');
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER')
+            AND NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_external_identities', 'SELECT')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', 'public.socksdeck_tenants', 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', 'public.socksdeck_tenants', 'DELETE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', 'public.socksdeck_tenant_memberships', 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', 'public.socksdeck_tenant_memberships', 'DELETE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', 'public.socksdeck_external_identities', 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', 'public.socksdeck_external_identities', 'DELETE');
         """;
 
     public static async Task<bool> IsReadyAsync(
