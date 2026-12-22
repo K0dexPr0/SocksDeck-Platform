@@ -11,7 +11,7 @@ namespace SocksDeck.Api.Security;
 public sealed record LocalPasswordSubject(Guid AccountId);
 public sealed record LocalAuthenticatedIdentity(
     Guid AccountId, string Issuer, string Subject, Guid SecurityStamp);
-public sealed record LocalOwnerBootstrapResult(Guid InstallationId, Guid AccountId, string Issuer);
+public sealed record LocalOwnerBootstrapResult(Guid InstallationId, Guid AccountId, string Issuer, Guid SecurityStamp);
 
 public static partial class LocalAuthenticationInputValidator
 {
@@ -123,8 +123,24 @@ public sealed class LocalAuthenticationService(
             if (!await reader.ReadAsync(cancellationToken))
                 throw new InvalidOperationException("Local owner bootstrap did not return its installation identity.");
 
+            var installationId = reader.GetGuid(0);
+            var createdAccountId = reader.GetGuid(1);
+            var createdIssuer = reader.GetString(2);
+            await reader.DisposeAsync();
+
+            await using var stampCommand = connection.CreateCommand();
+            Add(stampCommand, "account_id", createdAccountId);
+            stampCommand.CommandText = """
+                SELECT security_stamp
+                  FROM socksdeck_local_accounts
+                 WHERE account_id = @account_id;
+                """;
+            var stamp = await stampCommand.ExecuteScalarAsync(cancellationToken);
+            if (stamp is not Guid securityStamp || securityStamp == Guid.Empty)
+                throw new InvalidOperationException("The new local account security stamp could not be loaded.");
+
             return new LocalOwnerBootstrapResult(
-                reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2));
+                installationId, createdAccountId, createdIssuer, securityStamp);
         }
         catch (PostgresException exception) when (
             exception.SqlState == PostgresErrorCodes.ObjectNotInPrerequisiteState)
