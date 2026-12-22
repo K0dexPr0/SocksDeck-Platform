@@ -1,6 +1,9 @@
 name: Release packaging
 
 on:
+  push:
+    branches:
+      - "stage-1u-*"
   workflow_dispatch:
   push:
     tags:
