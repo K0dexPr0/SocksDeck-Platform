@@ -177,10 +177,10 @@ if (persistence.Configured)
 
         var mediaType = httpContext.Request.ContentType?.Split(';', 2)[0].Trim();
         if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
-            !string.IsNullOrWhiteSpace(httpContext.Request.Headers.ContentEncoding))
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers["Content-Encoding"]))
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
 
-        if (httpContext.Request.ContentLength > AgentTelemetryService.MaximumPayloadBytes)
+        if (httpContext.Request.ContentLength.GetValueOrDefault() > AgentTelemetryService.MaximumPayloadBytes)
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
         await using var body = new MemoryStream();
