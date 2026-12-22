@@ -358,6 +358,30 @@ internal static class TenantIsolationTests
             agentPublicKey, agentFingerprint);
         Check(replayedEnrollment is null, "consumed enrollment token cannot be replayed");
 
+        IssuedNodeEnrollmentToken duplicateKeyToken;
+        var duplicateKeyIssueSession = await resolver.OpenTenantSessionAsync(
+            "https://id.example.test/", "user-alpha", tenantA);
+        await using (duplicateKeyIssueSession)
+        {
+            duplicateKeyToken = await enrollmentService.IssueAsync(
+                duplicateKeyIssueSession, "https://id.example.test/", "user-alpha", "edge-dup-key", 15);
+            await duplicateKeyIssueSession.CommitAsync();
+        }
+
+        var duplicateKeyRejected = false;
+        var duplicateKeyBytes = DecodeBase64Url(duplicateKeyToken.Token);
+        try
+        {
+            await agentEnrollmentService.EnrollAsync(
+                SHA256.HashData(duplicateKeyBytes), "edge-dup-key", "linux", "x64", "1.0.0",
+                agentPublicKey, agentFingerprint);
+        }
+        catch (AgentEnrollmentConflictException)
+        {
+            duplicateKeyRejected = true;
+        }
+        Check(duplicateKeyRejected, "an already registered public-key fingerprint cannot enroll a second node");
+
         var verifyAgentSession = await resolver.OpenTenantSessionAsync(
             "https://id.example.test/", "user-alpha", tenantA);
         await using (verifyAgentSession)
@@ -387,6 +411,16 @@ internal static class TenantIsolationTests
             AddParameter(consumedCommand, "enrollment_id", issuedEnrollment.EnrollmentId);
             Check(Convert.ToInt32(await consumedCommand.ExecuteScalarAsync()) == 1,
                 "agent enrollment consumes the token exactly once");
+
+            await using var duplicateTokenCommand = verifyAgentSession.Connection.CreateCommand();
+            duplicateTokenCommand.Transaction = verifyAgentSession.Transaction;
+            duplicateTokenCommand.CommandText = """
+                SELECT count(*) FROM socksdeck_node_enrollment_tokens
+                 WHERE enrollment_id = @enrollment_id AND consumed_at IS NULL;
+                """;
+            AddParameter(duplicateTokenCommand, "enrollment_id", duplicateKeyToken.EnrollmentId);
+            Check(Convert.ToInt32(await duplicateTokenCommand.ExecuteScalarAsync()) == 1,
+                "failed duplicate-key enrollment rolls back token consumption atomically");
 
             await using var agentAuditCommand = verifyAgentSession.Connection.CreateCommand();
             agentAuditCommand.Transaction = verifyAgentSession.Transaction;
@@ -436,8 +470,8 @@ internal static class TenantIsolationTests
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
             var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_tenant_audit;");
-            Check(tenantATokens == 5, "enrollment-token hashes are visible only within tenant A context");
-            Check(tenantAAudit == 4, "three token issuances and one agent enrollment append four tenant audit events");
+            Check(tenantATokens == 6, "enrollment-token hashes are visible only within tenant A context");
+            Check(tenantAAudit == 5, "four token issuances and one agent enrollment append five tenant audit events");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
