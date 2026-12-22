@@ -17,6 +17,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: stage1-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
