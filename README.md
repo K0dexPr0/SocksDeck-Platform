@@ -26,6 +26,18 @@ The existing **SocksDeck BAT** remains a compatibility requirement. Its current 
 
 > **Development status:** This repository is at the architecture and foundation stage. Components described below are planned unless explicitly marked as implemented. No production-ready service or protocol support is implied by this document.
 
+## Engineering documentation
+
+The Stage 0 architecture and security baseline is documented here:
+
+- [System architecture](docs/architecture/system-overview.md)
+- [Initial security threat model](docs/security/threat-model.md)
+- [Architecture decision record 0001](docs/decisions/0001-platform-architecture.md)
+- [SocksDeck BAT compatibility baseline](docs/compatibility/socksdeck-bat.md)
+- [Legacy source review and reuse policy](docs/compatibility/legacy-source-review.md)
+
+These documents describe the intended design and review status; they do not imply that planned components are already implemented.
+
 ## Product goals
 
 - Manage HTTP, HTTPS proxy (HTTP CONNECT over TLS), and SOCKS5 services.
