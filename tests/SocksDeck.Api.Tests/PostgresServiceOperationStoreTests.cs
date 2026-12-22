@@ -200,26 +200,6 @@ internal static class PostgresServiceOperationStoreTests
             await agentHeartbeatCommand.ExecuteNonQueryAsync();
         }
 
-        var agentHeartbeatMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
-            "database", "migrations", "008_stage_1l_signed_agent_heartbeat.sql");
-        if (!File.Exists(agentHeartbeatMigrationPath))
-            throw new FileNotFoundException("Agent heartbeat migration file was not found.", agentHeartbeatMigrationPath);
-        var agentHeartbeatSql = await File.ReadAllTextAsync(agentHeartbeatMigrationPath);
-        var agentHeartbeatStatements = agentHeartbeatSql.Split(
-            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
-        var agentHeartbeatStatementNumber = 0;
-        foreach (var statement in agentHeartbeatStatements)
-        {
-            var commandText = statement.Trim();
-            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
-                continue;
-
-            agentHeartbeatStatementNumber++;
-            Console.WriteLine($"Applying PostgreSQL migration 008 statement {agentHeartbeatStatementNumber}...");
-            await using var agentHeartbeatCommand = connection.CreateCommand();
-            agentHeartbeatCommand.CommandText = commandText;
-            await agentHeartbeatCommand.ExecuteNonQueryAsync();
-        }
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
