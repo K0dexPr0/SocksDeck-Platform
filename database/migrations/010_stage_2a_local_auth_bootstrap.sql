@@ -151,7 +151,7 @@ GRANT EXECUTE ON FUNCTION socksdeck_bootstrap_local_owner(
 -- Ownership and grants are finalized by this migration. Keep the owner
 -- NOLOGIN and do not grant it to the API login.
 ALTER FUNCTION socksdeck_bootstrap_local_owner(
-    UUID, UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
+    UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
 ) OWNER TO socksdeck_local_authenticator;
 
 REVOKE ALL ON TABLE socksdeck_local_auth_bootstrap FROM socksdeck_local_authenticator;
