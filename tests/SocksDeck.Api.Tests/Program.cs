@@ -33,7 +33,7 @@ try
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
-    Console.WriteLine("Local configuration and service-operation planner tests passed.");
+    Console.WriteLine("API security, authentication, tenant isolation and service-operation tests passed.");
 }
 catch (Exception exception)
 {
