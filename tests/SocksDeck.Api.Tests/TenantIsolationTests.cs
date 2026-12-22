@@ -1,4 +1,5 @@
 using Npgsql;
+using System.Security.Cryptography;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Tenancy;
 using SocksDeck.Api.Nodes;
@@ -32,6 +33,12 @@ internal static class TenantIsolationTests
             INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
             VALUES (@node_id, @tenant_id, 'edge-02', 'windows', 'x64');
             """, ("node_id", nodeA2), ("tenant_id", tenantA));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_node_enrollment_tokens
+                (enrollment_id, tenant_id, node_name, token_hash, expires_at)
+            VALUES (@enrollment_id, @tenant_id, 'edge-03', @token_hash, now() + interval '10 minutes');
+            """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantA),
+            ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
 
         var identityA = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-alpha");
         await ExecuteAsync(connection, transaction, """
@@ -64,6 +71,12 @@ internal static class TenantIsolationTests
             INSERT INTO socksdeck_nodes (node_id, tenant_id, node_name, platform, architecture)
             VALUES (@node_id, @tenant_id, 'edge-01', 'linux', 'arm64');
             """, ("node_id", nodeB), ("tenant_id", tenantB));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO socksdeck_node_enrollment_tokens
+                (enrollment_id, tenant_id, node_name, token_hash, expires_at)
+            VALUES (@enrollment_id, @tenant_id, 'edge-02', @token_hash, now() + interval '10 minutes');
+            """, ("enrollment_id", Guid.NewGuid()), ("tenant_id", tenantB),
+            ("token_hash", SHA256.HashData(Guid.NewGuid().ToByteArray())));
 
         var identityB = await ResolveIdentityAsync(connection, transaction, "https://id.example.test/", "user-bravo");
         await ExecuteAsync(connection, transaction, """
@@ -92,8 +105,11 @@ internal static class TenantIsolationTests
             "SELECT count(*) FROM socksdeck_tenants;");
         var hiddenNodesWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_nodes;");
+        var hiddenTokensWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
         Check(hiddenNodesWithoutContext == 0, "RLS denies node visibility when no tenant context is set");
+        Check(hiddenTokensWithoutContext == 0, "RLS denies enrollment-token visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
@@ -179,6 +195,9 @@ internal static class TenantIsolationTests
                 "node inventory returns only nodes belonging to tenant A");
             Check(nodesA.All(item => item.Status == "pending"),
                 "newly registered node records begin in pending state");
+            var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
+                "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            Check(tenantATokens == 1, "enrollment-token hashes are visible only within tenant A context");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
@@ -188,6 +207,9 @@ internal static class TenantIsolationTests
             var nodesB = await nodeStore.ListAsync(sessionB);
             Check(nodesB.Count == 1 && nodesB[0].NodeId == nodeB && nodesB[0].Architecture == "arm64",
                 "node inventory returns only nodes belonging to tenant B");
+            var tenantBTokens = await ScalarIntAsync(sessionB.Connection, sessionB.Transaction,
+                "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            Check(tenantBTokens == 1, "enrollment-token hashes are isolated to tenant B context");
         }
 
         await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
