@@ -3,7 +3,7 @@ using SocksDeck.Api.Operations;
 
 namespace SocksDeck.Api.Security;
 
-public sealed record HostServiceOperationHttpRequest(string Reason);
+public sealed record HostServiceOperationHttpRequest(string Reason, string? Confirmation);
 
 public static class HostServiceEndpointExtensions
 {
@@ -48,6 +48,8 @@ public static class HostServiceEndpointExtensions
         {
             if (operation is not ("start" or "stop" or "restart"))
                 return Results.BadRequest(new { error = "host_service_operation_not_allowed" });
+            if (operation is "stop" or "restart" && request.Confirmation != "CONFIRM")
+                return Results.BadRequest(new { error = "explicit_confirmation_required" });
             if (string.IsNullOrWhiteSpace(request.Reason) ||
                 request.Reason.Trim().Length is < 3 or > 500 ||
                 request.Reason.Any(char.IsControl))
@@ -121,6 +123,8 @@ public static class HostServiceEndpointExtensions
             }
         })
         .RequireAuthorization("SocksDeckPlatformHostServicesManage")
+        .RequireRateLimiting("host-operations")
+        .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024))
         .WithName("OperateManagedHostService");
     }
 
