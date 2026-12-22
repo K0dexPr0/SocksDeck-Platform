@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Project status:</strong> Architecture and foundation phase · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
+  <strong>Project status:</strong> Active implementation · Stages 2A/2B in review · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
 </p>
 
 ---
@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** This repository is at the architecture and foundation stage. Components described below are planned unless explicitly marked as implemented. No production-ready service or protocol support is implied by this document.
+> **Development status:** The Stage 1 foundation is implemented in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are under active implementation and review. These changes are not production-ready until CI, PostgreSQL integration tests, release packaging and VPS acceptance tests pass. Proxy engines and protocol lifecycle management remain subsequent stages.
 
 ## Engineering documentation
 
@@ -42,6 +42,10 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 1 VPS core implementation plan](docs/operations/stage-1-vps-core-plan.md)
 - [Stage 1U–1V agent and control-plane installation](docs/operations/stage-1v-control-plane-installation.md)
 - [Stage 1W signed node telemetry](docs/security/stage-1w-node-telemetry.md)
+- [Stage 2A standalone VPS installation](docs/operations/stage-2a-standalone-installation.md)
+- [Stage 2A local authentication and session security](docs/security/stage-2a-local-auth-http.md)
+- [Stage 2B host service administration](docs/operations/stage-2b-host-service-management.md)
+- [Stage 2B privileged executor security](docs/security/stage-2b-host-service-management.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
