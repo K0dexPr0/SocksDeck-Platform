@@ -23,6 +23,8 @@ for name in curl openssl tar ss getent; do
 done
 cp "$SCRIPT" "$FIXTURE/standalone-preflight.sh"
 PATH="$TMP/bin:/usr/bin:/bin" sh "$FIXTURE/standalone-preflight.sh" > "$TMP/pass.out"
+grep -q '^firewall_manager=' "$TMP/pass.out"
+grep -q '^firewall_state=' "$TMP/pass.out"
 grep -qx 'installation_mutations=none' "$TMP/pass.out"
 grep -qx 'status=preflight_passed_pending_release_validation' "$TMP/pass.out"
 
