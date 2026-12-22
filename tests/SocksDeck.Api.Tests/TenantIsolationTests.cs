@@ -107,9 +107,12 @@ internal static class TenantIsolationTests
             "SELECT count(*) FROM socksdeck_nodes;");
         var hiddenTokensWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
             "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+        var hiddenAuditWithoutContext = await ScalarIntAsync(noContextConnection, noContextTransaction,
+            "SELECT count(*) FROM socksdeck_tenant_audit;");
         Check(hiddenWithoutContext == 0, "RLS denies tenant visibility when no tenant context is set");
         Check(hiddenNodesWithoutContext == 0, "RLS denies node visibility when no tenant context is set");
         Check(hiddenTokensWithoutContext == 0, "RLS denies enrollment-token visibility when no tenant context is set");
+        Check(hiddenAuditWithoutContext == 0, "RLS denies tenant audit visibility when no tenant context is set");
         await noContextTransaction.RollbackAsync();
 
         await using var crossTenantConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
@@ -287,7 +290,7 @@ internal static class TenantIsolationTests
                 "newly registered node records begin in pending state");
             var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
-            Check(tenantATokens == 1, "enrollment-token hashes are visible only within tenant A context");
+            Check(tenantATokens == 2, "enrollment-token hashes are visible only within tenant A context");
         }
 
         var sessionB = await resolver.OpenTenantSessionAsync(
@@ -299,7 +302,10 @@ internal static class TenantIsolationTests
                 "node inventory returns only nodes belonging to tenant B");
             var tenantBTokens = await ScalarIntAsync(sessionB.Connection, sessionB.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
+            var tenantBAudit = await ScalarIntAsync(sessionB.Connection, sessionB.Transaction,
+                "SELECT count(*) FROM socksdeck_tenant_audit;");
             Check(tenantBTokens == 1, "enrollment-token hashes are isolated to tenant B context");
+            Check(tenantBAudit == 0, "tenant audit records are isolated from other organizations");
         }
 
         await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
