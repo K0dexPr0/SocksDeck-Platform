@@ -1,0 +1,119 @@
+name: Release packaging
+
+on:
+  push:
+    branches:
+      - "stage-1u-*"
+    tags:
+      - "v*"
+    paths:
+      - ".github/workflows/release-packaging.yml"
+      - "src/SocksDeck.Agent/**"
+      - "src/SocksDeck.Api/**"
+      - "deploy/**"
+      - "database/**"
+      - "docs/operations/stage-1v-control-plane-installation.md"
+  workflow_dispatch:
+
+concurrency:
+  group: release-packaging-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish-agent:
+    name: Agent (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: linux-arm64
+            os: ubuntu-latest
+          - rid: win-x64
+            os: windows-latest
+          - rid: win-arm64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish self-contained agent
+        run: dotnet publish src/SocksDeck.Agent/SocksDeck.Agent.csproj --configuration Release --runtime ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/agent
+      - name: Smoke test Linux CLI
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          chmod +x ./out/agent/SocksDeck.Agent
+          ./out/agent/SocksDeck.Agent --help
+      - name: Smoke test Windows CLI
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          & ./out/agent/SocksDeck.Agent.exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'Windows agent CLI smoke test failed.' }
+      - name: Package Linux bundle
+        if: startsWith(matrix.rid, 'linux-')
+        shell: bash
+        run: |
+          mkdir -p ./dist
+          mkdir -p out/agent/deploy/installer/linux out/agent/deploy/systemd
+          cp deploy/installer/linux/install-agent.sh deploy/installer/linux/uninstall-agent.sh out/agent/deploy/installer/linux/
+          cp deploy/systemd/socksdeck-agent.service.example out/agent/deploy/systemd/
+          tar -C out/agent -czf "dist/SocksDeck-Agent-${{ matrix.rid }}.tar.gz" .
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+      - name: Package Windows bundle
+        if: startsWith(matrix.rid, 'win-')
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ./dist | Out-Null
+          New-Item -ItemType Directory -Force ./out/agent/deploy/installer/windows | Out-Null
+          Copy-Item deploy/installer/windows/Install-Agent.ps1,deploy/installer/windows/Uninstall-Agent.ps1 ./out/agent/deploy/installer/windows/
+          Compress-Archive -Path ./out/agent/* -DestinationPath "./dist/SocksDeck-Agent-${{ matrix.rid }}.zip"
+          $hash = (Get-FileHash "./dist/SocksDeck-Agent-${{ matrix.rid }}.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SocksDeck-Agent-${{ matrix.rid }}.zip" | Set-Content ./dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SocksDeck-Agent-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish-control-plane:
+    name: Control plane (${{ matrix.rid }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [linux-x64, linux-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish self-contained API and web panel
+        run: dotnet publish src/SocksDeck.Api/SocksDeck.Api.csproj --configuration Release --runtime ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./out/api
+      - name: Package and checksum
+        shell: bash
+        run: |
+          mkdir -p ./dist
+          mkdir -p out/api/deploy/installer/linux out/api/deploy/systemd out/api/deploy/caddy out/api/database/migrations out/api/database/provisioning
+          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh out/api/deploy/installer/linux/
+          cp deploy/systemd/socksdeck-api.service.example out/api/deploy/systemd/
+          cp deploy/caddy/socksdeck.Caddyfile.example out/api/deploy/caddy/
+          cp database/migrations/*.sql out/api/database/migrations/
+          cp database/provisioning/*.sql out/api/database/provisioning/
+          cp docs/operations/stage-1v-control-plane-installation.md out/api/
+          tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SocksDeck-ControlPlane-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error

@@ -9,6 +9,8 @@ namespace SocksDeck.Agent;
 
 public static class AgentHost
 {
+    public const string WindowsServiceName = "SocksDeckAgent";
+
     public static async Task<int> RunAsync()
     {
         Environment.ExitCode = 0;
@@ -17,7 +19,7 @@ public static class AgentHost
         if (OperatingSystem.IsWindows())
         {
             builder.Services.AddWindowsService(options =>
-                options.ServiceName = "SocksDeck Agent");
+                options.ServiceName = WindowsServiceName);
         }
         else if (OperatingSystem.IsLinux())
         {
