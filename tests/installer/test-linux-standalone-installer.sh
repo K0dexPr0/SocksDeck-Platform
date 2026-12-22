@@ -35,3 +35,8 @@ printf '%s\n' "$PLAN" | grep -q '^plan=sing_box_shadowsocks_port=8388$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 
 echo "Linux standalone installer dry-run contract tests passed."
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT_DIR/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT_DIR/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
