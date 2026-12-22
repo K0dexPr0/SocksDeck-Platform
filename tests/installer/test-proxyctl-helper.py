@@ -61,7 +61,8 @@ class ProxyCtlHelperTests(unittest.TestCase):
             "httpPort": 3128,
             "users": [{"username": "tenant.client01", "passwordHash": VALID_HASH}],
         }
-        with mock.patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=os.getgid())), \
+        with mock.patch.object(MODULE, "ensure_config_directory"), \
+             mock.patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=os.getgid())), \
              mock.patch.object(MODULE.os, "chown"), \
              mock.patch.object(MODULE.run_systemctl, return_value=SimpleNamespace(returncode=0)) as systemctl:
             result = MODULE.apply_config(request)
@@ -87,7 +88,8 @@ class ProxyCtlHelperTests(unittest.TestCase):
             "httpPort": 3128,
             "users": [],
         }
-        with mock.patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=os.getgid())), \
+        with mock.patch.object(MODULE, "ensure_config_directory"), \
+             mock.patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=os.getgid())), \
              mock.patch.object(MODULE.os, "chown"), \
              mock.patch.object(MODULE, "get_dummy_hash", return_value=VALID_HASH):
             MODULE.apply_config(request)
@@ -105,6 +107,9 @@ class ProxyCtlHelperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.apply_config(request)
 
+        request["socksPort"] = 1081
+        with self.assertRaises(ValueError):
+            MODULE.apply_config(request)
         request["socksPort"] = 1080
         request["users"] = [{"username": "tenant.client01", "passwordHash": "plaintext"}]
         with self.assertRaises(ValueError):
