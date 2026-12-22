@@ -12,6 +12,7 @@ public sealed record LocalPasswordSubject(Guid AccountId);
 public sealed record LocalAuthenticatedIdentity(
     Guid AccountId, string Issuer, string Subject, Guid SecurityStamp);
 public sealed record LocalOwnerBootstrapResult(Guid InstallationId, Guid AccountId, string Issuer, Guid SecurityStamp);
+public sealed record LocalOwnerContext(Guid TenantId, string Issuer, string Subject);
 
 public static partial class LocalAuthenticationInputValidator
 {
@@ -262,6 +263,23 @@ public sealed class LocalAuthenticationService(
         await transaction.CommitAsync(cancellationToken);
 
         return new LocalAuthenticatedIdentity(accountId, issuer, subject, securityStamp);
+    }
+
+    public async Task<LocalOwnerContext?> GetLocalOwnerContextAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connections.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT tenant_id, issuer, subject
+              FROM socksdeck_get_local_owner_context();
+            """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+
+        return new LocalOwnerContext(
+            reader.GetGuid(0), reader.GetString(1), reader.GetString(2));
     }
 
     public async Task<bool> ValidateSessionAsync(
