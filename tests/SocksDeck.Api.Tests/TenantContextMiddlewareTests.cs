@@ -19,6 +19,11 @@ internal static class TenantContextMiddlewareTests
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var noTenantPrincipal = CreateContext("user-alpha", null).User;
+        var noContextAuthorization = await authorization.AuthorizeAsync(noTenantPrincipal, null,
+            TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+        Check(!noContextAuthorization.Succeeded,
+            "authenticated identity without a resolved tenant context is denied by role policies");
 
         var nextCalled = false;
         var middleware = new TenantContextMiddleware(async httpContext =>
