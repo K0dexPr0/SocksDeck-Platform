@@ -1,10 +1,10 @@
 #!/bin/sh
 set -eu
-OS_RELEASE_FILE="\${SOCKSDECK_OS_RELEASE_FILE:-/etc/os-release}"
+OS_RELEASE_FILE="${SOCKSDECK_OS_RELEASE_FILE:-/etc/os-release}"
 if [ ! -r "$OS_RELEASE_FILE" ]; then echo "error=os_release_unavailable"; exit 3; fi
 read_os_value() {
   key="$1"
-  sed -n "s/^\${key}=//p" "$OS_RELEASE_FILE" | head -n 1 | sed 's/^"//; s/"$//'
+  sed -n "s/^${key}=//p" "$OS_RELEASE_FILE" | head -n 1 | sed 's/^"//; s/"$//'
 }
 distro_id="$(read_os_value ID | tr '[:upper:]' '[:lower:]')"
 version_id="$(read_os_value VERSION_ID)"
