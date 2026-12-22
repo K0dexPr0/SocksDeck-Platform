@@ -39,7 +39,7 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_nodes'), 'DELETE')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_node_enrollment_tokens'), 'DELETE')
             AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_nodes'), 'SELECT')
-            AND NOT to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
             AND (
                 SELECT count(*) = 2
