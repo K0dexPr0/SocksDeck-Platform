@@ -451,7 +451,7 @@ internal static class Program
         var config = new StringBuilder();
         config.AppendLine("maxconn 1024");
         config.AppendLine("nscache 65536");
-        config.AppendLine("timeouts 1 5 30 60 180 1800 15 60");
+        config.AppendLine("timeouts 1 5 30 60 180 1800 15 60 15 5 5");
         config.AppendLine("log /var/log/socksdeck-proxy/3proxy.log D");
         config.AppendLine("counter /var/lib/socksdeck-proxy/counter.dat D /var/log/socksdeck-proxy/traffic-%Y%m%d.log");
 
@@ -481,12 +481,14 @@ internal static class Program
             if (listener.Protocol == "socks5")
             {
                 config.Append("allow ").Append(userList).AppendLine(" * * * CONNECT * *");
+                config.AppendLine("deny * * * * * * *");
                 config.Append("socks -u2 -p").Append(listener.Port)
                     .Append(" -i").AppendLine(listener.ListenAddress);
             }
             else
             {
                 config.Append("allow ").Append(userList).AppendLine(" * * * HTTP_CONNECT * *");
+                config.AppendLine("deny * * * * * * *");
                 config.Append("proxy -p").Append(listener.Port)
                     .Append(" -i").AppendLine(listener.ListenAddress);
             }
