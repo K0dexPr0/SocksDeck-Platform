@@ -629,7 +629,7 @@ internal static class PostgresServiceOperationStoreTests
                         @name, @secret, @enabled, @expires, @created
                     );
                     """;
-                insert.Parameters.AddWithValue("id", Guid.NewGuid());
+                insert.Parameters.AddWithValue("id", clientId);
                 insert.Parameters.AddWithValue("tenant", tenantId);
                 insert.Parameters.AddWithValue("engine", engine);
                 insert.Parameters.AddWithValue("protocol", protocol);
