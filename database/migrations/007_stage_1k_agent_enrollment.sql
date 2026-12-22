@@ -1,4 +1,5 @@
 -- Stage 1K: enroll an agent atomically using a single-use token and an ECDSA public key.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ALTER TABLE socksdeck_nodes
     ADD COLUMN IF NOT EXISTS agent_public_key_spki BYTEA NULL,
     ADD COLUMN IF NOT EXISTS agent_key_fingerprint VARCHAR(64) NULL;
