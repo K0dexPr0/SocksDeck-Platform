@@ -1,5 +1,7 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using SocksDeck.Api.Tenancy;
 
 namespace SocksDeck.Api.Tests;
@@ -7,11 +9,19 @@ namespace SocksDeck.Api.Tests;
 internal static class TenantContextMiddlewareTests
 {
     public static async Task RunAsync(
-        TenantMembershipResolver resolver, Guid authorizedTenantId, Guid otherTenantId)
+        TenantMembershipResolver resolver, Guid authorizedTenantId, Guid otherTenantId, string viewerSubject)
     {
         var requestContext = new TenantRequestContext();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSocksDeckTenantAuthorization();
+        services.AddSingleton(requestContext);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+
         var nextCalled = false;
-        var middleware = new TenantContextMiddleware(httpContext =>
+        var middleware = new TenantContextMiddleware(async httpContext =>
         {
             nextCalled = true;
             if (httpContext.Request.Path.StartsWithSegments("/api/v1/tenant"))
@@ -19,12 +29,32 @@ internal static class TenantContextMiddlewareTests
                 Check(requestContext.IsResolved, "tenant context exists before endpoint authorization and execution");
                 Check(requestContext.Membership.TenantId == authorizedTenantId,
                     "middleware binds the database-verified tenant membership");
+
+                var read = await authorization.AuthorizeAsync(httpContext.User, null,
+                    TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
+                Check(read.Succeeded, "active tenant member can pass the database-backed read policy");
+
+                var subject = httpContext.User.FindFirst("sub")?.Value;
+                var operate = await authorization.AuthorizeAsync(httpContext.User, null,
+                    TenantAuthorizationServiceCollectionExtensions.OperatePolicyName);
+                var manage = await authorization.AuthorizeAsync(httpContext.User, null,
+                    TenantAuthorizationServiceCollectionExtensions.ManagePolicyName);
+
+                if (subject == viewerSubject)
+                {
+                    Check(!operate.Succeeded && !manage.Succeeded,
+                        "viewer is denied operate and manage policies despite being authenticated");
+                }
+                else
+                {
+                    Check(operate.Succeeded && manage.Succeeded,
+                        "owner passes operate and manage policies");
+                }
             }
             else
             {
                 Check(!requestContext.IsResolved, "non-tenant endpoints do not receive tenant context");
             }
-            return Task.CompletedTask;
         });
 
         var authorized = CreateContext("user-alpha", authorizedTenantId);
@@ -32,6 +62,12 @@ internal static class TenantContextMiddlewareTests
         Check(nextCalled && authorized.Response.StatusCode == StatusCodes.Status200OK,
             "authorized tenant request reaches the endpoint");
         Check(!requestContext.IsResolved, "request-scoped tenant context is cleared after endpoint completion");
+
+        nextCalled = false;
+        var viewer = CreateContext(viewerSubject, authorizedTenantId);
+        await middleware.InvokeAsync(viewer, resolver, requestContext);
+        Check(nextCalled && viewer.Response.StatusCode == StatusCodes.Status200OK,
+            "viewer can enter a read-protected tenant endpoint");
 
         nextCalled = false;
         var crossTenant = CreateContext("user-alpha", otherTenantId);
@@ -58,7 +94,7 @@ internal static class TenantContextMiddlewareTests
         await middleware.InvokeAsync(unrelatedPath, resolver, requestContext);
         Check(nextCalled && unrelatedPath.Response.StatusCode == StatusCodes.Status200OK,
             "non-tenant endpoints bypass tenant resolution");
-        Console.WriteLine("Tenant context middleware tests passed (401/400/403 handling, pre-authorization context and cleanup).");
+        Console.WriteLine("Tenant context middleware tests passed (401/400/403, DB-backed RBAC, context order and cleanup).");
     }
 
     private static DefaultHttpContext CreateContext(string subject, Guid? tenantId)
