@@ -131,7 +131,7 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
     return Results.Ok(new
     {
         oidcConfigured = configured,
-        authority = configured ? authorityUri!.AbsoluteUri.TrimEnd('/') : null,
+        authority = configured ? authorityUri!.AbsoluteUri : null,
         clientId = configured ? clientId : null,
         scope = configured ? scope : null,
         redirectUri = configured ? redirectUri!.AbsoluteUri : null,
