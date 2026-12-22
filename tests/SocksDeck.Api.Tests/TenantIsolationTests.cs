@@ -279,7 +279,7 @@ internal static class TenantIsolationTests
     }
 
     private static async Task<int> ScalarIntAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, string sql)
+        System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, string sql)
     {
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         return Convert.ToInt32(await command.ExecuteScalarAsync());
