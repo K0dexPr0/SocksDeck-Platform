@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
 using System.Net;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
@@ -24,6 +25,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
+var dataProtectionKeysDirectory = builder.Configuration["SocksDeck:DataProtection:KeysDirectory"];
+if (!string.IsNullOrWhiteSpace(dataProtectionKeysDirectory))
+{
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysDirectory))
+        .SetApplicationName("SocksDeck");
+}
 builder.Services.AddSocksDeckTenantAuthorization();
 builder.Services.AddAntiforgery(options =>
 {
