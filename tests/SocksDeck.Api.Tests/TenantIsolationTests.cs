@@ -371,6 +371,19 @@ internal static class TenantIsolationTests
         var agentPublicKey = agentKey.ExportSubjectPublicKeyInfo();
         var agentFingerprint = Convert.ToHexString(SHA256.HashData(agentPublicKey)).ToLowerInvariant();
         var agentEnrollmentService = new AgentEnrollmentService(runtimeFactory);
+        var fingerprintMismatchRejected = false;
+        try
+        {
+            await agentEnrollmentService.EnrollAsync(
+                expectedTokenHash, "edge-enroll-01", "linux", "x64", "1.0.0",
+                agentPublicKey, new string('0', 64));
+        }
+        catch (ArgumentException)
+        {
+            fingerprintMismatchRejected = true;
+        }
+        Check(fingerprintMismatchRejected, "enrollment service independently verifies the public-key fingerprint");
+
         var agentEnrollment = await agentEnrollmentService.EnrollAsync(
             expectedTokenHash, "edge-enroll-01", "linux", "x64", "1.0.0",
             agentPublicKey, agentFingerprint);
