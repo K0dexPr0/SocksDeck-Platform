@@ -13,9 +13,13 @@ on:
       - "stage-1s-*"
       - "stage-1t-*"
       - "stage-1u-*"
+      - "stage-2*"
+      - "stage-2*/**"
   pull_request:
     branches:
       - main
+      - "stage-2*"
+      - "stage-2*/**"
   workflow_dispatch:
 
 concurrency:
