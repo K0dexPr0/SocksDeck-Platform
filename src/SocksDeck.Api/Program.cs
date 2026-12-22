@@ -512,6 +512,12 @@ if (persistence.Configured)
         httpContext.Response.Headers["Pragma"] = "no-cache";
         if (httpContext.Request.QueryString.HasValue)
             return Results.BadRequest(new { error = "agent_command_query_not_allowed" });
+        if (httpContext.Request.ContentLength.GetValueOrDefault() > 0 ||
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers.TransferEncoding))
+            return Results.BadRequest(new { error = "agent_command_poll_body_not_allowed" });
+        var pollBodyProbe = new byte[1];
+        if (await httpContext.Request.Body.ReadAsync(pollBodyProbe.AsMemory(), cancellationToken) != 0)
+            return Results.BadRequest(new { error = "agent_command_poll_body_not_allowed" });
 
         var headers = new AgentCommandHeaders(
             httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
