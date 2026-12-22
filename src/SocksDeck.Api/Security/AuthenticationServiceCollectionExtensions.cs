@@ -5,7 +5,7 @@ namespace SocksDeck.Api.Security;
 
 public sealed record AuthenticationConfigurationStatus(bool Configured);
 
-public static class AuthenticationServiceCollectionExtensions
+public static class SocksDeckAuthenticationExtensions
 {
     public const string AuthorityKey = "SocksDeck:Authentication:Authority";
     public const string AudienceKey = "SocksDeck:Authentication:Audience";
