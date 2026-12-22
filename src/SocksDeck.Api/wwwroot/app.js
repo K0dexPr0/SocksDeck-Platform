@@ -263,9 +263,11 @@
         toggle.textContent = user.isEnabled ? "Deshabilitar" : "Habilitar";
         toggle.addEventListener("click", async () => {
           try {
-            await api("/api/v1/tenant/proxy/3proxy/users/" + encodeURIComponent(user.proxyUserId) +
+            const result = await api("/api/v1/tenant/proxy/3proxy/users/" + encodeURIComponent(user.proxyUserId) +
               (user.isEnabled ? "/disable" : "/enable"), { method: "POST" }, selectedTenantId);
-            notify("Estado del usuario proxy actualizado.", false);
+            notify(result && result.configuration === "pending_reconciliation"
+              ? "Estado guardado; la configuración del motor está pendiente de sincronización."
+              : "Estado del usuario proxy actualizado.", Boolean(result && result.configuration === "pending_reconciliation"));
             await loadThreeProxy();
           } catch (error) { notify(error.message, true); }
         });
@@ -279,13 +281,16 @@
           const password = window.prompt("Nueva contraseña (16–128 caracteres):");
           if (password === null) return;
           try {
-            await api("/api/v1/tenant/proxy/3proxy/users/" + encodeURIComponent(user.proxyUserId) +
+            const result = await api("/api/v1/tenant/proxy/3proxy/users/" + encodeURIComponent(user.proxyUserId) +
               "/rotate-password", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ password: password })
               }, selectedTenantId);
-            notify("Contraseña actualizada. Configuración del proxy reconciliada.", false);
+            notify(result && result.configuration === "pending_reconciliation"
+              ? "Contraseña guardada; la configuración del motor está pendiente de sincronización."
+              : "Contraseña actualizada y configuración aplicada.",
+              Boolean(result && result.configuration === "pending_reconciliation"));
             await loadThreeProxy();
           } catch (error) { notify(error.message, true); }
         });
