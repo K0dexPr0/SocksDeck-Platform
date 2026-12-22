@@ -45,6 +45,10 @@ fi
 case "$SYSTEMD_STATE" in
   running|degraded|starting|maintenance)
     systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+    if systemctl is-active --quiet "$SERVICE_NAME"; then
+      echo "Service is still active; refusing to remove its executable." >&2
+      exit 1
+    fi
     systemctl disable "$SERVICE_NAME" >/dev/null 2>&1 || true
     ;;
 esac
