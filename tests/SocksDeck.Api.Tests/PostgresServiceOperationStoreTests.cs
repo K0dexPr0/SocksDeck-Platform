@@ -98,6 +98,7 @@ internal static class PostgresServiceOperationStoreTests
                 DROP TABLE IF EXISTS socksdeck_tenant_memberships CASCADE;
                 DROP TABLE IF EXISTS socksdeck_tenants CASCADE;
                 DROP TABLE IF EXISTS socksdeck_external_identities CASCADE;
+                DROP FUNCTION IF EXISTS socksdeck_enroll_agent_node(BYTEA, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BYTEA, VARCHAR);
                 DROP FUNCTION IF EXISTS socksdeck_list_active_memberships(VARCHAR, VARCHAR);
                 DROP FUNCTION IF EXISTS socksdeck_resolve_external_identity(VARCHAR, VARCHAR);
                 """;
