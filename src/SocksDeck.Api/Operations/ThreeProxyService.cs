@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SocksDeck.Api.Tenancy;
 
@@ -95,7 +96,8 @@ public sealed class ThreeProxyExecutor(IConfiguration configuration)
         try
         {
             var payload = JsonSerializer.SerializeToUtf8Bytes(
-                request, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                request, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
             if (payload.Length > MaximumRequestBytes)
                 throw new ThreeProxyExecutorException("The proxy configuration request exceeds its size limit.");
 
@@ -221,7 +223,7 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
         Add(command, "display_username", request.Username);
         Add(command, "proxy_username", proxyUsername);
         Add(command, "password_hash", passwordHash);
-        Add(command, "expires_at", request.ExpiresAt.HasValue ? request.ExpiresAt.Value : DBNull.Value);
+        Add(command, "expires_at", request.ExpiresAt.HasValue ? request.ExpiresAt.Value.ToUniversalTime() : DBNull.Value);
         var created = await ReadOneAsync(command, cancellationToken);
         return created;
     }
