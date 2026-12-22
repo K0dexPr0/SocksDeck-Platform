@@ -125,8 +125,8 @@ public sealed class ServiceOperationPreflight
         if (IsMutating(plan.Operation))
         {
             blockers.Add(new("approval-not-integrated", "Authenticated, server-side approval bound to this exact plan is not implemented."));
-            blockers.Add(new("backup-not-integrated", "Verified configuration backup is not implemented."));
-            blockers.Add(new("rollback-not-integrated", "Verified rollback and post-operation recovery are not implemented."));
+            blockers.Add(new("backup-not-bound-to-operation", "Integrity-checked recovery snapshots exist, but are not yet bound to an authenticated operation transaction."));
+            blockers.Add(new("rollback-not-integrated", "Automatic rollback orchestration and post-operation health verification are not implemented."));
             blockers.Add(new("audit-not-integrated", "Authenticated actor attribution and append-only operation audit are not implemented."));
         }
 
