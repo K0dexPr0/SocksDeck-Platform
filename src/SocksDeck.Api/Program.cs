@@ -16,7 +16,7 @@ app.MapGet("/health/live", () => Results.Ok(new
     stage = "1-foundation"
 })).WithName("Liveness").WithTags("Health");
 
-app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken cancellationToken) =>
+app.MapGet("/health/ready", async Task<IResult> (IServiceProvider services, CancellationToken cancellationToken) =>
 {
     var status = services.GetRequiredService<PostgresPersistenceStatus>();
     if (!status.Configured)
