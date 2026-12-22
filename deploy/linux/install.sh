@@ -150,7 +150,7 @@ fi
 
 if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
   CURRENT_GROUP="$(id -gn "$SERVICE_USER")"
-  EXISTING_GROUPS="$(id -nG "$SERVICE_USER" | xargs)"
+  EXISTING_GROUPS="$(id -nG "$SERVICE_USER")"
   EXISTING_HOME="$(getent passwd "$SERVICE_USER" | awk -F: '{print $6}')"
   EXISTING_SHELL="$(getent passwd "$SERVICE_USER" | awk -F: '{print $7}')"
   if [[ "$EXISTING_GROUPS" != "$SERVICE_GROUP" || "$EXISTING_HOME" != "$DATA_DIR" ]]; then
