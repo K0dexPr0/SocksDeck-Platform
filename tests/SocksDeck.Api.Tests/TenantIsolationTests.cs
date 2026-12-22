@@ -369,12 +369,14 @@ internal static class TenantIsolationTests
                   FROM socksdeck_nodes WHERE node_id = @node_id;
                 """;
             AddParameter(nodeKeyCommand, "node_id", agentEnrollment!.NodeId);
-            await using var nodeKeyReader = await nodeKeyCommand.ExecuteReaderAsync();
-            Check(await nodeKeyReader.ReadAsync(), "enrolled node is visible in its owning tenant");
-            Check(nodeKeyReader.GetFieldValue<byte[]>(0).SequenceEqual(agentPublicKey) &&
-                nodeKeyReader.GetString(1) == agentFingerprint &&
-                nodeKeyReader.GetString(2) == "pending",
-                "node stores the exact P-256 SPKI fingerprint and remains pending until authenticated heartbeat");
+            await using (var nodeKeyReader = await nodeKeyCommand.ExecuteReaderAsync())
+            {
+                Check(await nodeKeyReader.ReadAsync(), "enrolled node is visible in its owning tenant");
+                Check(nodeKeyReader.GetFieldValue<byte[]>(0).SequenceEqual(agentPublicKey) &&
+                    nodeKeyReader.GetString(1) == agentFingerprint &&
+                    nodeKeyReader.GetString(2) == "pending",
+                    "node stores the exact P-256 SPKI fingerprint and remains pending until authenticated heartbeat");
+            }
 
             await using var consumedCommand = verifyAgentSession.Connection.CreateCommand();
             consumedCommand.Transaction = verifyAgentSession.Transaction;
