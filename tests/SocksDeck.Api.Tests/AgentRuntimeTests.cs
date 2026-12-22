@@ -78,8 +78,12 @@ internal static class AgentRuntimeTests
                     UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
                 Check((File.GetUnixFileMode(root) & sharedPermissions) == 0,
                     "Linux agent data directory is mode 0700");
-                Check((File.GetUnixFileMode(keyStore.PrivateKeyPath) & sharedPermissions) == 0,
+                Check((File.GetUnixFileMode(keyStore.PrivateKeyPath) & sharedPermissions) == 0 &&
+                    (File.GetUnixFileMode(keyStore.PrivateKeyPath) & (UnixFileMode.UserRead | UnixFileMode.UserWrite)) ==
+                    (UnixFileMode.UserRead | UnixFileMode.UserWrite),
                     "Linux agent private key is mode 0600");
+                Check((File.GetUnixFileMode(keyStore.StatePath) & sharedPermissions) == 0,
+                    "Linux agent state file is owner-only");
 
                 File.WriteAllText(outsidePath, "outside");
                 var linkPath = Path.Combine(root, "linked-state.json");
