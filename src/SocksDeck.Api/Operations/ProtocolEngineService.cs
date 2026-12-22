@@ -250,7 +250,7 @@ public sealed class ProtocolEngineService
         TenantDatabaseSession session, Guid protocolClientId,
         CancellationToken cancellationToken = default)
     {
-        var metadata = await GetMetadataAsync(session, protocolClientId, cancellationToken);
+        var metadata = await GetMetadataAsync(session, protocolClientId, lockRow: true, cancellationToken);
         if (metadata is null)
             throw new KeyNotFoundException("Protocol client not found.");
         var credential = metadata.Engine == "xray"
@@ -392,8 +392,13 @@ public sealed class ProtocolEngineService
         throw new InvalidOperationException("Unsupported protocol client share-link format.");
     }
 
+    public Task<ProtocolClientRecord?> GetClientAsync(
+        TenantDatabaseSession session, Guid id, CancellationToken cancellationToken = default) =>
+        GetMetadataAsync(session, id, lockRow: false, cancellationToken);
+
     private async Task<ProtocolClientRecord?> GetMetadataAsync(
-        TenantDatabaseSession session, Guid id, CancellationToken cancellationToken)
+        TenantDatabaseSession session, Guid id, bool lockRow,
+        CancellationToken cancellationToken)
     {
         await using var command = session.Connection.CreateCommand();
         command.Transaction = session.Transaction;
@@ -402,8 +407,7 @@ public sealed class ProtocolEngineService
                    is_enabled, expires_at, created_at, last_rotated_at
               FROM public.socksdeck_protocol_clients
              WHERE protocol_client_id = @id
-             FOR UPDATE;
-            """;
+            """ + (lockRow ? " FOR UPDATE;" : ";");
         Add(command, "id", id);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? ReadClient(reader) : null;
