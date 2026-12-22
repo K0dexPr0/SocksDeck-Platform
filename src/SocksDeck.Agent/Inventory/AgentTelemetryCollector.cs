@@ -76,7 +76,7 @@ public sealed class AgentTelemetryCollector
             return (string.IsNullOrWhiteSpace(name) ? RuntimeInformation.OSDescription : name,
                 distribution, version);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or ArgumentException or System.Security.SecurityException)
         {
             return (RuntimeInformation.OSDescription, null, null);
         }
@@ -139,7 +139,11 @@ public sealed class AgentTelemetryCollector
     private static IReadOnlyList<AgentDiskTelemetry> GetDisks()
     {
         var disks = new List<AgentDiskTelemetry>();
-        foreach (var drive in DriveInfo.GetDrives())
+        DriveInfo[] drives;
+        try { drives = DriveInfo.GetDrives(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        { return disks; }
+        foreach (var drive in drives)
         {
             if (disks.Count >= MaximumDisks) break;
             try
@@ -163,7 +167,7 @@ public sealed class AgentTelemetryCollector
     private static int GetNetworkInterfaceCount()
     {
         try { return Math.Clamp(NetworkInterface.GetAllNetworkInterfaces().Length, 0, 256); }
-        catch (NetworkInformationException) { return 0; }
+        catch (Exception exception) when (exception is NetworkInformationException or PlatformNotSupportedException) { return 0; }
     }
 
     private static async Task<AgentSystemdTelemetry> GetSystemdAsync(CancellationToken cancellationToken)
@@ -213,6 +217,7 @@ public sealed class AgentTelemetryCollector
                 .Where(columns => columns.Length >= 4 &&
                     columns[0].EndsWith(".service", StringComparison.Ordinal))
                 .Select(columns => columns[0])
+                .Where(unit => unit.Length <= 128)
                 .Distinct(StringComparer.Ordinal)
                 .Take(MaximumRunningServices)
                 .ToArray();
