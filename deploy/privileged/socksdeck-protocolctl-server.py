@@ -187,14 +187,12 @@ def run_check(command):
     return completed
 
 
-def activate_service(service, start_if_inactive):
+def activate_service(service):
     active = subprocess.run(
         [SYSTEMCTL, "is-active", "--quiet", service],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, timeout=15, check=False,
     ).returncode == 0
-    if not active and not start_if_inactive:
-        return False
     operation = "restart" if active else "start"
     completed = subprocess.run(
         [SYSTEMCTL, operation, service], stdin=subprocess.DEVNULL,
@@ -294,7 +292,7 @@ def apply_xray(request):
         run_check([XRAY_BIN, "run", "-test", "-config", temporary])
         os.replace(temporary, XRAY_CONFIG)
         try:
-            active = activate_service(XRAY_SERVICE, start_if_inactive=previous is None)
+            active = activate_service(XRAY_SERVICE)
         except Exception:
             if previous is None:
                 try:
@@ -392,7 +390,7 @@ def apply_singbox(request):
         run_check([SINGBOX_BIN, "check", "-c", temporary])
         os.replace(temporary, SINGBOX_CONFIG)
         try:
-            active = activate_service(SINGBOX_SERVICE, start_if_inactive=previous is None)
+            active = activate_service(SINGBOX_SERVICE)
         except Exception:
             if previous is None:
                 try:
