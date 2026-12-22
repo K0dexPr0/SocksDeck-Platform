@@ -23,6 +23,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardLimit = 1;
 });
 builder.Services.AddSingleton<HostInventoryService>();
+builder.Services.AddScoped<AgentCommandService>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
 var dataProtection = builder.Services.AddDataProtection()
@@ -82,6 +83,17 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 300,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("agent-command", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
@@ -487,6 +499,108 @@ else
         .AllowAnonymous()
         .RequireRateLimiting("agent-heartbeat")
         .WithName("AgentHeartbeatUnavailable").WithTags("Agent");
+}
+
+if (persistence.Configured)
+{
+    app.MapGet(AgentCommandService.PollPath, async (
+        AgentCommandService commands,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+        if (httpContext.Request.QueryString.HasValue)
+            return Results.BadRequest(new { error = "agent_command_query_not_allowed" });
+
+        var headers = new AgentCommandHeaders(
+            httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Nonce"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
+        try
+        {
+            var command = await commands.TryClaimAsync(headers, cancellationToken);
+            return command is null ? Results.NoContent() : Results.Json(command);
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-command")
+    .WithName("PollAgentCommand").WithTags("Agent");
+
+    app.MapPost(AgentCommandService.ResultPath, async (
+        AgentCommandService commands,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+        var mediaType = httpContext.Request.ContentType?.Split(';', 2)[0].Trim();
+        if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers["Content-Encoding"]))
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        if (httpContext.Request.ContentLength.GetValueOrDefault() > AgentCommandService.MaximumResultBytes)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        await using var body = new MemoryStream();
+        var buffer = new byte[2048];
+        while (true)
+        {
+            var read = await httpContext.Request.Body.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0) break;
+            if (body.Length + read > AgentCommandService.MaximumResultBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            await body.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        var headers = new AgentCommandHeaders(
+            httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Nonce"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
+        try
+        {
+            if (!await commands.TryRecordResultAsync(headers, body.ToArray(), cancellationToken))
+                return Results.Unauthorized();
+            return Results.NoContent();
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_result_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_result_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-command")
+    .WithName("ReportAgentCommandResult").WithTags("Agent");
+}
+else
+{
+    app.MapGet(AgentCommandService.PollPath, () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous().RequireRateLimiting("agent-command")
+        .WithName("PollAgentCommandUnavailable").WithTags("Agent");
+    app.MapPost(AgentCommandService.ResultPath, () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous().RequireRateLimiting("agent-command")
+        .WithName("ReportAgentCommandResultUnavailable").WithTags("Agent");
 }
 
 if (authentication.Configured && persistence.Configured)
