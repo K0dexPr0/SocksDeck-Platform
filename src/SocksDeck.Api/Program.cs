@@ -112,9 +112,16 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
     var redirectUriText = configuration["SocksDeck:Web:RedirectUri"];
 
     var authorityValid = Uri.TryCreate(authority, UriKind.Absolute, out var authorityUri) &&
-        authorityUri.Scheme == Uri.UriSchemeHttps;
+        authorityUri.Scheme == Uri.UriSchemeHttps &&
+        string.IsNullOrEmpty(authorityUri.UserInfo) &&
+        string.IsNullOrEmpty(authorityUri.Query) &&
+        string.IsNullOrEmpty(authorityUri.Fragment);
     var redirectValid = Uri.TryCreate(redirectUriText, UriKind.Absolute, out var redirectUri) &&
         redirectUri.Scheme == Uri.UriSchemeHttps &&
+        redirectUri.AbsolutePath == "/" &&
+        string.IsNullOrEmpty(redirectUri.UserInfo) &&
+        string.IsNullOrEmpty(redirectUri.Query) &&
+        string.IsNullOrEmpty(redirectUri.Fragment) &&
         string.Equals(redirectUri.Host, httpContext.Request.Host.Host, StringComparison.OrdinalIgnoreCase) &&
         (httpContext.Request.Host.Port is null
             ? redirectUri.IsDefaultPort
