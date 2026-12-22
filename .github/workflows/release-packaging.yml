@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "stage-1u-*"
+      - "stage-1w-*"
     tags:
       - "v*"
     paths:
@@ -109,6 +110,7 @@ jobs:
           cp database/migrations/*.sql out/api/database/migrations/
           cp database/provisioning/*.sql out/api/database/provisioning/
           cp docs/operations/stage-1v-control-plane-installation.md out/api/
+          cp docs/security/stage-1w-node-telemetry.md out/api/
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
           sha256sum * > SHA256SUMS.txt
