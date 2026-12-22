@@ -167,6 +167,29 @@ internal static class TenantIsolationTests
         }
         Check(crossTenantNodeWriteRejected, "node RLS rejects cross-tenant writes");
 
+        await using var partialKeyConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
+        await using var partialKeyTransaction = (NpgsqlTransaction)await partialKeyConnection.BeginTransactionAsync();
+        await ExecuteAsync(partialKeyConnection, partialKeyTransaction, "SET LOCAL ROLE socksdeck_runtime;");
+        await SetTenantAsync(partialKeyConnection, partialKeyTransaction, tenantA);
+        var partialKeyRejected = false;
+        try
+        {
+            await ExecuteAsync(partialKeyConnection, partialKeyTransaction, """
+                INSERT INTO socksdeck_nodes
+                    (node_id, tenant_id, node_name, platform, architecture, agent_public_key_spki, agent_key_fingerprint)
+                VALUES (@node_id, @tenant_id, 'partial-key', 'linux', 'x64', decode(repeat('ab', 80), 'hex'), NULL);
+                """, ("node_id", Guid.NewGuid()), ("tenant_id", tenantA));
+        }
+        catch (PostgresException exception) when (exception.SqlState == "23514")
+        {
+            partialKeyRejected = true;
+        }
+        finally
+        {
+            await partialKeyTransaction.RollbackAsync();
+        }
+        Check(partialKeyRejected, "node schema rejects partially populated public-key identity fields");
+
         await using var crossAuditConnection = (NpgsqlConnection)await factory.OpenConnectionAsync();
         await using var crossAuditTransaction = (NpgsqlTransaction)await crossAuditConnection.BeginTransactionAsync();
         await ExecuteAsync(crossAuditConnection, crossAuditTransaction, "SET LOCAL ROLE socksdeck_runtime;");
