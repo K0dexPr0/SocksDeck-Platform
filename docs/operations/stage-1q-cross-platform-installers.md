@@ -9,7 +9,7 @@ The installer is not tied to Ubuntu 24.04 and does not install OS packages. Linu
 ### Installer requirements
 
 - Linux x86_64.
-- systemd/systemctl.
+- systemd/systemctl 239 or newer.
 - /etc/os-release.
 - useradd, groupadd, getent, install, cp, find, chmod, chown and awk.
 - A self-contained linux-x64 publish bundle containing the SocksDeck.Agent executable.
