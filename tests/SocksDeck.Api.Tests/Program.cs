@@ -1,4 +1,5 @@
 using SocksDeck.Api.Inventory;
+using SocksDeck.Api.HostManagement;
 using SocksDeck.Agent.Inventory;
 using SocksDeck.Api.Tests;
 using SocksDeck.Api.Operations;
@@ -32,6 +33,7 @@ try
     PostgresPersistenceRegistrationTests.Run();
     AuthenticationRegistrationTests.Run();
     LocalAuthenticationInputValidatorTests.Run();
+    HostdClientPolicyTests.Run();
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
     AgentHeartbeatServiceTests.Run();
