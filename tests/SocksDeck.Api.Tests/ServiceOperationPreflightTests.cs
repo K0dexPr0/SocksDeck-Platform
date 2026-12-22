@@ -46,6 +46,11 @@ public static class ServiceOperationPreflightTests
 
         Assert(result.Blockers.Any(item => item.Code == "invalid-plan"), "Tampered unit and arguments must be rejected.");
         Assert(!result.ReadyForReview, "Tampered plans must not be review-ready.");
+
+        var executionEnabled = valid with { ExecutionEnabled = true };
+        var executionResult = new ServiceOperationPreflight(new FakeProbe()).Evaluate(executionEnabled);
+        Assert(executionResult.Blockers.Any(item => item.Code == "invalid-plan"),
+            "A caller-created plan must not be able to enable execution.");
     }
 
     private static void ReportsMissingConfigurationFingerprint()
