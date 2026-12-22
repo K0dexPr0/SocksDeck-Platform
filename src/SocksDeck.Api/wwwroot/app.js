@@ -299,7 +299,7 @@
                 }, selectedTenantId);
               notify(result && result.configuration === "pending_reconciliation"
                 ? "Vencimiento actualizado; sincronización pendiente."
-                : "Acceso extendido por 30 días.",
+                : "Vencimiento actualizado.",
                 Boolean(result && result.configuration === "pending_reconciliation"));
               await loadProtocolClients();
             } catch (error) { notify(error.message, true); }
