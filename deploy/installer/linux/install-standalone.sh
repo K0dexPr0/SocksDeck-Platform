@@ -128,6 +128,9 @@ for unit in 3proxy.service socksdeck-3proxy.service; do
   if systemctl is-active --quiet "$unit"; then
     fail "existing_proxy_service_active_refusing_to_modify_it:$unit" 4
   fi
+  if [[ "$unit" == "3proxy.service" ]] && systemctl is-enabled --quiet "$unit"; then
+    fail "existing_vendor_3proxy_service_enabled_refusing_to_modify_it" 4
+  fi
 done
 apt-get update
 apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
@@ -166,7 +169,12 @@ THREEPROXY_BIN="$(command -v 3proxy || true)"
 THREEPROXY_CRYPT="$(command -v 3proxy_crypt || true)"
 [[ -x "$THREEPROXY_BIN" && -x "$THREEPROXY_CRYPT" ]] || fail "3proxy_tools_missing" 3
 if systemctl list-unit-files --no-legend 2>/dev/null | awk '{print $1}' | grep -Fxq '3proxy.service'; then
-  systemctl disable --now 3proxy.service || fail "unable_to_disable_vendor_3proxy_service" 3
+  if systemctl is-active --quiet 3proxy.service; then
+    fail "vendor_3proxy_service_started_during_package_install_refusing_to_stop_it" 4
+  fi
+  if systemctl is-enabled --quiet 3proxy.service; then
+    fail "vendor_3proxy_service_enabled_during_package_install_refusing_to_disable_it" 4
+  fi
 fi
 
 # Locate the package-created PostgreSQL cluster. Existing active clusters are refused above.
