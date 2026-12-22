@@ -2,6 +2,7 @@
 -- Apply after migrations 001-009 using the dedicated migration role.
 -- Password hashing is performed by ASP.NET Core Identity PasswordHasher.
 
+-- socksdeck:statement
 CREATE TABLE IF NOT EXISTS public.socksdeck_local_auth_bootstrap (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     installation_id UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE,
@@ -10,10 +11,12 @@ CREATE TABLE IF NOT EXISTS public.socksdeck_local_auth_bootstrap (
     CHECK ((owner_account_id IS NULL) = (initialized_at IS NULL))
 );
 
+-- socksdeck:statement
 INSERT INTO public.socksdeck_local_auth_bootstrap (singleton)
 VALUES (TRUE)
 ON CONFLICT (singleton) DO NOTHING;
 
+-- socksdeck:statement
 CREATE TABLE IF NOT EXISTS public.socksdeck_local_accounts (
     account_id UUID PRIMARY KEY,
     identity_id UUID NOT NULL UNIQUE
@@ -40,9 +43,11 @@ CREATE TABLE IF NOT EXISTS public.socksdeck_local_accounts (
     UNIQUE (tenant_id, account_id)
 );
 
+-- socksdeck:statement
 CREATE INDEX IF NOT EXISTS ix_socksdeck_local_accounts_tenant
     ON public.socksdeck_local_accounts (tenant_id, account_id);
 
+-- socksdeck:statement
 DO $block$
 BEGIN
     IF NOT EXISTS (
@@ -60,11 +65,13 @@ BEGIN
 END
 $block$;
 
+-- socksdeck:statement
 REVOKE ALL ON TABLE public.socksdeck_local_auth_bootstrap FROM PUBLIC;
 REVOKE ALL ON TABLE public.socksdeck_local_accounts FROM PUBLIC;
 GRANT SELECT ON TABLE public.socksdeck_local_auth_bootstrap TO socksdeck_runtime;
 GRANT SELECT, UPDATE ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
 
+-- socksdeck:statement
 CREATE OR REPLACE FUNCTION public.socksdeck_bootstrap_local_owner(
     p_account_id UUID,
     p_identity_id UUID,
@@ -150,6 +157,7 @@ BEGIN
 END;
 $function$;
 
+-- socksdeck:statement
 CREATE OR REPLACE FUNCTION public.socksdeck_get_local_account_for_login(
     p_email_normalized VARCHAR(320)
 ) RETURNS TABLE (
@@ -174,11 +182,13 @@ AS $function$
      FOR UPDATE OF a;
 $function$;
 
+-- socksdeck:statement
 REVOKE ALL ON FUNCTION public.socksdeck_bootstrap_local_owner(
     UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
 ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.socksdeck_get_local_account_for_login(VARCHAR) FROM PUBLIC;
 
+-- socksdeck:statement
 GRANT EXECUTE ON FUNCTION public.socksdeck_bootstrap_local_owner(
     UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
 ) TO socksdeck_runtime;
@@ -187,6 +197,7 @@ GRANT EXECUTE ON FUNCTION public.socksdeck_get_local_account_for_login(VARCHAR)
 
 -- The local-authenticator role is NOLOGIN + BYPASSRLS and is never granted to
 -- the API login. It owns only these two SECURITY DEFINER functions.
+-- socksdeck:statement
 GRANT USAGE ON SCHEMA public TO socksdeck_local_authenticator;
 GRANT SELECT, UPDATE ON TABLE public.socksdeck_local_auth_bootstrap
     TO socksdeck_local_authenticator;
@@ -199,6 +210,7 @@ GRANT SELECT, INSERT ON TABLE public.socksdeck_tenants
 GRANT INSERT ON TABLE public.socksdeck_tenant_memberships
     TO socksdeck_local_authenticator;
 
+-- socksdeck:statement
 GRANT CREATE ON SCHEMA public TO socksdeck_local_authenticator;
 ALTER FUNCTION public.socksdeck_bootstrap_local_owner(
     UUID, UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR
