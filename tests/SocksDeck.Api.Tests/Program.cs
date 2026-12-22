@@ -1,4 +1,5 @@
 using SocksDeck.Api.Inventory;
+using SocksDeck.Api.Tests;
 
 var inventory = await new HostInventoryService().CollectAsync();
 var failures = new List<string>();
@@ -9,19 +10,29 @@ Check("operating system is present", !string.IsNullOrWhiteSpace(inventory.Operat
 Check("architecture is present", !string.IsNullOrWhiteSpace(inventory.Architecture));
 Check("logical processor count is positive", inventory.LogicalProcessorCount > 0);
 Check("collection timestamp is UTC", inventory.CollectedAt.Offset == TimeSpan.Zero);
-Check("disk records have valid filesystem names", inventory.Disks.All(disk => !string.IsNullOrWhiteSpace(disk.FileSystem)));
-Check("network interfaces have names and statuses", inventory.NetworkInterfaces.All(item =>
-    !string.IsNullOrWhiteSpace(item.Name) && !string.IsNullOrWhiteSpace(item.Status)));
 Check("systemd status is explicit", new[] { "available", "not-applicable", "not-detected", "unavailable", "timeout" }.Contains(inventory.Systemd.Status));
 Check("memory values are non-negative", (!inventory.Memory.TotalBytes.HasValue || inventory.Memory.TotalBytes >= 0) && (!inventory.Memory.AvailableBytes.HasValue || inventory.Memory.AvailableBytes >= 0));
 Check("available memory does not exceed total memory", !inventory.Memory.TotalBytes.HasValue || !inventory.Memory.AvailableBytes.HasValue || inventory.Memory.AvailableBytes <= inventory.Memory.TotalBytes);
 Check("disk capacities are non-negative", inventory.Disks.All(disk => disk.TotalBytes >= 0 && disk.AvailableBytes >= 0));
+Check("disk records have valid filesystem names", inventory.Disks.All(disk => !string.IsNullOrWhiteSpace(disk.FileSystem)));
+Check("network interfaces have names and statuses", inventory.NetworkInterfaces.All(item => !string.IsNullOrWhiteSpace(item.Name) && !string.IsNullOrWhiteSpace(item.Status)));
 Check("running services have unit names", inventory.Systemd.RunningServices.All(service => service.Unit.EndsWith(".service", StringComparison.Ordinal)));
+
+try
+{
+    await LocalConfigurationStoreTests.RunAsync();
+    Console.WriteLine("Local configuration tests passed.");
+}
+catch (Exception exception)
+{
+    failures.Add($"Local configuration tests: {exception.Message}");
+}
 
 if (failures.Count > 0)
 {
     foreach (var failure in failures) Console.Error.WriteLine($"FAIL: {failure}");
     return 1;
 }
+
 Console.WriteLine($"Host inventory tests passed ({inventory.OperatingSystem}; {inventory.LogicalProcessorCount} logical CPUs).");
 return 0;
