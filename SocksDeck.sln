@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Cli", "src\SocksDeck.Cli\SocksDeck.Cli.csproj", "{7A7A13C2-9B1C-4A4B-8C9C-53F5B5F4A101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Cli.Tests", "tests\SocksDeck.Cli.Tests\SocksDeck.Cli.Tests.csproj", "{2E91A61D-7D4B-4C53-9A87-5E8A34D3A102}"
+EndProject
+Global
+ GlobalSection(SolutionConfigurationPlatforms) = preSolution
+  Debug|Any CPU = Debug|Any CPU
+  Release|Any CPU = Release|Any CPU
+ EndGlobalSection
+ GlobalSection(ProjectConfigurationPlatforms) = postSolution
+  {7A7A13C2-9B1C-4A4B-8C9C-53F5B5F4A101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {7A7A13C2-9B1C-4A4B-8C9C-53F5B5F4A101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {7A7A13C2-9B1C-4A4B-8C9C-53F5B5F4A101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {7A7A13C2-9B1C-4A4B-8C9C-53F5B5F4A101}.Release|Any CPU.Build.0 = Release|Any CPU
+  {2E91A61D-7D4B-4C53-9A87-5E8A34D3A102}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {2E91A61D-7D4B-4C53-9A87-5E8A34D3A102}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {2E91A61D-7D4B-4C53-9A87-5E8A34D3A102}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {2E91A61D-7D4B-4C53-9A87-5E8A34D3A102}.Release|Any CPU.Build.0 = Release|Any CPU
+ EndGlobalSection
+EndGlobal
