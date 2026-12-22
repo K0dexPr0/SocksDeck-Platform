@@ -29,3 +29,12 @@ assert.match(app, /nodes\/enrollment-tokens/);
 assert.match(app, /action: "revoke"/);
 
 console.log("SocksDeck web panel security contract tests passed.");
+
+assert.match(html, /id="local-login-form"/);
+assert.match(html, /id="bootstrap-form"/);
+assert.match(auth, /credentials: "same-origin"/);
+assert.match(auth, /X-SocksDeck-CSRF/);
+assert.match(auth, /loginLocal/);
+assert.match(auth, /bootstrapLocal/);
+assert.match(app, /localAuthEnabled/);
+assert.match(app, /local-auth\/status/);
