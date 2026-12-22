@@ -1,6 +1,6 @@
 # Stage 0 security review
 
-- **Status:** Static design review completed; owner approval and implementation testing pending
+- **Status:** Static design review completed; owner accepted baseline on 2026-12-22; implementation testing pending
 - **Date:** 2026-12-22
 - **Scope:** Architecture, threat model, legacy compatibility boundary and initial deployment plan
 
@@ -80,4 +80,4 @@ The following choices remain open and must be recorded as ADRs before implementa
 - Upstream licensing: unresolved; no source redistribution clearance is assumed.
 - VPS runbook: draft only; no server changes are authorized by this document.
 
-**Decision:** Proceed only with repository-level preparation and a non-production prototype. Do not deploy a public multi-tenant control plane or expose proxy listeners until the applicable gates above pass.
+**Decision:** The owner accepted the documented security baseline and clean-room implementation policy on 2026-12-22. Proceed with repository-level Stage 1 and non-production prototypes. This acceptance does not mean controls are implemented, does not clear legacy licensing, and does not authorize production deployment, public proxy listeners, firewall changes or DNS changes.
