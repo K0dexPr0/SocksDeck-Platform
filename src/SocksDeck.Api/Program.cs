@@ -24,6 +24,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 builder.Services.AddSingleton<HostInventoryService>();
 builder.Services.AddScoped<AgentCommandService>();
+builder.Services.AddScoped<AgentCommandQueueStore>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
 var dataProtection = builder.Services.AddDataProtection()
@@ -625,6 +626,53 @@ if (authentication.Configured && persistence.Configured)
         role = tenant.Membership.Role
     }))
     .WithName("GetCurrentTenantContext").WithTags("Tenant");
+
+    tenantApi.MapPost("/nodes/{nodeId:guid}/commands", async (
+        Guid nodeId,
+        EnqueueAgentCommandRequest request,
+        TenantRequestContext tenant,
+        AgentCommandQueueStore commandQueue,
+        TenantMembershipResolver resolver,
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken) =>
+    {
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+        try
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                tenant.DatabaseSession, issuer, subject, cancellationToken);
+            var result = await commandQueue.EnqueueAsync(
+                tenant.DatabaseSession, actorId, nodeId, request, cancellationToken);
+            return Results.Accepted($"/api/v1/tenant/nodes/{nodeId:D}/commands/{result.CommandId:D}", result);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound(new { error = "node_not_found" });
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "invalid_agent_command_request" });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Conflict(new { error = "agent_command_conflict" });
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_queue_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_queue_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.OperatePolicyName)
+    .WithName("QueueAgentCommand").WithTags("Agent");
 
     tenantApi.MapGet("/nodes", async (
         TenantRequestContext tenant,
