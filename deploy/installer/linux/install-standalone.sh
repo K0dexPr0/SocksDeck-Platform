@@ -95,9 +95,18 @@ if command -v pg_lsclusters >/dev/null 2>&1; then
 fi
 [[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
 [[ ! -e /etc/socksdeck-proxy ]] || fail "preexisting_socksdeck_proxy_configuration_refusing_to_modify_it" 4
-if getent passwd socksdeck-proxy >/dev/null 2>&1; then
-  fail "preexisting_socksdeck_proxy_account_refusing_to_reuse_it" 4
-fi
+for account in socksdeck-proxy socksdeck-xray socksdeck-sing-box; do
+  if getent passwd "$account" >/dev/null 2>&1; then
+    fail "preexisting_service_account_refusing_to_reuse_it:$account" 4
+  fi
+done
+for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
+            /etc/systemd/system/socksdeck-proxyctl.socket \
+            /etc/systemd/system/socksdeck-protocolctl.socket \
+            /etc/systemd/system/socksdeck-xray.service \
+            /etc/systemd/system/socksdeck-sing-box.service; do
+  [[ ! -e "$path" ]] || fail "preexisting_proxy_engine_path_refusing_to_modify_it:$path" 4
+done
 
 TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
 chmod 0700 "$TEMP_DIR"
