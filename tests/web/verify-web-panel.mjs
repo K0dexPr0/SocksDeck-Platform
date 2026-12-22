@@ -41,5 +41,12 @@ assert.match(html, /id="host-services-body"/);
 assert.match(app, /\/api\/v1\/tenant\/host\/services/);
 assert.match(app, /makeHostActionButton/);
 assert.match(app, /sing-box\.service/);
+assert.match(html, /id="proxy-card"/);
+assert.match(html, /id="proxy-inbound-form"/);
+assert.match(html, /id="proxy-client-form"/);
+assert.match(app, /createProxyInbound/);
+assert.match(app, /createProxyClient/);
+assert.match(app, /standaloneMode/);
+assert.match(app, /api\/v1\/tenant\/proxies/);
 
 console.log("SocksDeck web panel security contract tests passed.");
