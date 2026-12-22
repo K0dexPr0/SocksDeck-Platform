@@ -18,6 +18,12 @@ internal static class PostgresServiceOperationStoreTests
 
         var factory = new TestConnectionFactory(connectionString);
         await ResetDatabaseAsync(factory);
+        await using (var readinessConnection = await factory.OpenConnectionAsync())
+        {
+            Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
+                "PostgreSQL readiness confirms migrations and isolated resolver-role ownership");
+        }
+
         var approvals = new PostgresServiceOperationApprovalStore(factory);
         var audit = new PostgresServiceOperationAuditWriter(factory);
         var now = DateTimeOffset.UtcNow;
@@ -68,6 +74,10 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_runtime'') THEN
                         CREATE ROLE socksdeck_runtime NOLOGIN;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_api'') THEN
+                        CREATE ROLE socksdeck_api LOGIN;
+                    END IF;
+                    GRANT socksdeck_runtime TO socksdeck_api;
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_identity_resolver'') THEN
                         CREATE ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
                     END IF;
@@ -87,6 +97,9 @@ internal static class PostgresServiceOperationStoreTests
                 """;
             await tenantReset.ExecuteNonQueryAsync();
         }
+
+        Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+            "PostgreSQL readiness fails closed before required migrations are installed");
 
         var migrationPath = Path.Combine(Directory.GetCurrentDirectory(),
             "database", "migrations", "001_stage_1d_operation_security.sql");

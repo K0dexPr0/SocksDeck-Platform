@@ -1,0 +1,55 @@
+using System.Data.Common;
+
+namespace SocksDeck.Api.Operations;
+
+/// <summary>Fail-closed readiness check for the required schema and tenant resolver role boundary.</summary>
+public static class PostgresSchemaReadiness
+{
+    private const string ReadinessSql = """
+        SELECT
+            to_regclass('public.socksdeck_operation_approvals') IS NOT NULL
+            AND to_regclass('public.socksdeck_operation_audit') IS NOT NULL
+            AND to_regclass('public.socksdeck_tenants') IS NOT NULL
+            AND to_regclass('public.socksdeck_tenant_memberships') IS NOT NULL
+            AND to_regclass('public.socksdeck_external_identities') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_resolve_external_identity(character varying, character varying)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_list_active_memberships(character varying, character varying)') IS NOT NULL
+            AND (
+                SELECT count(*) = 2
+                  FROM pg_proc AS p
+                  JOIN pg_roles AS r ON r.oid = p.proowner
+                 WHERE p.proname IN ('socksdeck_resolve_external_identity', 'socksdeck_list_active_memberships')
+                   AND p.prosecdef
+                   AND p.pronamespace = 'public'::regnamespace
+                   AND r.rolname = 'socksdeck_identity_resolver'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_identity_resolver'
+                   AND rolbypassrls
+                   AND NOT rolcanlogin
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_runtime' AND rolbypassrls
+            )
+            AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_identity_resolver', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_external_identities'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_tenants'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_tenants'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_tenant_memberships'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_tenant_memberships'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_external_identities'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_identity_resolver', to_regclass('public.socksdeck_external_identities'), 'DELETE');
+        """;
+
+    public static async Task<bool> IsReadyAsync(
+        DbConnection connection, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        await using var command = connection.CreateCommand();
+        command.CommandText = ReadinessSql;
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken) ?? false);
+    }
+}
