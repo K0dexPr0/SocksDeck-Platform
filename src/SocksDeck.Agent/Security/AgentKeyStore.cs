@@ -126,8 +126,8 @@ public sealed class AgentKeyStore
             }
 
             ApplyFileProtection(temporaryPath);
-            File.Move(temporaryPath, path, overwrite: true);
-            ApplyFileProtection(path);
+            File.Move(temporaryPath, fullPath, overwrite: true);
+            ApplyFileProtection(fullPath);
         }
         finally
         {
@@ -237,11 +237,11 @@ public sealed class AgentKeyStore
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "DPAPI could not unprotect the agent key.");
 
             try { return CopyBlob(outputBlob); }
-            finally { LocalFree(outputBlob.Data); }
+            finally { ZeroAndLocalFree(outputBlob); }
         }
         finally
         {
-            Marshal.FreeHGlobal(inputBlob.Data);
+            ZeroAndFreeHGlobal(inputBlob.Data, inputBlob.Length);
         }
     }
 
