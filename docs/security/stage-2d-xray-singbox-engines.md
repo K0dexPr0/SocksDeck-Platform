@@ -10,7 +10,7 @@
 
 ## Root protocol executor
 
-The socket-activated protocol executor accepts only two exact request shapes:
+The socket-activated protocol executor accepts only two exact request shapes. Its systemd unit grants only `CAP_CHOWN`, required to assign generated configuration files to the dedicated engine groups; it receives no other Linux capabilities.
 
 - `apply-xray-vless`: UUID/email client records; the helper constructs the fixed VLESS/REALITY configuration.
 - `apply-singbox-shadowsocks`: username and 16-byte Base64 user keys; the helper constructs the fixed Shadowsocks 2022 configuration.
@@ -22,7 +22,7 @@ Xray private REALITY material and the sing-box server password are root-only fil
 ## Engine isolation
 
 - Xray and sing-box run as separate non-login service users.
-- systemd units use `NoNewPrivileges`, empty capability sets, protected system paths, private temporary/device namespaces, restricted address families, and explicit writable log/config directories.
+- Engine systemd units use `NoNewPrivileges`, empty capability sets, protected system paths, private temporary/device namespaces, restricted address families, and explicit writable log/config directories.
 - The helper socket is group-scoped to `socksdeck-api`; no public TCP management socket is exposed.
 - API and database do not relay proxy traffic.
 
