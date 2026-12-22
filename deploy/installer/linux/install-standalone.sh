@@ -59,15 +59,15 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
-PLATFORM_OUTPUT="$("$SCRIPT_DIR/detect-platform.sh")" || fail "unsupported_linux_platform_or_architecture" 2
+PLATFORM_OUTPUT="$(sh "$SCRIPT_DIR/detect-platform.sh")" || fail "unsupported_linux_platform_or_architecture" 2
 printf '%s\n' "$PLATFORM_OUTPUT"
 printf '%s\n' "$PLATFORM_OUTPUT" | grep -Eq '^validation_candidate=true$' || fail "platform_not_validated_for_install" 2
 DISTRO="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^distro_id=//p')"
 case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debian_and_ubuntu_only" 2 ;; esac
 
-RESOURCE_OUTPUT="$("$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
+RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
-PORT_OUTPUT="$("$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432)" || fail "required_tcp_port_conflict_or_inventory_error" 2
+PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432)" || fail "required_tcp_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -76,6 +76,9 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=start_api=yes\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
+
+[[ -x "$ROOT_DIR/SocksDeck.Api" && -d "$ROOT_DIR/wwwroot" ]] || \
+  fail "run_install_sh_from_the_published_SocksDeck_ControlPlane_release_bundle" 2
 
 [[ "$EUID" -eq 0 ]] || fail root_required 77
 command -v systemctl >/dev/null 2>&1 || fail systemctl_missing 3
