@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS socksdeck_agent_commands (
     tenant_id UUID NOT NULL REFERENCES socksdeck_tenants(tenant_id) ON DELETE RESTRICT,
     node_id UUID NOT NULL,
     sequence_number BIGINT NOT NULL CHECK (sequence_number > 0),
+    idempotency_key UUID NOT NULL,
     operation VARCHAR(64) NOT NULL CHECK (operation IN ('host.services.list', 'host.health.get', 'agent.version.get')),
     arguments JSONB NOT NULL DEFAULT '{}'::jsonb
         CHECK (jsonb_typeof(arguments) = 'object' AND pg_column_size(arguments) <= 8192),
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS socksdeck_agent_commands (
     result_json JSONB NULL CHECK (result_json IS NULL OR
         (jsonb_typeof(result_json) = 'object' AND pg_column_size(result_json) <= 8192)),
     UNIQUE (node_id, sequence_number),
+    UNIQUE (node_id, idempotency_key),
     FOREIGN KEY (tenant_id, node_id) REFERENCES socksdeck_nodes(tenant_id, node_id) ON DELETE RESTRICT,
     CHECK (expires_at > created_at AND expires_at <= created_at + INTERVAL '10 minutes'),
     CHECK (lease_expires_at IS NULL OR lease_expires_at <= expires_at),
