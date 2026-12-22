@@ -17,6 +17,13 @@ fi
 PLAN="$(bash "$INSTALL" --domain panel.example.test --dry-run)"
 printf '%s\n' "$PLAN" | grep -q '^plan=install_postgresql=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-011$'
-printf '%s\n' "$PLAN" | grep -q '^plan=authentication=local_cookie_session$'
+printf '%s\n' "$PLAN" | grep -q '^plan=authentication=local_cookie_session
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+echo "Linux standalone installer dry-run contract tests passed."
+
+printf '%s\n' "$PLAN" | grep -q '^plan=host_service_executor=yes
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+echo "Linux standalone installer dry-run contract tests passed."
+
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 echo "Linux standalone installer dry-run contract tests passed."
