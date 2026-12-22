@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** The Stage 1 foundation is implemented in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are under active implementation and review. These changes are not production-ready until CI, PostgreSQL integration tests, release packaging and VPS acceptance tests pass. Proxy engines and protocol lifecycle management remain subsequent stages.
+> **Development status:** The Stage 1 foundation is in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are in review. Stage 2C adds the first 3proxy SOCKS5/HTTP CONNECT engine and tenant-scoped proxy credentials. These stages are not production-ready until CI, PostgreSQL integration tests, release packaging and VPS acceptance tests pass. Xray-core, sing-box and advanced protocol lifecycle management remain subsequent stages.
 
 ## Engineering documentation
 
@@ -46,6 +46,8 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 2A local authentication and session security](docs/security/stage-2a-local-auth-http.md)
 - [Stage 2B host service administration](docs/operations/stage-2b-host-service-management.md)
 - [Stage 2B privileged executor security](docs/security/stage-2b-host-service-management.md)
+- [Stage 2C 3proxy SOCKS5 and HTTP CONNECT](docs/operations/stage-2c-3proxy-socks-http.md)
+- [Stage 2C proxy credential security](docs/security/stage-2c-3proxy-socks-http.md)
 
 These documents describe the intended design and review status; they do not imply that planned components are already implemented.
 
