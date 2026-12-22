@@ -280,6 +280,7 @@ chown -R root:root "$PREFIX"
 ENV_FILE="$CONFIG_DIR/control-plane.env"
 cat > "$ENV_FILE" <<EOF
 ASPNETCORE_ENVIRONMENT=Production
+SocksDeck__Deployment__Mode=standalone
 SocksDeck__Database__ConnectionString="Host=127.0.0.1;Port=5432;Database=$DB_NAME;Username=$DB_USER;Password=$DB_PASSWORD;SSL Mode=VerifyFull;Root Certificate=$CA_CERT"
 EOF
 chown root:"$SERVICE_GROUP" "$ENV_FILE"
