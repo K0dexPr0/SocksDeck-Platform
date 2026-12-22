@@ -98,6 +98,28 @@
           <article class="stat-card"><span class="stat-label">Suspendidos / revocados</span><strong id="stat-disabled">—</strong><span class="stat-foot">Acceso suspendido</span></article>
         </section>
 
+        <section id="host-services-card" class="content-card">
+          <div class="section-heading">
+            <div>
+              <h2>Servicios del VPS</h2>
+              <p class="muted">Estado de servicios del sistema y motores administrados.</p>
+            </div>
+            <button id="refresh-host-services" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="host-services-error" class="notice notice-error hidden" role="alert"></div>
+          <div id="host-services-empty" class="empty-state hidden">
+            <h3>No hay servicios disponibles</h3>
+            <p>Comprueba que el broker local de administración esté instalado y activo.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="host-services-table">
+              <thead><tr><th>Servicio</th><th>Descripción</th><th>Estado</th><th>Subestado</th><th>Acciones</th></tr></thead>
+              <tbody id="host-services-body"></tbody>
+            </table>
+          </div>
+          <p class="fine-print">Las operaciones disponibles están limitadas a motores y agentes permitidos. Los servicios críticos del panel, Caddy y PostgreSQL no se pueden detener desde esta pantalla.</p>
+        </section>
+
         <section class="content-card">
           <div class="section-heading">
             <div>
