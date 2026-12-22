@@ -21,6 +21,7 @@ public static class SocksDeckAuthenticationExtensions
     public const string BearerScheme = JwtBearerDefaults.AuthenticationScheme;
     public const string LocalAccountIdClaim = "socksdeck:local:account_id";
     public const string LocalSecurityStampClaim = "socksdeck:local:security_stamp";
+    public const string LocalSessionStartedClaim = "socksdeck:local:session_started";
 
     private static readonly string[] AllowedAlgorithms =
     [
@@ -108,10 +109,14 @@ public static class SocksDeckAuthenticationExtensions
                         var subject = context.Principal?.FindFirst("sub")?.Value;
                         var stamp = context.Principal?.FindFirst(LocalSecurityStampClaim)?.Value;
                         var issuer = context.Principal?.FindFirst("iss")?.Value;
+                        var sessionStarted = context.Principal?.FindFirst(LocalSessionStartedClaim)?.Value;
                         if (string.IsNullOrWhiteSpace(accountId) ||
                             string.IsNullOrWhiteSpace(subject) ||
                             string.IsNullOrWhiteSpace(stamp) ||
                             string.IsNullOrWhiteSpace(issuer) ||
+                            !long.TryParse(sessionStarted, out var startedAt) ||
+                            startedAt > DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds() ||
+                            startedAt < DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeSeconds() ||
                             !Guid.TryParse(accountId, out _) ||
                             !string.Equals(accountId, subject, StringComparison.Ordinal))
                         {
