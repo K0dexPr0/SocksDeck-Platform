@@ -20,6 +20,7 @@ public static class PostgresSchemaReadiness
             )
             AND to_regclass('public.socksdeck_local_auth_bootstrap') IS NOT NULL
             AND to_regclass('public.socksdeck_local_accounts') IS NOT NULL
+            AND to_regclass('public.socksdeck_host_service_audit') IS NOT NULL
             AND to_regclass('public.socksdeck_node_enrollment_tokens') IS NOT NULL
             AND to_regclass('public.socksdeck_tenant_audit') IS NOT NULL
             AND to_regclass('public.ux_socksdeck_node_enrollment_active_name') IS NOT NULL
@@ -73,6 +74,10 @@ public static class PostgresSchemaReadiness
             AND to_regprocedure('public.socksdeck_bootstrap_local_owner(uuid, uuid, character varying, character varying, character varying, character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_get_local_account_for_login(character varying)') IS NOT NULL
             AND to_regprocedure('public.socksdeck_validate_local_session(uuid, character varying, character varying, uuid)') IS NOT NULL
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_host_service_audit'), 'INSERT')
+            AND has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_host_service_audit'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_host_service_audit'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_host_service_audit'), 'DELETE')
             AND to_regprocedure('public.socksdeck_enroll_agent_node(bytea, character varying, character varying, character varying, character varying, bytea, character varying)') IS NOT NULL
             AND (
                 SELECT count(*) = 2
