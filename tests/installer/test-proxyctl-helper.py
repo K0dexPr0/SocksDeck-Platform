@@ -133,7 +133,8 @@ class ProxyCtlHelperTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", service_unit)
         self.assertIn("ReadWritePaths=/etc/socksdeck-proxy", service_unit)
         self.assertIn("User=socksdeck-proxy", proxy_unit)
-        self.assertIn("CapabilityBoundingSet=", proxy_unit)
+        self.assertIn("CapabilityBoundingSet=CAP_CHOWN", proxy_unit)
+        self.assertIn("AmbientCapabilities=CAP_CHOWN", proxy_unit)
         self.assertIn("ReadOnlyPaths=/etc/socksdeck-proxy", proxy_unit)
 
 
