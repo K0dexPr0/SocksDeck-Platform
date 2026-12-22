@@ -53,3 +53,6 @@ This is the first host-management slice. It does not yet provide firewall admini
 ## Standalone installer allowlist
 
 The standalone installer treats the checked-in service allowlist as a candidate list. After installing the VPS stack and reloading systemd, it writes only candidate `.service` units whose `LoadState` is `loaded` on that operating system. Required SocksDeck, Caddy and PostgreSQL units must be present or installation fails. This avoids a status dashboard failing because an optional service such as Docker, Fail2ban, Nginx or SSH is not installed on a particular Debian/Ubuntu image.
+
+
+The default candidate list deliberately excludes SSH/sshd, UFW/firewalld and systemd-resolved because stopping or restarting remote-access, firewall or DNS services can sever the administrator's connection. They require a deliberate, separately reviewed allowlist change.
