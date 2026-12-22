@@ -1,0 +1,35 @@
+name: Legacy BAT integrity
+
+on:
+  push:
+    paths:
+      - "legacy/socksdeck-bat/**"
+      - "tests/legacy/**"
+      - ".github/workflows/legacy-bat-integrity.yml"
+  pull_request:
+    paths:
+      - "legacy/socksdeck-bat/**"
+      - "tests/legacy/**"
+      - ".github/workflows/legacy-bat-integrity.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-legacy-baseline:
+    name: Verify archived BAT baseline
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify source integrity and structure
+        shell: pwsh
+        run: ./tests/legacy/Verify-LegacyBat.ps1
+
+      - name: Explain test boundary
+        shell: pwsh
+        run: |
+          Write-Host "This workflow verifies the archived file and its structural markers."
+          Write-Host "It does not execute the legacy BAT or replace the manual Windows regression matrix."
