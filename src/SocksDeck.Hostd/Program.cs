@@ -4,10 +4,19 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Net;
+using System.Text.RegularExpressions;
 
 namespace SocksDeck.Hostd;
 
-internal sealed record HostdRequest(string Operation, string? Unit);
+internal sealed record HostdProxyListener(string Protocol, string ListenAddress, int Port);
+internal sealed record HostdProxyClient(
+    string Username, string PasswordHash, bool AllowSocks5, bool AllowHttpConnect,
+    long CounterIndex, long? DailyQuotaMb);
+internal sealed record HostdRequest(
+    string Operation, string? Unit,
+    IReadOnlyList<HostdProxyListener>? Listeners = null,
+    IReadOnlyList<HostdProxyClient>? Clients = null);
 internal sealed record HostdServiceStatus(
     string Unit,
     string Description,
@@ -24,9 +33,15 @@ internal sealed record HostdResponse(
 internal static class Program
 {
     private const string DefaultSocketPath = "/run/socksdeck-hostd/control.sock";
-    private const int MaximumRequestBytes = 4096;
+    private const int MaximumRequestBytes = 256 * 1024;
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
     private static readonly SemaphoreSlim OperationGate = new(1, 1);
+    private const string ThreeProxyConfigPath = "/etc/socksdeck-proxy/3proxy.cfg";
+    private static readonly Regex UsernamePattern = new(
+        "^[A-Za-z0-9_.-]{3,64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex PasswordHashPattern = new(
+        "^CR:\\$3\\$[A-Za-z0-9]{1,64}\\$[./0-9A-Za-z]{22}$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly HashSet<string> ReadableUnits = new(StringComparer.Ordinal)
     {
@@ -137,6 +152,11 @@ internal static class Program
         Check(MutableUnits.Contains("3proxy.service"), "3proxy service is in the mutation allowlist");
         Check(!ReadableUnits.Contains("ssh.service"), "arbitrary system services are not exposed");
         Check(!MutableUnits.Contains("ssh.service"), "arbitrary system services cannot be mutated");
+        Check(UsernamePattern.IsMatch("proxy_user-01"), "proxy usernames are constrained");
+        Check(!UsernamePattern.IsMatch("proxy user"), "proxy usernames reject whitespace");
+        Check(!UsernamePattern.IsMatch("proxy;stop"), "proxy usernames reject directive injection");
+        Check(PasswordHashPattern.IsMatch("CR:$3$0123456789abcdef$./0123456789ABCDEFGHIJ"), "3proxy CR hashes are accepted");
+        Check(!PasswordHashPattern.IsMatch("CR:$3$salt$hash\nproxy -p1"), "config directive injection is rejected");
         Console.WriteLine("SocksDeck Hostd allowlist self-tests passed.");
         return 0;
     }
@@ -209,6 +229,9 @@ internal static class Program
     private static async Task<HostdResponse> HandleRequestAsync(
         HostdRequest request, CancellationToken cancellationToken)
     {
+        if (request.Operation == "apply3proxy")
+            return await Apply3ProxyConfigurationAsync(request, cancellationToken);
+
         if (request.Operation == "list")
         {
             if (request.Unit is not null)
@@ -250,6 +273,160 @@ internal static class Program
         {
             OperationGate.Release();
         }
+    }
+
+    private static async Task<HostdResponse> Apply3ProxyConfigurationAsync(
+        HostdRequest request, CancellationToken cancellationToken)
+    {
+        var listeners = request.Listeners;
+        var clients = request.Clients;
+        if (request.Unit is not null || listeners is null || clients is null ||
+            listeners.Count > 16 || clients.Count > 500)
+            return new HostdResponse(false, "invalid_proxy_configuration");
+
+        var ports = new HashSet<int>();
+        foreach (var listener in listeners)
+        {
+            if (listener.Protocol is not ("socks5" or "http_connect") ||
+                listener.Port is < 1024 or > 65535 ||
+                !ports.Add(listener.Port) ||
+                !IPAddress.TryParse(listener.ListenAddress, out var address) ||
+                address.IsIPv4MappedToIPv6 ||
+                address.IsMulticast())
+                return new HostdResponse(false, "invalid_proxy_listener");
+        }
+
+        var usernames = new HashSet<string>(StringComparer.Ordinal);
+        var counterIndexes = new HashSet<long>();
+        foreach (var client in clients)
+        {
+            if (!UsernamePattern.IsMatch(client.Username) ||
+                !usernames.Add(client.Username) ||
+                !PasswordHashPattern.IsMatch(client.PasswordHash) ||
+                (!client.AllowSocks5 && !client.AllowHttpConnect) ||
+                client.CounterIndex <= 0 || !counterIndexes.Add(client.CounterIndex) ||
+                (client.DailyQuotaMb.HasValue && client.DailyQuotaMb.Value is < 1 or > 1000000))
+                return new HostdResponse(false, "invalid_proxy_client");
+        }
+
+        var config = Build3ProxyConfiguration(listeners, clients);
+        var configDirectory = Path.GetDirectoryName(ThreeProxyConfigPath)!;
+        if (!Directory.Exists(configDirectory))
+            return new HostdResponse(false, "proxy_config_directory_missing");
+
+        var current = await GetStatusAsync("3proxy.service", cancellationToken);
+        if (current.LoadState != "loaded")
+            return new HostdResponse(false, "proxy_engine_not_installed");
+
+        var oldConfigExists = File.Exists(ThreeProxyConfigPath);
+        var oldConfig = oldConfigExists
+            ? await File.ReadAllTextAsync(ThreeProxyConfigPath, cancellationToken)
+            : null;
+        var tempPath = ThreeProxyConfigPath + ".tmp." + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, config, new UTF8Encoding(false), cancellationToken);
+            File.SetUnixFileMode(tempPath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+            File.Move(tempPath, ThreeProxyConfigPath, overwrite: true);
+
+            if (listeners.Count == 0 || clients.Count == 0 ||
+                !listeners.Any(listener => clients.Any(client =>
+                    listener.Protocol == "socks5" ? client.AllowSocks5 : client.AllowHttpConnect)))
+            {
+                var stop = await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
+                return stop.Success
+                    ? new HostdResponse(true, Service: await GetStatusAsync("3proxy.service", cancellationToken))
+                    : new HostdResponse(false, "proxy_service_stop_failed");
+            }
+
+            var operation = current.ActiveState == "active"
+                ? new[] { "restart", "3proxy.service" }
+                : new[] { "enable", "--now", "3proxy.service" };
+            var result = await RunSystemctlAsync(operation, cancellationToken);
+            if (result.Success)
+            {
+                for (var attempt = 0; attempt < 10; attempt++)
+                {
+                    var status = await GetStatusAsync("3proxy.service", cancellationToken);
+                    if (status.ActiveState == "active")
+                        return new HostdResponse(true, Service: status);
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                }
+            }
+
+            if (oldConfigExists && oldConfig is not null)
+            {
+                await File.WriteAllTextAsync(ThreeProxyConfigPath, oldConfig, new UTF8Encoding(false), cancellationToken);
+                File.SetUnixFileMode(ThreeProxyConfigPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+                await RunSystemctlAsync(["restart", "3proxy.service"], cancellationToken);
+            }
+            else
+            {
+                File.Delete(ThreeProxyConfigPath);
+                await RunSystemctlAsync(["stop", "3proxy.service"], cancellationToken);
+            }
+
+            return new HostdResponse(false, "proxy_service_start_failed");
+        }
+        finally
+        {
+            try { File.Delete(tempPath); }
+            catch (IOException) { }
+        }
+    }
+
+    private static string Build3ProxyConfiguration(
+        IReadOnlyList<HostdProxyListener> listeners,
+        IReadOnlyList<HostdProxyClient> clients)
+    {
+        var config = new StringBuilder();
+        config.AppendLine("maxconn 1024");
+        config.AppendLine("nscache 65536");
+        config.AppendLine("timeouts 1 5 30 60 180 1800 15 60");
+        config.AppendLine("log /var/log/socksdeck-proxy/3proxy.log D");
+        config.AppendLine("counter /var/lib/socksdeck-proxy/counter.dat D /var/log/socksdeck-proxy/traffic-%Y%m%d.log");
+
+        if (clients.Count == 0 || listeners.Count == 0)
+            return config.ToString();
+
+        config.Append("users");
+        foreach (var client in clients)
+            config.Append(" \"").Append(client.Username).Append(':')
+                .Append(client.PasswordHash).Append('"');
+        config.AppendLine();
+        config.AppendLine("auth strong");
+
+        foreach (var client in clients.Where(client => client.DailyQuotaMb.HasValue))
+            config.Append("countall ").Append(client.CounterIndex).Append(" D ")
+                .Append(client.DailyQuotaMb!.Value).Append(' ')
+                .Append(client.Username).AppendLine(" * * * * * *");
+
+        foreach (var listener in listeners)
+        {
+            var allowedClients = clients.Where(client =>
+                listener.Protocol == "socks5" ? client.AllowSocks5 : client.AllowHttpConnect).ToArray();
+            if (allowedClients.Length == 0)
+                continue;
+
+            var userList = string.Join(',', allowedClients.Select(client => client.Username));
+            if (listener.Protocol == "socks5")
+            {
+                config.Append("allow ").Append(userList).AppendLine(" * * * CONNECT * *");
+                config.Append("socks -u2 -p").Append(listener.Port)
+                    .Append(" -i").AppendLine(listener.ListenAddress);
+            }
+            else
+            {
+                config.Append("allow ").Append(userList).AppendLine(" * * * HTTP_CONNECT * *");
+                config.Append("proxy -p").Append(listener.Port)
+                    .Append(" -i").AppendLine(listener.ListenAddress);
+            }
+            config.AppendLine("flush");
+        }
+
+        return config.ToString();
     }
 
     private static async Task<HostdServiceStatus> GetStatusAsync(
