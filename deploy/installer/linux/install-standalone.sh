@@ -72,7 +72,7 @@ printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-010\n'
-  printf 'plan=configure_local_auth=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
   printf 'plan=start_api=yes\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
