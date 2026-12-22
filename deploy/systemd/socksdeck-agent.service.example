@@ -38,6 +38,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallArchitectures=native
+ReadWritePaths=/var/lib/socksdeck-agent
 
 [Install]
 WantedBy=multi-user.target
