@@ -92,12 +92,12 @@ systemctl is-active --quiet postgresql && fail "existing_postgresql_service_acti
 
 TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
 chmod 0700 "$TEMP_DIR"
-DB_PASSWORD="$(openssl rand -hex 32)"
-[[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client
+DB_PASSWORD="$(openssl rand -hex 32)"
+[[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
 
 # Install Caddy from its maintained upstream Debian repository.
 apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
