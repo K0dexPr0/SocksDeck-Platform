@@ -74,8 +74,18 @@ public static class HostManagementEndpoints
 
             try
             {
+                var tenantId = tenant.Membership.TenantId;
                 var actorId = await resolver.ResolveIdentityIdAsync(
                     tenant.DatabaseSession, issuer, subject, cancellationToken);
+
+                // Commit the request intent before calling the privileged broker.
+                // If the API crashes during the systemd operation, the audit trail
+                // still records that an administrator requested the change.
+                await WriteAuditAsync(tenant.DatabaseSession, tenantId, actorId,
+                    unit, operation, reason, "requested", false, "request_accepted",
+                    null, cancellationToken);
+                await tenant.DatabaseSession.CommitAsync(cancellationToken);
+
                 HostServiceResponse result;
                 try
                 {
@@ -83,41 +93,34 @@ public static class HostManagementEndpoints
                 }
                 catch (SocketException)
                 {
-                    await WriteAuditAsync(tenant, actorId, unit, operation, reason,
-                        false, "host_operations_broker_unavailable", null, cancellationToken);
-                    await tenant.DatabaseSession.CommitAsync(cancellationToken);
-                    return Results.Json(new { error = "host_operations_broker_unavailable" },
-                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                    result = new HostServiceResponse(false, "host_operations_broker_unavailable");
                 }
                 catch (IOException)
                 {
-                    await WriteAuditAsync(tenant, actorId, unit, operation, reason,
-                        false, "host_operations_broker_unavailable", null, cancellationToken);
-                    await tenant.DatabaseSession.CommitAsync(cancellationToken);
-                    return Results.Json(new { error = "host_operations_broker_unavailable" },
-                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                    result = new HostServiceResponse(false, "host_operations_broker_unavailable");
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    await WriteAuditAsync(tenant, actorId, unit, operation, reason,
-                        false, "host_operations_broker_timeout", null, cancellationToken);
-                    await tenant.DatabaseSession.CommitAsync(cancellationToken);
-                    return Results.Json(new { error = "host_operations_broker_timeout" },
-                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                    result = new HostServiceResponse(false, "host_operations_broker_timeout");
                 }
 
-                if (!result.Success)
+                await using var outcomeSession = await resolver.OpenTenantSessionAsync(
+                    issuer, subject, tenantId, cancellationToken);
+                var success = result.Success;
+                var detailCode = success ? "completed" : result.Error ?? "systemd_operation_failed";
+                await WriteAuditAsync(outcomeSession, tenantId, actorId,
+                    unit, operation, reason, success ? "completed" : "failed",
+                    success, detailCode, result.Service, cancellationToken);
+                await outcomeSession.CommitAsync(cancellationToken);
+
+                if (!success)
                 {
-                    await WriteAuditAsync(tenant, actorId, unit, operation, reason,
-                        false, result.Error ?? "systemd_operation_failed",
-                        result.Service, cancellationToken);
-                    await tenant.DatabaseSession.CommitAsync(cancellationToken);
-                    return Results.Conflict(new { error = result.Error ?? "systemd_operation_failed" });
+                    var statusCode = detailCode.Contains("unavailable", StringComparison.Ordinal)
+                        ? StatusCodes.Status503ServiceUnavailable
+                        : StatusCodes.Status409Conflict;
+                    return Results.Json(new { error = detailCode }, statusCode: statusCode);
                 }
 
-                await WriteAuditAsync(tenant, actorId, unit, operation, reason,
-                    true, "completed", result.Service, cancellationToken);
-                await tenant.DatabaseSession.CommitAsync(cancellationToken);
                 return Results.Ok(result.Service);
             }
             catch (ArgumentException)
@@ -143,18 +146,20 @@ public static class HostManagementEndpoints
     }
 
     private static async Task WriteAuditAsync(
-        TenantRequestContext tenant,
+        TenantDatabaseSession session,
+        Guid tenantId,
         Guid actorIdentityId,
         string unit,
         string operation,
         string reason,
+        string phase,
         bool success,
         string detailCode,
         HostServiceStatus? status,
         CancellationToken cancellationToken)
     {
-        await using var command = tenant.DatabaseSession.Connection.CreateCommand();
-        command.Transaction = tenant.DatabaseSession.Transaction;
+        await using var command = session.Connection.CreateCommand();
+        command.Transaction = session.Transaction;
         command.CommandText = """
             INSERT INTO socksdeck_tenant_audit (
                 audit_id, tenant_id, actor_identity_id, action,
@@ -165,15 +170,16 @@ public static class HostManagementEndpoints
             );
             """;
         Add(command, "audit_id", Guid.NewGuid());
-        Add(command, "tenant_id", tenant.Membership.TenantId);
+        Add(command, "tenant_id", tenantId);
         Add(command, "actor_identity_id", actorIdentityId);
-        Add(command, "action", "host.service." + operation);
+        Add(command, "action", "host.service." + operation + "." + phase);
         Add(command, "resource_id", StableResourceId(unit));
         Add(command, "metadata", JsonSerializer.Serialize(new
         {
             unit,
             operation,
             reason,
+            phase,
             success,
             detailCode,
             activeState = status?.ActiveState,
