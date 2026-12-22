@@ -20,7 +20,9 @@ BEGIN
         CREATE ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
     END IF;
 END
-$$;
+$;
+
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 ALTER ROLE socksdeck_identity_resolver NOLOGIN BYPASSRLS;
 ALTER ROLE socksdeck_agent_enroller NOLOGIN BYPASSRLS;
