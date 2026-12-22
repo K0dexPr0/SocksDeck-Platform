@@ -154,12 +154,9 @@ public sealed class LocalAuthenticationService(
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT a.account_id, a.password_hash, a.security_stamp, a.is_enabled,
-                   a.lockout_end_at, i.issuer, i.subject
-              FROM socksdeck_local_accounts AS a
-              JOIN socksdeck_external_identities AS i ON i.identity_id = a.identity_id
-             WHERE a.email_normalized = @email
-             FOR UPDATE OF a;
+            SELECT account_id, password_hash, security_stamp, is_enabled,
+                   lockout_end_at, issuer, subject
+              FROM socksdeck_get_local_account_for_login(@email);
             """;
         Add(command, "email", normalizedEmail);
 
