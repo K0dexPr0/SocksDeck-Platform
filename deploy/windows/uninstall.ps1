@@ -21,6 +21,9 @@ if ($null -ne $service) {
         if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { break }
         Start-Sleep -Milliseconds 500
     }
+    if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
+        throw "Service $ServiceName is pending deletion or still registered; binaries were not removed."
+    }
 }
 
 if (Test-Path -LiteralPath $InstallDir) {
