@@ -362,14 +362,14 @@ systemctl daemon-reload
 # Materialize only candidate service units that actually exist on this OS.
 ALLOWLIST_TMP="$(mktemp)"
 while IFS= read -r unit; do
-  [[ -z "$unit" || "$unit" == \\#* ]] && continue
+  [[ -z "$unit" || "$unit" == \#* ]] && continue
   if systemctl show --no-pager --property=LoadState "$unit" 2>/dev/null |
       grep -qx 'LoadState=loaded'; then
-    printf '%s\\n' "$unit" >> "$ALLOWLIST_TMP"
+    printf '%s\n' "$unit" >> "$ALLOWLIST_TMP"
   fi
 done < "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
-for required_unit in socksdeck-api.service socksdeck-3proxy.service \\
-                     socksdeck-xray.service socksdeck-sing-box.service \\
+for required_unit in socksdeck-api.service socksdeck-3proxy.service \
+                     socksdeck-xray.service socksdeck-sing-box.service \
                      caddy.service postgresql.service; do
   grep -qx "$required_unit" "$ALLOWLIST_TMP" ||
     fail "required_managed_service_unit_missing:$required_unit" 3
