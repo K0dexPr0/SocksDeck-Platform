@@ -15,13 +15,6 @@ public sealed record EnqueuedAgentCommand(Guid CommandId, long SequenceNumber, s
 /// </summary>
 public sealed class AgentCommandQueueStore
 {
-    private static readonly HashSet<string> AllowedOperations = new(StringComparer.Ordinal)
-    {
-        "host.services.list",
-        "host.health.get",
-        "agent.version.get"
-    };
-
     public async Task<EnqueuedAgentCommand> EnqueueAsync(
         TenantDatabaseSession session,
         Guid actorIdentityId,
@@ -31,14 +24,10 @@ public sealed class AgentCommandQueueStore
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(request);
-        if (actorIdentityId == Guid.Empty || nodeId == Guid.Empty ||
-            request.IdempotencyKey == Guid.Empty)
-            throw new ArgumentException("Actor, node and idempotency identifiers are required.");
-        if (!AllowedOperations.Contains(request.Operation))
-            throw new ArgumentException("Agent operation is not in the read-only allowlist.", nameof(request));
-        if (request.Arguments.ValueKind != JsonValueKind.Object ||
-            request.Arguments.EnumerateObject().Any())
-            throw new ArgumentException("This read-only operation currently accepts an empty arguments object.", nameof(request));
+        if (actorIdentityId == Guid.Empty || nodeId == Guid.Empty)
+            throw new ArgumentException("Actor and node identifiers are required.");
+        if (!AgentCommandRequestValidator.TryValidate(request, out var validationError))
+            throw new ArgumentException(validationError, nameof(request));
 
         string nodeStatus;
         await using (var nodeCommand = session.Connection.CreateCommand())
