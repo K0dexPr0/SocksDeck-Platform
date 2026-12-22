@@ -91,7 +91,24 @@ internal static class TenantIsolationTests
 
         Check(crossTenantWriteRejected, "RLS rejects cross-tenant membership writes");
 
-        var resolver = new TenantMembershipResolver(factory);
+        var runtimeFactory = new RuntimeRoleConnectionFactory(factory);
+        var resolver = new TenantMembershipResolver(runtimeFactory);
+        await using (var restrictedConnection = await runtimeFactory.OpenConnectionAsync())
+        {
+            var directIdentityReadDenied = false;
+            try
+            {
+                await using var restrictedCommand = restrictedConnection.CreateCommand();
+                restrictedCommand.CommandText = "SELECT count(*) FROM socksdeck_external_identities;";
+                await restrictedCommand.ExecuteScalarAsync();
+            }
+            catch (PostgresException exception) when (exception.SqlState == "42501")
+            {
+                directIdentityReadDenied = true;
+            }
+            Check(directIdentityReadDenied, "runtime role cannot directly read the global external identity table");
+        }
+
         var membershipsA = await resolver.ListActiveAsync("https://id.example.test/", "user-alpha");
         Check(membershipsA.Count == 1 && membershipsA[0].TenantId == tenantA &&
             membershipsA[0].Role == "owner", "membership resolver returns only active memberships for the exact OIDC identity");
@@ -106,6 +123,17 @@ internal static class TenantIsolationTests
             scopedCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
             Check(Convert.ToInt32(await scopedCommand.ExecuteScalarAsync()) == 1,
                 "tenant session sets transaction-local RLS context before returning");
+        }
+
+        await using (var reusedConnection = await runtimeFactory.OpenConnectionAsync())
+        await using (var reusedTransaction = await reusedConnection.BeginTransactionAsync())
+        {
+            await using var noLeakCommand = reusedConnection.CreateCommand();
+            noLeakCommand.Transaction = reusedTransaction;
+            noLeakCommand.CommandText = "SELECT count(*) FROM socksdeck_tenants;";
+            Check(Convert.ToInt32(await noLeakCommand.ExecuteScalarAsync()) == 0,
+                "disposing a tenant session rolls back its transaction-local context before connection reuse");
+            await reusedTransaction.RollbackAsync();
         }
 
         var wrongTenantRejected = false;
@@ -166,6 +194,28 @@ internal static class TenantIsolationTests
     {
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         return Convert.ToInt32(await command.ExecuteScalarAsync());
+    }
+
+    private sealed class RuntimeRoleConnectionFactory(ISocksDeckDbConnectionFactory inner)
+        : ISocksDeckDbConnectionFactory
+    {
+        public async Task<System.Data.Common.DbConnection> OpenConnectionAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var connection = await inner.OpenConnectionAsync(cancellationToken);
+            try
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SET ROLE socksdeck_runtime;";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
     }
 
     private static void Check(bool condition, string description)
