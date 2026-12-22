@@ -381,6 +381,25 @@ internal static class PostgresServiceOperationStoreTests
         }
         Check(directIdentityReadRejected,
             "API role cannot directly read the global external identity table");
+
+        await using var ownerContextConnection = await factory.OpenConnectionAsync();
+        await using (var setOwnerApiRole = ownerContextConnection.CreateCommand())
+        {
+            setOwnerApiRole.CommandText = "SET ROLE socksdeck_api;";
+            await setOwnerApiRole.ExecuteNonQueryAsync();
+        }
+        await using var ownerContextCommand = ownerContextConnection.CreateCommand();
+        ownerContextCommand.CommandText = """
+            SELECT tenant_id, issuer, subject
+              FROM socksdeck_get_local_owner_context();
+            """;
+        await using var ownerContextReader = await ownerContextCommand.ExecuteReaderAsync();
+        Check(await ownerContextReader.ReadAsync(),
+            "API role can obtain the single local owner context through its scoped function");
+        Check(ownerContextReader.GetGuid(0) != Guid.Empty,
+            "local owner context contains the installation tenant");
+        Check(ownerContextReader.GetString(1).StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
+            "local owner context preserves the local identity issuer");
     }
 
     private static ServiceOperationApproval NewApproval(DateTimeOffset createdAt, TimeSpan? lifetime = null)
