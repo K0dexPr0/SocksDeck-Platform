@@ -34,7 +34,8 @@ Options:
 
 Supported OS: Debian 12/13 and Ubuntu 22.04/24.04, x86_64 and aarch64.
 The installer creates a local PostgreSQL instance, TLS-verifies its loopback
-connection, applies migrations, installs the API and configures Caddy HTTPS.
+connection, applies migrations, installs the API and restricted Hostd broker,
+and configures Caddy HTTPS.
 It does not open firewall ports, modify DNS, kill processes, or install proxies.
 EOF
 }
