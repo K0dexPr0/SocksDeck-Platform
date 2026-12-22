@@ -28,7 +28,7 @@ PATH="$TMP/bin:/usr/bin:/bin" sh "$FIXTURE/standalone-preflight.sh" > "$TMP/pass
 grep -qx 'installation_mutations=none' "$TMP/pass.out"
 grep -qx 'status=preflight_passed_pending_release_validation' "$TMP/pass.out"
 
-cat > "$TMP/linux/detect-platform.sh" <<'MOCK'
+cat > "$TMP/deploy/installer/linux/detect-platform.sh" <<'MOCK'
 #!/bin/sh
 printf '%s\n' 'validation_candidate=false' 'systemd_active=false' 'package_manager=unknown' 'status=unsupported_distribution'
 exit 2
