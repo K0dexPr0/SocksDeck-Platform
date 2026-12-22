@@ -6,6 +6,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Cli", "src\SocksD
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Cli.Tests", "tests\SocksDeck.Cli.Tests\SocksDeck.Cli.Tests.csproj", "{2E91A61D-7D4B-4C53-9A87-5E8A34D3A102}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Agent", "src\SocksDeck.Agent\SocksDeck.Agent.csproj", "{F1E2D3C4-B5A6-47D8-9E0F-1A2B3C4D5E60}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Api", "src\SocksDeck.Api\SocksDeck.Api.csproj", "{B2D0A1D1-0A9C-4A6E-9B2D-8F9D3C1A5108}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SocksDeck.Api.Tests", "tests\SocksDeck.Api.Tests\SocksDeck.Api.Tests.csproj", "{C4D1E2F3-A4B5-46C7-8D9E-0F1A2B3C4D50}"
@@ -32,5 +34,9 @@ Global
   {C4D1E2F3-A4B5-46C7-8D9E-0F1A2B3C4D50}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {C4D1E2F3-A4B5-46C7-8D9E-0F1A2B3C4D50}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {C4D1E2F3-A4B5-46C7-8D9E-0F1A2B3C4D50}.Release|Any CPU.Build.0 = Release|Any CPU
+  {F1E2D3C4-B5A6-47D8-9E0F-1A2B3C4D5E60}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {F1E2D3C4-B5A6-47D8-9E0F-1A2B3C4D5E60}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {F1E2D3C4-B5A6-47D8-9E0F-1A2B3C4D5E60}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {F1E2D3C4-B5A6-47D8-9E0F-1A2B3C4D5E60}.Release|Any CPU.Build.0 = Release|Any CPU
  EndGlobalSection
 EndGlobal

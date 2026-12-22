@@ -33,12 +33,13 @@ try
     TenantRoleAuthorizationTests.Run();
     AgentEnrollmentRequestValidatorTests.Run();
     AgentHeartbeatServiceTests.Run();
+    AgentRuntimeTests.Run();
     await PostgresServiceOperationStoreTests.RunIfConfiguredAsync();
-    Console.WriteLine("API security, authentication, tenant isolation and service-operation tests passed.");
+    Console.WriteLine("API, agent runtime, authentication, tenant isolation and security tests passed.");
 }
 catch (Exception exception)
 {
-    failures.Add($"Local configuration tests: {exception.Message}");
+    failures.Add($"Test suite exception: {exception.Message}");
 }
 
 if (failures.Count > 0)

@@ -1,0 +1,131 @@
+using System.Security.Cryptography;
+using System.Text;
+using SocksDeck.Agent.Protocol;
+using SocksDeck.Agent.Security;
+using SocksDeck.Api.Nodes;
+
+namespace SocksDeck.Api.Tests;
+
+internal static class AgentRuntimeTests
+{
+    public static void Run()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "socksdeck-agent-tests", Guid.NewGuid().ToString("N"));
+        var outsidePath = Path.Combine(Path.GetTempPath(), "socksdeck-agent-outside-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var keyStore = new AgentKeyStore(root);
+            using var originalKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var privateKeyBytes = originalKey.ExportPkcs8PrivateKey();
+            var originalPrivateKeyCopy = privateKeyBytes.ToArray();
+            try
+            {
+                keyStore.SavePrivateKey(privateKeyBytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(privateKeyBytes);
+            }
+
+            Check(File.Exists(keyStore.PrivateKeyPath), "agent private key is persisted");
+            var storedBytes = keyStore.ReadSecureFile(keyStore.PrivateKeyPath);
+            if (OperatingSystem.IsWindows())
+                Check(!storedBytes.SequenceEqual(originalPrivateKeyCopy),
+                    "Windows private key is DPAPI protected at rest");
+            else if (OperatingSystem.IsLinux())
+                Check(storedBytes.SequenceEqual(originalPrivateKeyCopy),
+                    "Linux private key is stored only inside its owner-only data directory");
+            CryptographicOperations.ZeroMemory(storedBytes);
+            CryptographicOperations.ZeroMemory(originalPrivateKeyCopy);
+
+            using var loadedKey = keyStore.LoadPrivateKey();
+            var nodeId = Guid.NewGuid();
+            var heartbeat = AgentRequestSigner.CreateHeartbeat(loadedKey, nodeId);
+            var timestamp = long.Parse(heartbeat.Timestamp, System.Globalization.CultureInfo.InvariantCulture);
+            var agentCanonical = AgentRequestSigner.CreateCanonicalMessage(nodeId, timestamp, heartbeat.Nonce);
+            var apiCanonical = AgentHeartbeatService.CreateCanonicalMessage(nodeId, timestamp, heartbeat.Nonce);
+            Check(string.Equals(agentCanonical, apiCanonical, StringComparison.Ordinal),
+                "agent and API use byte-for-byte identical heartbeat canonicalization");
+
+            var signatureBytes = DecodeBase64Url(heartbeat.Signature);
+            using var publicKey = ECDsa.Create();
+            publicKey.ImportSubjectPublicKeyInfo(originalKey.ExportSubjectPublicKeyInfo(), out _);
+            Check(publicKey.VerifyData(Encoding.UTF8.GetBytes(apiCanonical), signatureBytes,
+                HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence),
+                "persisted agent key creates a signature accepted by the API verification algorithm");
+            CryptographicOperations.ZeroMemory(signatureBytes);
+
+            var stateStore = new AgentStateStore(keyStore);
+            var expectedState = new AgentState(
+                "https://control.example.test/", nodeId, "agent-test-01",
+                OperatingSystem.IsWindows() ? "windows" : "linux", "x64", "1.0.0");
+            stateStore.Save(expectedState);
+            var loadedState = stateStore.Load();
+            Check(loadedState.NodeId == expectedState.NodeId &&
+                loadedState.ServerUrl == expectedState.ServerUrl &&
+                loadedState.NodeName == expectedState.NodeName,
+                "agent control-plane state survives a secure write/read round trip");
+
+            var pathTraversalRejected = false;
+            try { keyStore.WriteSecureFile(outsidePath, [1, 2, 3]); }
+            catch (ArgumentException) { pathTraversalRejected = true; }
+            Check(pathTraversalRejected, "secure state store rejects writes outside its data directory");
+
+            if (OperatingSystem.IsLinux())
+            {
+                var sharedPermissions = UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                    UnixFileMode.GroupExecute | UnixFileMode.OtherRead |
+                    UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+                Check((File.GetUnixFileMode(root) & sharedPermissions) == 0,
+                    "Linux agent data directory is mode 0700");
+                Check((File.GetUnixFileMode(keyStore.PrivateKeyPath) & sharedPermissions) == 0 &&
+                    (File.GetUnixFileMode(keyStore.PrivateKeyPath) & (UnixFileMode.UserRead | UnixFileMode.UserWrite)) ==
+                    (UnixFileMode.UserRead | UnixFileMode.UserWrite),
+                    "Linux agent private key is mode 0600");
+                Check((File.GetUnixFileMode(keyStore.StatePath) & sharedPermissions) == 0,
+                    "Linux agent state file is owner-only");
+
+                File.WriteAllText(outsidePath, "outside");
+                var linkPath = Path.Combine(root, "linked-state.json");
+                File.CreateSymbolicLink(linkPath, outsidePath);
+                var symlinkRejected = false;
+                try { _ = keyStore.ReadSecureFile(linkPath); }
+                catch (IOException) { symlinkRejected = true; }
+                Check(symlinkRejected, "agent state store refuses symbolic-link files");
+            }
+
+            var invalidUrlRejected = false;
+            try
+            {
+                stateStore.Save(expectedState with { ServerUrl = "http://control.example.test/" });
+            }
+            catch (ArgumentException)
+            {
+                invalidUrlRejected = true;
+            }
+            Check(invalidUrlRejected, "agent state refuses non-HTTPS control-plane URLs");
+
+            Console.WriteLine("SocksDeck Agent runtime security tests passed.");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+            if (File.Exists(outsidePath))
+                File.Delete(outsidePath);
+        }
+    }
+
+    private static byte[] DecodeBase64Url(string value)
+    {
+        var base64 = value.Replace('-', '+').Replace('_', '/');
+        base64 += new string('=', (4 - base64.Length % 4) % 4);
+        return Convert.FromBase64String(base64);
+    }
+
+    private static void Check(bool condition, string description)
+    {
+        if (!condition)
+            throw new InvalidOperationException("Agent runtime test failed: " + description + ".");
+    }
+}
