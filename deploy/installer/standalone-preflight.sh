@@ -43,8 +43,8 @@ elif command -v iptables >/dev/null 2>&1; then
   firewall_manager=iptables
   iptables -S >/dev/null 2>&1 && firewall_state=present || firewall_state=unknown
 fi
-printf 'firewall_manager=%s\\n' "$firewall_manager"
-printf 'firewall_state=%s\\n' "$firewall_state"
+printf 'firewall_manager=%s\n' "$firewall_manager"
+printf 'firewall_state=%s\n' "$firewall_state"
 
 resource_output="$(sh "$RESOURCES" control-plane 2>&1)" || {
   printf '%s\n' "$resource_output"
