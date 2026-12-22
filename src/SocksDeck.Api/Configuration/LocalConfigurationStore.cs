@@ -8,7 +8,7 @@ public sealed class LocalConfigurationStore
     private const UnixFileMode DirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
         UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
-    private const UnixFileMode FileMode =
+    private const UnixFileMode UnixConfigFileMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite |
         UnixFileMode.GroupRead;
 
@@ -162,14 +162,14 @@ public sealed class LocalConfigurationStore
         {
             await using (var stream = new FileStream(
                 temporaryPath,
-                FileMode.CreateNew,
+                System.IO.FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None,
                 bufferSize: 4096,
                 options: FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
                 if (OperatingSystem.IsLinux())
-                    File.SetUnixFileMode(temporaryPath, FileMode);
+                    File.SetUnixFileMode(temporaryPath, UnixConfigFileMode);
 
                 await stream.WriteAsync(content, cancellationToken);
                 await stream.FlushAsync(cancellationToken);
@@ -178,7 +178,7 @@ public sealed class LocalConfigurationStore
 
             File.Move(temporaryPath, destinationPath, overwrite: true);
             if (OperatingSystem.IsLinux())
-                File.SetUnixFileMode(destinationPath, FileMode);
+                File.SetUnixFileMode(destinationPath, UnixConfigFileMode);
         }
         finally
         {
