@@ -87,9 +87,6 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_authenticator'') THEN
                         CREATE ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
                     END IF;
-                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_agent_authenticator'') THEN
-                        CREATE ROLE socksdeck_agent_authenticator NOLOGIN BYPASSRLS;
-                    END IF;
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
