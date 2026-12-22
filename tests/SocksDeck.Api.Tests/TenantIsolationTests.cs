@@ -389,6 +389,40 @@ internal static class TenantIsolationTests
             agentPublicKey, agentFingerprint);
         Check(agentEnrollment is not null, "valid enrollment token atomically creates a pending node with its public key");
 
+        var heartbeatService = new AgentHeartbeatService(runtimeFactory);
+        var heartbeatTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var heartbeatNonceBytes = RandomNumberGenerator.GetBytes(24);
+        var heartbeatNonce = Convert.ToBase64String(heartbeatNonceBytes)
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var heartbeatCanonical = AgentHeartbeatService.CreateCanonicalMessage(
+            agentEnrollment!.NodeId, heartbeatTimestamp, heartbeatNonce);
+        var heartbeatSignature = agentKey.SignData(
+            System.Text.Encoding.UTF8.GetBytes(heartbeatCanonical),
+            HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var heartbeatSignatureText = Convert.ToBase64String(heartbeatSignature)
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var heartbeatHeaders = new AgentHeartbeatHeaders(
+            agentEnrollment.NodeId.ToString("D"), heartbeatTimestamp.ToString(),
+            heartbeatNonce, heartbeatSignatureText);
+        Check(await heartbeatService.TryAcceptAsync(heartbeatHeaders),
+            "valid P-256 signature records the first authenticated heartbeat");
+        Check(!await heartbeatService.TryAcceptAsync(heartbeatHeaders),
+            "a heartbeat nonce can be accepted only once");
+
+        var staleTimestamp = heartbeatTimestamp - 120;
+        var staleNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var staleCanonical = AgentHeartbeatService.CreateCanonicalMessage(
+            agentEnrollment.NodeId, staleTimestamp, staleNonce);
+        var staleSignature = agentKey.SignData(
+            System.Text.Encoding.UTF8.GetBytes(staleCanonical),
+            HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var staleHeaders = new AgentHeartbeatHeaders(
+            agentEnrollment.NodeId.ToString("D"), staleTimestamp.ToString(), staleNonce,
+            Convert.ToBase64String(staleSignature).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+        Check(!await heartbeatService.TryAcceptAsync(staleHeaders),
+            "a correctly signed but stale heartbeat is rejected before nonce persistence");
+
         var replayedEnrollment = await agentEnrollmentService.EnrollAsync(
             expectedTokenHash, "edge-enroll-01", "linux", "x64", "1.0.0",
             agentPublicKey, agentFingerprint);
@@ -500,8 +534,9 @@ internal static class TenantIsolationTests
             var nodesA = await nodeStore.ListAsync(sessionA);
             Check(nodesA.Count == 3 && nodesA.Select(item => item.NodeId).ToHashSet().SetEquals(new[] { nodeA1, nodeA2, agentEnrollment!.NodeId }),
                 "node inventory returns only nodes belonging to tenant A");
-            Check(nodesA.All(item => item.Status == "pending"),
-                "newly registered node records begin in pending state");
+            Check(nodesA.Single(item => item.NodeId == agentEnrollment!.NodeId).Status == "online" &&
+                nodesA.Where(item => item.NodeId != agentEnrollment.NodeId).All(item => item.Status == "pending"),
+                "only the node with a verified heartbeat transitions from pending to online");
             var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
             var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
