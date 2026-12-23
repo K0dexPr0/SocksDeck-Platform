@@ -21,6 +21,7 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyAgentCommandSchemaAsync(factory);
         await VerifyUpdaterMigrationLedgerAsync(factory);
         await VerifyRuntimeRoleBoundaryAsync(factory);
+        await VerifySecurityDefinerSearchPathsAsync(factory);
         await using (var readinessConnection = await factory.OpenConnectionAsync())
         {
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
@@ -309,6 +310,53 @@ internal static class PostgresServiceOperationStoreTests
             agentCommandsCommand.CommandText = commandText;
             await agentCommandsCommand.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task VerifySecurityDefinerSearchPathsAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using (var inspect = connection.CreateCommand())
+        {
+            inspect.CommandText = """
+                SELECT count(*),
+                       count(*) FILTER (WHERE NOT EXISTS (
+                           SELECT 1
+                             FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) AS setting(value)
+                            WHERE setting.value = 'search_path=pg_catalog, public, pg_temp'
+                       ))
+                  FROM pg_proc AS p
+                  JOIN pg_namespace AS n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'public' AND p.prosecdef
+                """;
+            await using var reader = await inspect.ExecuteReaderAsync();
+            Check(await reader.ReadAsync() && reader.GetInt64(0) >= 1,
+                "PostgreSQL contains the expected SECURITY DEFINER functions");
+            Check(reader.GetInt64(1) == 0,
+                "every public SECURITY DEFINER function pins pg_temp last in search_path");
+        }
+
+        try
+        {
+            await using (var create = connection.CreateCommand())
+            {
+                create.CommandText = """
+                    CREATE FUNCTION public.socksdeck_test_unsafe_definer()
+                    RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
+                    """;
+                await create.ExecuteNonQueryAsync();
+            }
+            Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+                "PostgreSQL readiness rejects a SECURITY DEFINER function with an unsafe default search_path");
+        }
+        finally
+        {
+            await using var drop = connection.CreateCommand();
+            drop.CommandText = "DROP FUNCTION IF EXISTS public.socksdeck_test_unsafe_definer();";
+            await drop.ExecuteNonQueryAsync();
+        }
+
+        Check(await PostgresSchemaReadiness.IsReadyAsync(connection),
+            "PostgreSQL readiness recovers after the unsafe test function is removed");
     }
 
     private static async Task VerifyReadinessRejectsPrivilegedApiRoleAsync(TestConnectionFactory factory)
