@@ -18,6 +18,11 @@ if bash "$INSTALL" --domain "bad..example.test" --dry-run >/dev/null 2>&1; then
   exit 1
 fi
 
+if bash "$INSTALL" --profile invalid --domain panel.example.test --dry-run >/dev/null 2>&1; then
+  echo "Standalone installer accepted an invalid resource profile." >&2
+  exit 1
+fi
+
 PLAN="$(bash "$INSTALL" --domain panel.example.test --dry-run)"
 printf '%s\n' "$PLAN" | grep -q '^plan=install_postgresql=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-015$'
