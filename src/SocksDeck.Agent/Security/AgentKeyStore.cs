@@ -18,6 +18,7 @@ public sealed class AgentKeyStore
     private const uint ProtectedDaclSecurityInformation = 0x80000000;
     private const uint SeFileObject = 1;
     private const uint SddlRevision1 = 1;
+    private const long MaximumSecureFileBytes = 4 * 1024 * 1024;
 
     private const string DirectorySddl =
         "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1201ab;;;LS)";
@@ -166,6 +167,10 @@ public sealed class AgentKeyStore
             if ((fileMode & sharedPermissions) != 0 || (fileMode & UnixFileMode.UserExecute) != 0)
                 throw new UnauthorizedAccessException("Agent key/state file permissions must be owner-only (0600).");
         }
+
+        var fileLength = new FileInfo(fullPath).Length;
+        if (fileLength < 0 || fileLength > MaximumSecureFileBytes)
+            throw new InvalidDataException("SocksDeck Agent secure state file exceeds the maximum supported size.");
 
         return File.ReadAllBytes(fullPath);
     }
