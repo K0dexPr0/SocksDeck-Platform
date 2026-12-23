@@ -26,6 +26,10 @@ The existing **SocksDeck BAT** remains a compatibility requirement. Its current 
 
 > **Development status:** The Stage 1 foundation and the Stage 2A–2D VPS/proxy foundations are implemented in the active development line. Stage 2E is adding the signed remote-agent command channel, durable command results and tenant-scoped dashboard controls. These components remain under validation; the repository does not become production-ready until local platform test suites, PostgreSQL integration, clean VPS installation, update/rollback and external client interoperability tests pass. No stable VPS installer release is implied by a development branch. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
 
+## First usable VPS installation
+
+The repository now includes a short, maintainer-only path to build and install the standalone VPS ADM from the private development branch. Start with [Quickstart — first functional SocksDeck VPS](docs/operations/quickstart-first-vps.md). This builds locally without GitHub Actions or publishing a release. Use a clean disposable VPS for beta validation; do not treat this branch package as a production release.
+
 ## Engineering documentation
 
 The Stage 0 architecture and security baseline is documented here:
