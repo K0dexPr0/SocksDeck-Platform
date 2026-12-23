@@ -18,7 +18,7 @@ usage() {
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install.sh [--domain panel.example.com]
+  sudo bash install.sh [--profile lite|full] [--domain panel.example.com]
 
 Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
