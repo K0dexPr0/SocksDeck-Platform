@@ -42,7 +42,7 @@ The updater-managed `public.socksdeck_updater_migrations` table is owned by `soc
 - Applied schema version: `/var/lib/socksdeck-updater/schema-version`.
 - Application and database backups: `/var/backups/socksdeck`.
 
-Older installations without a schema marker are treated as schema version `013`, matching the Stage 2D standalone installer. New installations apply migration 014 and initialize the marker at `014`.
+Older installations without a schema marker are treated as schema version `013`, matching the Stage 2D standalone installer. New installations apply migrations through 015 and initialize the marker at `015`. Existing installations at 014 receive migration 015 on their next update.
 
 ## Operational checks
 
