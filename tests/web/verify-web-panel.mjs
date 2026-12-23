@@ -61,3 +61,11 @@ assert.match(app, /\/api\/v1\/tenant\/protocols\/xray\/vless-reality\/clients/);
 assert.match(app, /\/api\/v1\/tenant\/protocols\/sing-box\/shadowsocks-2022\/clients/);
 assert.match(app, /rotate-credential/);
 assert.match(app, /share-link/);
+
+assert.match(html, /id="agent-commands-card"/);
+assert.match(html, /id="agent-command-history-table"/);
+assert.match(app, /\/api\/v1\/tenant\/nodes\//);
+assert.match(app, /host\.health\.get/);
+assert.match(app, /host\.services\.list/);
+assert.match(app, /agent\.version\.get/);
+assert.match(app, /loadAgentCommands/);
