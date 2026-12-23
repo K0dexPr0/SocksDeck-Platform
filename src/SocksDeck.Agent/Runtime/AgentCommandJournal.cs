@@ -15,7 +15,7 @@ public sealed record PendingAgentCommandResult(
     int DeliveryAttempts = 0,
     DateTimeOffset? NextAttemptAt = null);
 
-/// <summary>Durable, bounded outbox for command results not yet acknowledged by the control plane.</summary>
+/// <summary>Durable, bounded outbox and dead-letter journal for command results not yet acknowledged by the control plane.</summary>
 public sealed class AgentCommandJournal
 {
     private const int MaximumPendingResults = 256;
