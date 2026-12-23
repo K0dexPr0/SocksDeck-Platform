@@ -48,7 +48,7 @@ def assert_accepted(path: pathlib.Path, expected: bool, **limits):
 with tempfile.TemporaryDirectory(prefix="socksdeck-archive-test-") as directory:
     root = pathlib.Path(directory)
     cases = [
-        ("valid.tar.gz", [("package/", "dir", 0), ("package/app.dll", "file", 4)], True, {}),
+        ("valid.tar.gz", [(".", "dir", 0), ("package/", "dir", 0), ("package/app.dll", "file", 4)], True, {}),
         ("traversal.tar.gz", [("../escape", "file", 1)], False, {}),
         ("absolute.tar.gz", [("/etc/evil", "file", 1)], False, {}),
         ("symlink.tar.gz", [("package/link", "symlink", 0)], False, {}),
