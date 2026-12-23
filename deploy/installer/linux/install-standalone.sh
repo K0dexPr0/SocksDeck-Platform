@@ -332,9 +332,15 @@ runuser -u postgres -- psql -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 \
   -c "ALTER DATABASE socksdeck OWNER TO socksdeck_migrator;" \
   -c "REVOKE CONNECT ON DATABASE socksdeck FROM PUBLIC;" \
   -c "GRANT CONNECT ON DATABASE socksdeck TO socksdeck_runtime, socksdeck_migrator;"
+# psql does not interpolate variables in -c SQL strings. Write the generated
+# hexadecimal secret to a root-only SQL file and apply it through -f instead;
+# this avoids both a broken password assignment and exposing it in argv.
+DB_PASSWORD_SQL="$TEMP_DIR/set-api-password.sql"
+printf "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD '%s';\\n" "$DB_PASSWORD" > "$DB_PASSWORD_SQL"
+chmod 0600 "$DB_PASSWORD_SQL"
 runuser -u postgres -- psql -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 \
-  -v api_password="$DB_PASSWORD" \
-  -c "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD :'api_password';"
+  -f "$DB_PASSWORD_SQL"
+rm -f "$DB_PASSWORD_SQL"
 
 MIGRATIONS=(
   001_stage_1d_operation_security.sql
