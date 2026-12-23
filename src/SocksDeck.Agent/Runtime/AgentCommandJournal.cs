@@ -8,7 +8,10 @@ public sealed record PendingAgentCommandResult(
     Guid CommandId,
     string PayloadSha256,
     string ResultPayloadBase64,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsDeadLetter = false,
+    int? LastHttpStatus = null,
+    DateTimeOffset? DeadLetteredAt = null);
 
 /// <summary>Durable, bounded outbox for command results not yet acknowledged by the control plane.</summary>
 public sealed class AgentCommandJournal
@@ -27,7 +30,7 @@ public sealed class AgentCommandJournal
 
     public IReadOnlyList<PendingAgentCommandResult> GetPending()
     {
-        lock (_gate) return LoadUnsafe();
+        lock (_gate) return LoadUnsafe().Where(item => !item.IsDeadLetter).ToArray();
     }
 
     public PendingAgentCommandResult? Find(Guid commandId)
@@ -46,6 +49,25 @@ public sealed class AgentCommandJournal
             if (items.Count >= MaximumPendingResults)
                 throw new InvalidOperationException("Agent command outbox is full; refusing to discard unacknowledged results.");
             items.Add(result);
+            SaveUnsafe(items);
+        }
+    }
+
+    public void MarkDeadLetter(Guid commandId, int httpStatus)
+    {
+        if (httpStatus is < 100 or > 599)
+            throw new ArgumentOutOfRangeException(nameof(httpStatus));
+        lock (_gate)
+        {
+            var items = LoadUnsafe();
+            var index = items.FindIndex(item => item.CommandId == commandId);
+            if (index < 0) return;
+            items[index] = items[index] with
+            {
+                IsDeadLetter = true,
+                LastHttpStatus = httpStatus,
+                DeadLetteredAt = DateTimeOffset.UtcNow
+            };
             SaveUnsafe(items);
         }
     }
@@ -86,6 +108,8 @@ public sealed class AgentCommandJournal
     private static bool IsValidEntry(PendingAgentCommandResult? item)
     {
         if (item is null || item.CommandId == Guid.Empty || item.CreatedAt == default ||
+            (item.IsDeadLetter && (item.LastHttpStatus is < 100 or > 599 || item.DeadLetteredAt is null)) ||
+            (!item.IsDeadLetter && (item.LastHttpStatus is not null || item.DeadLetteredAt is not null)) ||
             !IsCanonicalSha256(item.PayloadSha256) ||
             string.IsNullOrWhiteSpace(item.ResultPayloadBase64) || item.ResultPayloadBase64.Length > 12 * 1024)
             return false;
