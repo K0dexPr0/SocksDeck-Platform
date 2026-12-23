@@ -215,6 +215,12 @@ public sealed class AgentRunner(
             }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return false;
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                commandJournal.Remove(pending.CommandId);
+                logger.LogWarning("Command result {CommandId} was rejected because its lease or command state expired; the read-only result was discarded.", pending.CommandId);
+                return true;
+            }
 
             logger.LogWarning("Command result {CommandId} remains in durable outbox (HTTP {StatusCode}).",
                 pending.CommandId, (int)response.StatusCode);
