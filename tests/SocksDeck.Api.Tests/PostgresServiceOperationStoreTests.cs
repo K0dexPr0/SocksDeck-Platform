@@ -117,6 +117,30 @@ internal static class PostgresServiceOperationStoreTests
             await role.ExecuteNonQueryAsync();
         }
 
+        await using (var roleAttributes = connection.CreateCommand())
+        {
+            roleAttributes.CommandText = """
+                ALTER ROLE socksdeck_migrator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+                ALTER ROLE socksdeck_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+                ALTER ROLE socksdeck_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+                ALTER ROLE socksdeck_identity_resolver NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_agent_enroller NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_agent_authenticator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_local_authenticator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_proxy_configurator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_protocol_configurator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                REVOKE socksdeck_identity_resolver, socksdeck_agent_enroller,
+                       socksdeck_agent_authenticator, socksdeck_local_authenticator,
+                       socksdeck_proxy_configurator, socksdeck_protocol_configurator
+                  FROM socksdeck_api;
+                GRANT socksdeck_identity_resolver, socksdeck_agent_enroller,
+                      socksdeck_agent_authenticator, socksdeck_local_authenticator,
+                      socksdeck_proxy_configurator, socksdeck_protocol_configurator
+                  TO socksdeck_migrator;
+                """;
+            await roleAttributes.ExecuteNonQueryAsync();
+        }
+
         await using (var tenantReset = connection.CreateCommand())
         {
             tenantReset.CommandText = """
