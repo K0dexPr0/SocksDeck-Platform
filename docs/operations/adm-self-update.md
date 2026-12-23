@@ -27,7 +27,7 @@ The updater chooses the package for the host architecture and verifies its SHA-2
 2. Download release metadata and package over HTTPS.
 3. Verify the release asset checksum.
 4. Validate API binary, panel assets and database migration directory.
-5. Back up the installed application and PostgreSQL database.
+5. Resolve the PostgreSQL host, database and port from the installed API connection string, require the expected local `socksdeck` database, and select exactly one online cluster on that configured port before backing it up.
 6. Inventory the packaged migrations and reject a missing installed baseline or any gap in the forward migration sequence before changing PostgreSQL.
 7. Apply each newer migration in its own PostgreSQL transaction. After each successful commit, atomically checkpoint the schema version before attempting the next migration, so a later failure cannot cause an already-committed migration to be replayed.
 8. Stop the API, stage the new package in a unique temporary directory and switch the installation directory.
