@@ -144,8 +144,41 @@ cp -a "$STATE/current-version" "$BACKUP/" 2>/dev/null || true
 log "Respaldando PostgreSQL antes de comprobar migraciones..."
 command -v pg_lsclusters >/dev/null || fail "No se encontró pg_lsclusters; no se tocará la base de datos."
 command -v pg_dump >/dev/null || fail "No se encontró pg_dump; no se tocará la base de datos."
-read -r PG_VERSION PG_CLUSTER PG_PORT PG_STATUS PG_DATA < <(pg_lsclusters --no-header | awk '$4 == "online" { print $1, $2, $3, $4, $6; exit }')
-[[ -n "${PG_PORT:-}" && "${PG_STATUS:-}" == "online" ]] || fail "No hay un clúster PostgreSQL online."
+# Resolve the exact PostgreSQL endpoint used by the installed API. Never guess
+# by selecting the first online cluster when the host has multiple clusters.
+ENV_FILE="$CONFIG/control-plane.env"
+[[ -r "$ENV_FILE" ]] || fail "No se puede leer la configuración local $ENV_FILE."
+read -r DB_HOST DB_PORT DB_NAME < <(python3 - "$ENV_FILE" <<'PY'
+import sys
+values=[]
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.lstrip().startswith("SocksDeck__Database__ConnectionString="):
+        raw=line.split("=",1)[1].strip()
+        if len(raw)>=2 and raw[0]==raw[-1] and raw[0] in "\""+"'":
+            raw=raw[1:-1]
+        parts={}
+        for item in raw.split(";"):
+            if "=" in item:
+                key,value=item.split("=",1)
+                parts[key.strip().lower()]=value.strip()
+        values.append(parts)
+if len(values)!=1:
+    raise SystemExit("La configuración debe contener exactamente una connection string.")
+cfg=values[0]
+host=cfg.get("host","")
+database=cfg.get("database","")
+port=cfg.get("port","")
+if not port.isdigit() or not 1 <= int(port) <= 65535:
+    raise SystemExit("Puerto PostgreSQL inválido en la configuración.")
+print(host, port, database)
+PY
+) || fail "No se pudo interpretar la conexión PostgreSQL configurada."
+[[ "$DB_HOST" == "127.0.0.1" && "$DB_NAME" == "socksdeck" ]] || fail "La configuración no apunta a la base local socksdeck esperada; actualización cancelada."
+[[ "$DB_PORT" =~ ^[0-9]{1,5}$ ]] || fail "Puerto PostgreSQL inválido."
+if ! read -r PG_VERSION PG_CLUSTER PG_PORT PG_STATUS PG_DATA < <(pg_lsclusters --no-header | awk -v port="$DB_PORT" '$3 == port && $4 == "online" { row=$1 " " $2 " " $3 " " $4 " " $6; count++ } END { if (count == 1) print row; else exit 1 }'); then
+  fail "No se encontró exactamente un clúster PostgreSQL online en el puerto configurado $DB_PORT."
+fi
+[[ -n "${PG_PORT:-}" && "$PG_PORT" == "$DB_PORT" && "${PG_STATUS:-}" == "online" ]] || fail "El clúster PostgreSQL configurado no está online."
 runuser -u postgres -- pg_dump -p "$PG_PORT" -Fc socksdeck > "$BACKUP/socksdeck-before-update.dump" || fail "Falló el respaldo de PostgreSQL."
 chmod 0600 "$BACKUP/socksdeck-before-update.dump"
 SCHEMA_VERSION="$(cat "$STATE/schema-version" 2>/dev/null || printf '013')"
