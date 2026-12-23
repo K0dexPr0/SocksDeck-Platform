@@ -183,6 +183,18 @@ public static class PostgresSchemaReadiness
                    AND p.pronamespace = 'public'::regnamespace
                    AND r.rolname = 'socksdeck_identity_resolver'
             )
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM pg_proc AS p
+                  JOIN pg_namespace AS n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'public'
+                   AND p.prosecdef
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) AS setting(value)
+                        WHERE setting.value = 'search_path=pg_catalog, public, pg_temp'
+                   )
+            )
             AND NOT has_schema_privilege('socksdeck_identity_resolver', 'public', 'CREATE')
             AND NOT has_schema_privilege('socksdeck_agent_enroller', 'public', 'CREATE')
             AND NOT has_schema_privilege('socksdeck_runtime', 'public', 'CREATE')
