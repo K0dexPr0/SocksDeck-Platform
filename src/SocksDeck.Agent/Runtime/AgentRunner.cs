@@ -206,6 +206,9 @@ public sealed class AgentRunner(
     private async Task<bool> PostPendingResultAsync(
         ECDsa privateKey, Guid nodeId, PendingAgentCommandResult pending, CancellationToken cancellationToken)
     {
+        if (pending.NextAttemptAt is { } nextAttempt && nextAttempt > DateTimeOffset.UtcNow)
+            return true;
+
         var payload = Convert.FromBase64String(pending.ResultPayloadBase64);
         try
         {
@@ -228,7 +231,11 @@ public sealed class AgentRunner(
                 return false;
             if (IsTransientResultStatus(response.StatusCode))
             {
-                logger.LogWarning("Command result {CommandId} remains in durable outbox for retry (HTTP {StatusCode}).",
+                var retryAfter = response.Headers.RetryAfter?.Delta;
+                if (retryAfter is null && response.Headers.RetryAfter?.Date is { } retryDate)
+                    retryAfter = retryDate - DateTimeOffset.UtcNow;
+                commandJournal.ScheduleRetry(pending.CommandId, (int)response.StatusCode, retryAfter);
+                logger.LogWarning("Command result {CommandId} remains in durable outbox; retry scheduled after transient HTTP {StatusCode}.",
                     pending.CommandId, (int)response.StatusCode);
                 return true;
             }
@@ -239,6 +246,18 @@ public sealed class AgentRunner(
             commandJournal.MarkDeadLetter(pending.CommandId, (int)response.StatusCode);
             logger.LogError("Command result {CommandId} was quarantined after permanent HTTP {StatusCode}; payload retained in the local dead-letter journal.",
                 pending.CommandId, (int)response.StatusCode);
+            return true;
+        }
+        catch (HttpRequestException exception)
+        {
+            commandJournal.ScheduleRetry(pending.CommandId, null);
+            logger.LogWarning(exception, "Network error delivering command result {CommandId}; durable retry scheduled.", pending.CommandId);
+            return true;
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            commandJournal.ScheduleRetry(pending.CommandId, null);
+            logger.LogWarning("Command result {CommandId} timed out; durable retry scheduled.", pending.CommandId);
             return true;
         }
         finally
