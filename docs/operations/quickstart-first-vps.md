@@ -14,7 +14,7 @@ Este es el camino corto para tener una primera instalación utilizable de SocksD
 - En perfil Full, instalación de Xray y sing-box para las funciones de protocolo que expone la versión. El perfil Lite mantiene esos motores diferidos para proteger RAM y almacenamiento.
 - CLI ADM para diagnóstico y operaciones locales.
 
-El perfil Lite está diseñado para una VPS pequeña y una carga inicial reducida; no es una promesa de alto rendimiento ni de alta concurrencia. El modo standalone administra la VPS donde está instalado. El control multi-VPS y los agentes Windows/Linux remotos se conectan como siguiente paso; no confundas el primer panel operativo con el producto comercial multiusuario terminado.
+El perfil Full instala todos los motores. Las comprobaciones de RAM, CPU y disco son recomendaciones y muestran advertencias, pero no bloquean la instalación por sí solas. Si los recursos son insuficientes, el sistema operativo puede finalizar procesos por falta de memoria o almacenamiento. El modo standalone administra la VPS donde está instalado. El control multi-VPS y los agentes Windows/Linux remotos se conectan como siguiente paso; no confundas el primer panel operativo con el producto comercial multiusuario terminado.
 
 ## Requisitos
 
@@ -31,8 +31,7 @@ El perfil Lite está diseñado para una VPS pequeña y una carga inicial reducid
 - VPS nueva o limpia, Debian 12/13 o Ubuntu 22.04/24.04/26.04.
 - Arquitectura x86_64 o ARM64.
 - systemd.
-- **Perfil Lite:** VPS de 512 MB de RAM, 1 vCPU y 10 GB SSD/NVMe (el preflight exige 480 MiB de RAM total, 256 MiB disponibles y 7 GiB libres en `/`).
-- **Perfil Full:** 2 GiB de RAM disponible, 2 vCPU y 10 GiB libres; incluye Xray y sing-box.
+- No hay mínimos rígidos de RAM, CPU o disco impuestos por el instalador. Se muestran recomendaciones de recursos; la viabilidad real depende de la carga y del espacio disponible.
 - Un dominio o subdominio que apunte a la IP pública de la VPS.
 - TCP 80 y 443 permitidos en el firewall del proveedor y en el firewall del sistema.
 
@@ -83,7 +82,7 @@ Comprueba que existen `SocksDeck.Api`, `wwwroot/`, `install.sh`, `database/` y `
 Ejecuta:
 
 ```bash
-sudo bash ./install.sh --profile lite --domain panel.TU-DOMINIO.com --dry-run
+sudo bash ./install.sh --profile full --domain panel.TU-DOMINIO.com --dry-run
 ```
 
 Este modo revisa plataforma, recursos, puertos y bundle. No instala paquetes ni modifica servicios.
@@ -98,7 +97,7 @@ Solo después de revisar el preflight y confirmar que esta es la VPS destinada a
 sudo bash ./install.sh --profile lite --domain panel.TU-DOMINIO.com
 ```
 
-El perfil Lite instala y configura el ADM local, PostgreSQL ajustado para poca memoria, Caddy HTTPS y 3proxy (SOCKS5 + HTTP CONNECT); aplica las migraciones 001–015 y comprueba la disponibilidad del API. No instala Xray ni sing-box, no crea swap y no modifica las reglas del firewall ni el DNS. Para solicitar los motores opcionales en una VPS con recursos suficientes, usa `--profile full` (mínimo 2 GiB disponibles y 2 vCPU).
+El perfil Full instala todos los componentes disponibles en el bundle: ADM, PostgreSQL, Caddy, 3proxy, Xray y sing-box. Las comprobaciones de hardware son informativas y no imponen un mínimo fijo. Esto no elimina los límites físicos: una VPS con poca RAM puede sufrir OOM, y una con poco almacenamiento puede quedarse sin espacio durante la instalación. No modifica las reglas del firewall ni el DNS.
 
 ## Paso 6 — crear el administrador
 
