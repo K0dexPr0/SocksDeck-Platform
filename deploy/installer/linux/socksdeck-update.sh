@@ -138,7 +138,7 @@ printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail
 # special files, duplicate paths, traversal paths or unbounded expansion.
 python3 - "$TMP/$ASSET" <<'PY'
 import pathlib, sys, tarfile
-seen=set()
+seen={}
 total=0
 try:
     with tarfile.open(sys.argv[1], "r:gz") as archive:
@@ -149,9 +149,17 @@ try:
             normalized=str(path)
             if member.name == "" or normalized in seen:
                 raise ValueError(f"duplicate or empty archive path: {member.name}")
-            seen.add(normalized)
             if not (member.isfile() or member.isdir()):
                 raise ValueError(f"unsupported archive entry type: {member.name}")
+            if normalized in ("", ".") and not member.isdir():
+                raise ValueError("archive root entry must be a directory")
+            for parent in path.parents:
+                parent_name=str(parent)
+                if parent_name in seen and seen[parent_name] == "file":
+                    raise ValueError(f"archive file is used as a parent directory: {parent_name}")
+            if member.isfile() and any(existing.startswith(normalized + "/") for existing in seen):
+                raise ValueError(f"archive file conflicts with an existing child path: {normalized}")
+            seen[normalized] = "file" if member.isfile() else "dir"
             total += member.size
             if member.size < 0 or total > 8 * 1024 * 1024 * 1024:
                 raise ValueError("archive exceeds the 8 GiB uncompressed size limit")
