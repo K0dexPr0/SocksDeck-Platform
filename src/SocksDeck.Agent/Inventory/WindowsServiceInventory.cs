@@ -23,12 +23,11 @@ public static class WindowsServiceInventory
             var buffer = Marshal.AllocHGlobal(MaximumBufferBytes);
             try
             {
-                uint bytesNeeded = 0;
                 uint returned = 0;
                 uint resume = 0;
                 var success = EnumServicesStatusEx(
                     manager, 0, ServiceWin32, ServiceStateAll, buffer,
-                    MaximumBufferBytes, out bytesNeeded, out returned, ref resume, null);
+                    MaximumBufferBytes, out _, out returned, ref resume, null);
                 var error = success ? 0 : Marshal.GetLastWin32Error();
                 if (!success && error != ErrorMoreData) return ("unavailable", []);
                 var stride = Marshal.SizeOf<EnumServiceStatusProcess>();
@@ -88,7 +87,7 @@ public static class WindowsServiceInventory
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumServicesStatusEx(
         IntPtr serviceManager, int infoLevel, uint serviceType, uint serviceState,
-        IntPtr services, int bufferSize, out _, out uint servicesReturned,
+        IntPtr services, int bufferSize, out uint bytesNeeded, out uint servicesReturned,
         ref uint resumeHandle, string? groupName);
 
     [DllImport("advapi32.dll", SetLastError = true)]
