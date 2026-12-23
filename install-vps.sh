@@ -96,7 +96,8 @@ public_key_url = assets.get("SocksDeck-Release-Public-Key.pub")
 def valid_asset_url(value, name):
     parsed = urlparse(value or "")
     expected = f"/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/{name}"
-    return parsed.scheme == "https" and parsed.netloc == "github.com" and parsed.path == expected
+    return (parsed.scheme == "https" and parsed.netloc == "github.com" and
+            parsed.path == expected and not parsed.query and not parsed.fragment)
 
 if (not valid_asset_url(package_url, asset) or
     not valid_asset_url(sums_url, "SHA256SUMS.txt") or
