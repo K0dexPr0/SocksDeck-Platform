@@ -88,6 +88,7 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_migrator'') THEN
                         CREATE ROLE socksdeck_migrator NOLOGIN;
                     END IF;
+                    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
                     GRANT USAGE, CREATE ON SCHEMA public TO socksdeck_migrator;
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_api'') THEN
                         CREATE ROLE socksdeck_api LOGIN;
