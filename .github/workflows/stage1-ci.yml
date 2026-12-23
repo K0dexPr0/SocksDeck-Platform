@@ -1,41 +1,6 @@
 name: Stage 1 CI
 
 on:
-  push:
-    branches:
-      - main
-      - "stage-1/**"
-      - "stage-1c/**"
-      - "stage-1d/**"
-      - "stage-1*/**"
-      - "stage-2a-*"
-      - "stage-2b-*"
-      - "stage-2c-*"
-      - "stage-2d-*"
-      - "stage-2e-*"
-      - "stage-2f-*"
-      - "stage-3-*"
-      - "stage-1q-*"
-      - "stage-1r-*"
-      - "stage-1s-*"
-      - "stage-1t-*"
-      - "stage-1u-*"
-      - "stage-2*"
-      - "stage-2*/**"
-      - "stage-1w-*"
-  pull_request:
-    branches:
-      - main
-      - "stage-1w-*"
-      - "stage-2*"
-      - "stage-2*/**"
-      - "stage-2a-*"
-      - "stage-2b-*"
-      - "stage-2c-*"
-      - "stage-2d-*"
-      - "stage-2e-*"
-      - "stage-2f-*"
-      - "stage-3-*"
   workflow_dispatch:
 
 permissions:
