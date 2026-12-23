@@ -64,7 +64,7 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   "$ROOT_DIR/database/migrations/006_stage_1j_enrollment_audit.sql" \
   "$ROOT_DIR/database/migrations/007_stage_1k_agent_enrollment.sql" \
   "$ROOT_DIR/database/migrations/008_stage_1l_signed_agent_heartbeat.sql" \
-  "$ROOT_DIR/database/migrations/009_stage_1w_node_telemetry.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/database/migrations/014_stage_2e_agent_commands.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
+  "$ROOT_DIR/database/migrations/009_stage_1w_node_telemetry.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/database/migrations/014_stage_2e_agent_commands.sql" "$ROOT_DIR/database/migrations/015_stage_2e_security_definer_search_path.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -80,7 +80,7 @@ PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-014\n'
+  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-015\n'
   printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
   printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
@@ -316,6 +316,7 @@ MIGRATIONS=(
   012_stage_2c_3proxy_socks_http.sql
   013_stage_2d_protocol_clients.sql
   014_stage_2e_agent_commands.sql
+  015_stage_2e_security_definer_search_path.sql
 )
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
@@ -325,7 +326,7 @@ for migration in "${MIGRATIONS[@]}"; do
     -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
 done
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater
-printf '014\n' > /var/lib/socksdeck-updater/schema-version
+printf '015\n' > /var/lib/socksdeck-updater/schema-version
 chmod 0644 /var/lib/socksdeck-updater/schema-version
 
 CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=socksdeck_api;Password=$DB_PASSWORD;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt;Timeout=15;Command Timeout=30"
