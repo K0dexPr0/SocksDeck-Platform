@@ -37,7 +37,6 @@ case "$1" in
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$SOCKSDECK_TEST_LOG"
 INSTALLER
-    chmod 0755 "$SOCKSDECK_FIXTURE/payload/install.sh"
     : > "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux/install-standalone.sh"
     case "$(uname -m)" in
       x86_64|amd64) rid=linux-x64 ;;
