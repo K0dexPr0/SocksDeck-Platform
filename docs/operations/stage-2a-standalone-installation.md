@@ -28,20 +28,20 @@ The installer is intentionally not advertised as supporting Rocky Linux, Alpine,
 3. Download and extract the matching `SocksDeck-ControlPlane-linux-x64` or `linux-arm64` release bundle.
 4. Run the installer from the extracted bundle root, where `SocksDeck.Api`, `wwwroot`, `install.sh`, `database/` and `deploy/` are present.
 
-The installer performs a read-only preflight for TCP 80, 443, 5080 and 5432. It refuses to continue if those ports are already occupied or if a PostgreSQL service is already active. It does not kill processes or overwrite an existing SocksDeck installation.
+The installer performs a read-only resource and port preflight. Lite checks TCP 80, 443, 5080, 5432, 1080 and 3128; Full also checks TCP 8443/8388 and UDP 8388. It refuses to continue if required ports are occupied or if PostgreSQL, Caddy, 3proxy or SocksDeck is already installed. It does not kill processes or overwrite an existing installation.
 
 ## Install
 
 First inspect the plan without changing the server:
 
 ```bash
-sudo bash ./install.sh --domain panel.example.com --dry-run
+sudo bash ./install.sh --profile lite --domain panel.example.com --dry-run
 ```
 
 Then install:
 
 ```bash
-sudo bash ./install.sh --domain panel.example.com
+sudo bash ./install.sh --profile lite --domain panel.example.com
 ```
 
 The installer:
@@ -50,12 +50,13 @@ The installer:
 - Creates a dedicated SocksDeck database and separate API/runtime/migration/authenticator roles.
 - Generates a local PostgreSQL certificate authority and a server certificate with localhost SANs.
 - Configures PostgreSQL to listen only on loopback and requires TLS/SCRAM for the SocksDeck API login.
-- Applies ordered database migrations 001–010.
+- Applies ordered database migrations 001–015.
 - Generates a random database credential and stores it in a root-owned environment file readable only by the dedicated API service group.
 - Creates persistent ASP.NET Data Protection keys so local browser sessions survive API restarts.
 - Installs the API and web panel under a non-login service account.
 - Configures Caddy as the HTTPS reverse proxy for the supplied domain.
 - Starts the API and Caddy services and checks API readiness.
+- Installs 3proxy for SOCKS5 and HTTP CONNECT. In Lite, PostgreSQL and .NET are tuned for lower memory use; Xray and sing-box are deferred. Full installs those optional engines and requires the higher resource profile.
 
 The installer does not create a default administrator password. It does not modify host firewall rules, SSH configuration, DNS records, existing active PostgreSQL services or unrelated services.
 
