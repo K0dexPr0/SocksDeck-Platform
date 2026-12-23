@@ -322,7 +322,7 @@ for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
   [[ -f "$migration_path" ]] || fail "missing_migration:$migration" 2
   printf 'Applying migration %s\n' "$migration"
-  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
+  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
     -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
 done
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater
