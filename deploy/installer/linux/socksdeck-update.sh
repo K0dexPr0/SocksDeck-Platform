@@ -129,7 +129,7 @@ source "$TMP/release.env"
 CURRENT="$(cat "$STATE/current-version" 2>/dev/null || printf 'unknown')"
 [[ "$CURRENT" != "$TAG" ]] || { log "Ya está instalada la versión $TAG."; exit 0; }
 log "Descargando $TAG ($ASSET)..."
-curl --fail --silent --show-error --location --retry 3 "$URL" -o "$TMP/$ASSET" || fail "Descarga del paquete fallida."
+curl --fail --silent --show-error --location --retry 3 --max-filesize 1073741824 "$URL" -o "$TMP/$ASSET" || fail "Descarga del paquete fallida."
 curl --fail --silent --show-error --location --retry 3 "$SUMS" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
 EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
 [[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
@@ -137,7 +137,9 @@ printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail
 # Validate the complete archive before extraction. Never let tar create links,
 # special files, duplicate paths, traversal paths or unbounded expansion.
 python3 - "$TMP/$ASSET" <<'PY'
-import pathlib, sys, tarfile
+import os, pathlib, sys, tarfile
+if os.path.getsize(sys.argv[1]) > 1024 * 1024 * 1024:
+    raise SystemExit("Compressed archive exceeds the 1 GiB download limit")
 seen={}
 total=0
 try:
