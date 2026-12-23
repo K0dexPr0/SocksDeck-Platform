@@ -93,9 +93,11 @@ internal static class AgentRuntimeTests
 
             var journal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
             var journalCommandId = Guid.NewGuid();
-            var journalPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes("""{"status":"ok"}"""));
+            var journalPayloadHash = new string('A', 43);
+            var journalPayloadJson = $"""{"commandId":"{{journalCommandId:D}}","payloadSha256":"{{journalPayloadHash}}","status":"succeeded","resultCode":"ok","result":{"status":"ok"}}""";
+            var journalPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(journalPayloadJson));
             var journalEntry = new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
-                journalCommandId, new string('A', 43), journalPayload, DateTimeOffset.UtcNow);
+                journalCommandId, journalPayloadHash, journalPayload, DateTimeOffset.UtcNow);
             journal.Store(journalEntry);
             Check(journal.GetPending().Count == 1 && journal.Find(journalCommandId) is not null,
                 "agent command result is durably journaled before network acknowledgement");
@@ -104,6 +106,21 @@ internal static class AgentRuntimeTests
                 "unacknowledged command result survives journal reconstruction");
             recoveredJournal.Remove(journalCommandId);
             Check(recoveredJournal.GetPending().Count == 0, "acknowledged command result is removed from the durable outbox");
+
+            var invalidOutboxEntryRejected = false;
+            try
+            {
+                journal.Store(journalEntry with { ResultPayloadBase64 = "not-base64" });
+            }
+            catch (ArgumentException) { invalidOutboxEntryRejected = true; }
+            Check(invalidOutboxEntryRejected, "agent outbox rejects malformed result payloads before persistence");
+
+            var outboxPath = Path.Combine(keyStore.RootPath, "command-outbox.json");
+            keyStore.WriteSecureFile(outboxPath, Encoding.UTF8.GetBytes("[null]"), serviceWritable: true);
+            var nullOutboxEntryRejected = false;
+            try { _ = recoveredJournal.GetPending(); }
+            catch (InvalidDataException) { nullOutboxEntryRejected = true; }
+            Check(nullOutboxEntryRejected, "agent outbox fails closed on null or malformed persisted entries");
 
             var stateStore = new AgentStateStore(keyStore);
             var expectedState = new AgentState(
