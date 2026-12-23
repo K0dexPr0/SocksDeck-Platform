@@ -35,6 +35,8 @@ El perfil Full instala todos los motores. Las comprobaciones de RAM, CPU y disco
 - Un dominio o subdominio que apunte a la IP pública de la VPS.
 - TCP 80 y 443 permitidos en el firewall del proveedor y en el firewall del sistema.
 
+**Nombre DNS en esta versión:** el instalador recibe un único `--domain`, correspondiente al hostname del panel. El panel y la API se sirven detrás del mismo origen HTTPS mediante Caddy. Los subdominios independientes `api`, `docs` y `status` todavía no tienen sitios Caddy ni servicios separados configurados; sus registros DNS pueden reservarse, pero no deben anunciarse como endpoints operativos hasta implementar esas rutas.
+
 **Importante:** el instalador se niega a reconfigurar instalaciones existentes de PostgreSQL, Caddy, 3proxy o SocksDeck. Para la primera beta utiliza una VPS limpia. No desinstales ni detengas servicios existentes para forzar la instalación.
 
 ## Paso 1 — construir el paquete
