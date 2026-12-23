@@ -1,26 +1,7 @@
 name: Release packaging
 
+# Deliberately manual-only: releases are built only when explicitly requested.
 on:
-  push:
-    branches:
-      - "stage-1u-*"
-      - "stage-1w-*"
-      - "stage-2a-*"
-      - "stage-2b-*"
-      - "stage-2c-*"
-      - "stage-2d-*"
-      - "stage-2e-*"
-      - "stage-2f-*"
-      - "stage-3-*"
-    tags:
-      - "v*"
-    paths:
-      - ".github/workflows/release-packaging.yml"
-      - "src/SocksDeck.Agent/**"
-      - "src/SocksDeck.Api/**"
-      - "deploy/**"
-      - "database/**"
-      - "docs/operations/stage-1v-control-plane-installation.md"
   workflow_dispatch:
 
 permissions:
