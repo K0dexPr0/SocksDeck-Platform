@@ -20,7 +20,7 @@ This stage is the bridge between the standalone VPS ADM and the multi-node Socks
 ## Transport and identity
 
 1. Reuse the enrolled node UUID and P-256 key established by the existing one-time enrollment flow.
-2. Agents poll over HTTPS using outbound requests only. Initial polling interval: 15 seconds with bounded jitter; exponential backoff on network/server errors.
+2. Agents poll over HTTPS using outbound requests only. Initial polling interval: 15 seconds with bounded jitter; exponential backoff on network/server errors. Heartbeats are also sent every 15 seconds.
 3. Each request is signed over a canonical method, exact path, timestamp, nonce, node UUID and body SHA-256. Reject stale timestamps, malformed signatures, unknown nodes, revoked nodes and replayed nonces.
 4. Responses are bound to the authenticated node. A node must never be able to request work for another node or tenant.
 5. Do not follow redirects, accept caller-provided proxy settings, or disable TLS certificate validation.
@@ -78,7 +78,7 @@ The UI must distinguish online, offline, pending, revoked, unknown and telemetry
 
 ## Stage 2E.1 implementation snapshot
 
-The current branch adds the first server-side command channel slice:
+The current branch adds the first end-to-end read-only agent command slice:
 
 - Migration 014 creates a tenant-scoped command queue with a composite tenant/node foreign key, forced RLS, per-node idempotency keys, bounded typed operations, command expiry and leases.
 - `POST /api/v1/tenant/nodes/{nodeId}/commands` queues allowlisted read-only operations for tenant members with Operate permission; the server assigns the command ID, sequence, payload hash and five-minute expiry, and writes an audit event.
@@ -89,7 +89,7 @@ The current branch adds the first server-side command channel slice:
 - Result payloads are capped at 8 KiB and restricted to a small field allowlist. Unknown JSON fields are rejected.
 - The standalone installer preflight now requires migration 014; its dry-run plan advertises migrations 001–014.
 
-This is not yet an end-to-end usable command feature: no tenant-facing command enqueue endpoint, Windows/Linux agent poll loop, durable agent journal, dashboard queue view or PostgreSQL concurrency test has been delivered. Do not enable it on a production VPS or merge it until those gates pass.
+The Linux/Windows agent now polls the signed command endpoint every 15 seconds, executes only the three fixed read-only operations, and persists result payloads in an owner-only durable outbox until the API acknowledges them. The Windows service inventory operation currently reports the platform-native systemd inventory as not applicable; native Windows SCM inventory remains a follow-up. The dashboard queue view and PostgreSQL concurrency tests remain outstanding. Do not enable it on a production VPS or merge it until all acceptance gates pass.
 
 ## Acceptance gates
 
