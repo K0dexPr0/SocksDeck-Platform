@@ -15,7 +15,9 @@ A stable release is published from a version tag (`vX.Y.Z`) after the control-pl
 
 - `SocksDeck-ControlPlane-linux-x64.tar.gz`
 - `SocksDeck-ControlPlane-linux-arm64.tar.gz`
-- `SHA256SUMS.txt`
+- `SocksDeck-Agent-linux-x64.tar.gz` and `SocksDeck-Agent-linux-arm64.tar.gz`
+- `SocksDeck-Agent-win-x64.zip` and `SocksDeck-Agent-win-arm64.zip`
+- `SHA256SUMS.txt` (covers the control-plane and all agent bundles)
 
 The updater chooses the package for the host architecture and verifies its SHA-256 checksum before extracting it. It rejects draft/prerelease releases and incomplete packages.
 
