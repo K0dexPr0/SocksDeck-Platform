@@ -452,33 +452,33 @@ systemctl enable --now socksdeck-proxyctl.socket
 if [[ "$PROFILE" == "full" ]]; then systemctl enable --now socksdeck-protocolctl.socket; fi
 
 if [[ "$PROFILE" == "full" ]]; then
-  # Create initial protocol configurations with no tenant credentials.
-  python3 - <<'PY'
-  import json
-  import socket
-  
-  def invoke(payload):
-      client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-      client.settimeout(120)
-      client.connect("/run/socksdeck-protocolctl.sock")
-      client.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
-      response = b""
-      while not response.endswith(b"\n"):
-          chunk = client.recv(4096)
-          if not chunk:
-              break
-          response += chunk
-      client.close()
-      result = json.loads(response.decode("utf-8"))
-      if not result.get("ok"):
-          raise SystemExit("SocksDeck protocol engine initialization failed: " + str(result.get("error")))
-  
-  invoke({"operation": "apply-xray-vless", "clients": []})
-  invoke({"operation": "apply-singbox-shadowsocks", "users": []})
-  PY
-  systemctl enable socksdeck-xray.service socksdeck-sing-box.service
-  
-  fi
+# Create initial protocol configurations with no tenant credentials.
+python3 - <<'PY'
+import json
+import socket
+
+def invoke(payload):
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(120)
+    client.connect("/run/socksdeck-protocolctl.sock")
+    client.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
+    response = b""
+    while not response.endswith(b"\n"):
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        response += chunk
+    client.close()
+    result = json.loads(response.decode("utf-8"))
+    if not result.get("ok"):
+        raise SystemExit("SocksDeck protocol engine initialization failed: " + str(result.get("error")))
+
+invoke({"operation": "apply-xray-vless", "clients": []})
+invoke({"operation": "apply-singbox-shadowsocks", "users": []})
+PY
+systemctl enable socksdeck-xray.service socksdeck-sing-box.service
+
+fi
 
 # Create an initial locked-down configuration with no usable tenant credentials.
 python3 - <<'PY'
