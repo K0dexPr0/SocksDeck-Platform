@@ -321,7 +321,10 @@ internal static class PostgresServiceOperationStoreTests
                        JOIN pg_roles r ON r.oid = p.proowner
                         WHERE n.nspname = 'public' AND p.proname = 'socksdeck_record_agent_command_result'
                           AND p.prosecdef AND r.rolname = 'socksdeck_agent_authenticator' AND r.rolbypassrls),
+                   has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'SELECT'),
+                   has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'INSERT'),
                    NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'UPDATE'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'DELETE'),
                    position('lease_expires_at > clock_timestamp()' in
                        pg_get_functiondef('public.socksdeck_claim_agent_command(uuid,bytea)'::regprocedure)) > 0
               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -333,8 +336,11 @@ internal static class PostgresServiceOperationStoreTests
         Check(reader.GetBoolean(1), "agent command table forces row-level security");
         Check(reader.GetBoolean(2), "command claim is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
         Check(reader.GetBoolean(3), "command result persistence is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
-        Check(reader.GetBoolean(4), "runtime role cannot directly update agent command rows");
-        Check(reader.GetBoolean(5), "command claim function enforces one active lease per node before dispatching a later sequence");
+        Check(reader.GetBoolean(4), "runtime role has tenant-scoped SELECT access for command history");
+        Check(reader.GetBoolean(5), "runtime role has tenant-scoped INSERT access for command enqueue");
+        Check(reader.GetBoolean(6), "runtime role cannot directly update agent command rows");
+        Check(reader.GetBoolean(7), "runtime role cannot directly delete agent command rows");
+        Check(reader.GetBoolean(8), "command claim function enforces one active lease per node before dispatching a later sequence");
         await reader.DisposeAsync();
 
         command.Parameters.Clear();
