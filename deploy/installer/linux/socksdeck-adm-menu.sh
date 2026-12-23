@@ -9,6 +9,7 @@ while true; do
   printf '  2) Actualizar ADM (panel + API)\n'
   printf '  3) Ver logs del ADM\n'
   printf '  4) Reiniciar ADM\n'
+  printf '  5) Métodos (aprovisionamiento VPS)\n'
   printf '  0) Salir\n\n'
   read -r -p 'Selecciona una opción: ' choice
   case "$choice" in
@@ -16,6 +17,14 @@ while true; do
     2) /usr/local/sbin/socksdeck-update; read -r -p 'Enter para continuar...' _ ;;
     3) journalctl -u socksdeck-api.service -n 100 --no-pager || true; read -r -p 'Enter para continuar...' _ ;;
     4) systemctl restart socksdeck-api.service && echo 'ADM reiniciado.'; read -r -p 'Enter para continuar...' _ ;;
+    5)
+      if [[ -x /root/adm/panel/modules/metodos.sh || -f /root/adm/panel/modules/metodos.sh ]]; then
+        bash /root/adm/panel/modules/metodos.sh
+      else
+        echo 'Módulo Métodos no instalado. Reinstalá con el instalador actualizado o ejecutá licencia/install.sh.'
+        sleep 2
+      fi
+      ;;
     0|q|Q) exit 0 ;;
     *) echo 'Opción no válida.'; sleep 1 ;;
   esac

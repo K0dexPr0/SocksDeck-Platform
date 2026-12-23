@@ -83,7 +83,7 @@ $bump = function () use ($DB) {
 if (abs(time() - (int)$ts) > TTL) out(['ok' => false, 'error' => 'ts'], 401);
 $DB->exec('DELETE FROM nonces WHERE at < ' . (time() - 600));
 try {
-    $DB->exec('INSERT INTO nonces (n,at) VALUES (?,?)') or out(['ok' => false, 'error' => 'replay'], 401);
+    $DB->prepare('INSERT INTO nonces (n,at) VALUES (?,?)')->execute([$nonce, time()]);
 } catch (PDOException) { out(['ok' => false, 'error' => 'replay'], 401); }
 
 $st = $DB->prepare('SELECT * FROM keys WHERE key = ?');

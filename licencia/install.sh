@@ -46,7 +46,7 @@ fi
 # 2) Árbol ADM en /root/adm
 install -d -o root -g root -m 0700 /root/adm
 for d in lib etc modules panel; do
-  [[ -e "$SCRIPT_DIR/$d" ]] && cp -a "$SCRIPT_DIR/$d" /root/adm/
+  if [[ -e "$SCRIPT_DIR/$d" ]]; then cp -a "$SCRIPT_DIR/$d" /root/adm/; fi
 done
 install -d -o root -g root -m 0755 /etc/adm /var/log/adm
 install -d -o root -g root -m 0700 /root/adm/estado

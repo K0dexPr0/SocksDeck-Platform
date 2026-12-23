@@ -156,6 +156,13 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     Copy-RequiredFile 'deploy/caddy/socksdeck.Caddyfile.example' (Join-Path $PackageRoot 'deploy/caddy')
     Copy-RequiredFile 'install.sh' $PackageRoot
 
+    # Bundle the ADM methods package (licencia/) so install-standalone.sh can deploy /root/adm.
+    $LicenseSource = Join-Path $RepoRoot 'licencia'
+    if (-not (Test-Path -LiteralPath $LicenseSource -PathType Container)) {
+        throw 'Missing ADM package directory: licencia'
+    }
+    Copy-Item -LiteralPath $LicenseSource -Destination (Join-Path $PackageRoot 'licencia') -Recurse -Force
+
     foreach ($Directory in @('database/migrations','database/provisioning')) {
         $SourceDirectory = Join-Path $RepoRoot $Directory
         $DestinationDirectory = Join-Path $PackageRoot $Directory

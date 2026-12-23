@@ -5,6 +5,19 @@ set -Eeuo pipefail
 ro; mkest
 N=/etc/nginx/stream.d/adm.conf; install -d -m 755 /etc/nginx/stream.d
 MAP=/etc/nginx/stream.d/sni.map
+STREAM_INC=/etc/nginx/modules-enabled/50-adm-stream.conf
+
+asegurar_stream(){
+  if grep -q 'stream\.d/\*\.conf' /etc/nginx/nginx.conf 2>/dev/null; then return 0; fi
+  if grep -q 'modules-enabled/\*\.conf' /etc/nginx/nginx.conf 2>/dev/null; then
+    install -d -m 755 /etc/nginx/modules-enabled
+    if [ ! -f "$STREAM_INC" ]; then
+      printf 'stream {\n    include /etc/nginx/stream.d/*.conf;\n}\n' > "$STREAM_INC"
+    fi
+  else
+    printf '\nstream {\n    include /etc/nginx/stream.d/*.conf;\n}\n' >> /etc/nginx/nginx.conf
+  fi
+}
 
 regen(){
   : > "$MAP"
@@ -28,6 +41,7 @@ server {
     proxy_timeout 300s;
 }
 C
+  asegurar_stream
   nginx -t >>"$LOG" 2>&1 && systemctl reload nginx
 }
 

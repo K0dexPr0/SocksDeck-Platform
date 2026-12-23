@@ -14,13 +14,17 @@ clave coincidente. El test de humo es obligatorio antes de entregar acceso.
 
 | Puerto | Uso |
 |---|---|
-| 80, 443, 8080 | dropbear (443 y 8080 detrás de TLS) |
+| 80, 8080 | dropbear (directo, sin TLS) |
+| 443 | nginx stream (router SNI) **o** stunnel (nunca los dos) |
+| 127.0.0.1:144 | backend TLS interno de dropbear (lo usan el router SNI y stunnel) |
 | 3128 | squid |
-| 7300 | udpgw, solo loopback |
+| 7300 | udpgw, solo loopback (se publica por stunnel) |
 | 8443 | xray reality |
-| 143 | backend interno de dropbear para stunnel |
 
 `reservar` impide colisiones y el panel debe liberar al desinstalar usuario.
+El router SNI agrega `stream { include /etc/nginx/stream.d/*.conf; }` vía
+`/etc/nginx/modules-enabled/50-adm-stream.conf` (o al final de `nginx.conf` si
+la distro no usa `modules-enabled`).
 
 ## Salud
 

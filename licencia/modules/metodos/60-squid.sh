@@ -21,8 +21,8 @@ dns_v4_first on
 cache deny all
 max_filedescriptors 65535
 S
-touch /etc/squid/passwd
-include /etc/squid/adm.conf
+touch /etc/squid/passwd /etc/squid/squid.conf
+grep -qF 'include /etc/squid/adm.conf' /etc/squid/squid.conf || printf '\ninclude /etc/squid/adm.conf\n' >> /etc/squid/squid.conf
 systemctl restart squid >>"$LOG" 2>&1
 sleep 1
 ss -lntp | grep -q ":$(cfg PUERTO_SQUID)" || { echo "squid no escucha"; exit 30; }

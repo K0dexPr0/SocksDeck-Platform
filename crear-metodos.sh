@@ -229,6 +229,19 @@ set -Eeuo pipefail
 ro; mkest
 N=/etc/nginx/stream.d/adm.conf; install -d -m 755 /etc/nginx/stream.d
 MAP=/etc/nginx/stream.d/sni.map
+STREAM_INC=/etc/nginx/modules-enabled/50-adm-stream.conf
+
+asegurar_stream(){
+  if grep -q 'stream\.d/\*\.conf' /etc/nginx/nginx.conf 2>/dev/null; then return 0; fi
+  if grep -q 'modules-enabled/\*\.conf' /etc/nginx/nginx.conf 2>/dev/null; then
+    install -d -m 755 /etc/nginx/modules-enabled
+    if [ ! -f "$STREAM_INC" ]; then
+      printf 'stream {\n    include /etc/nginx/stream.d/*.conf;\n}\n' > "$STREAM_INC"
+    fi
+  else
+    printf '\nstream {\n    include /etc/nginx/stream.d/*.conf;\n}\n' >> /etc/nginx/nginx.conf
+  fi
+}
 
 regen(){
   : > "$MAP"
@@ -252,6 +265,7 @@ server {
     proxy_timeout 300s;
 }
 C
+  asegurar_stream
   nginx -t >>"$LOG" 2>&1 && systemctl reload nginx
 }
 
@@ -277,7 +291,7 @@ cat > /etc/systemd/system/adm-dropbear.service <<S
 Description=ADM dropbear multi puerto
 After=network.target
 [Service]
-ExecStart=/usr/sbin/dropbear -F -E -p 80 -p 443 -p 8080 -W 65536 -K 60 -I 300 -j -k -r /etc/dropbear/dropbear_ed25519_host_key -r /etc/dropbear/dropbear_rsa_host_key
+ExecStart=/usr/sbin/dropbear -F -E -p 80 -p 8080 -p 127.0.0.1:144 -W 65536 -K 60 -I 300 -j -k -r /etc/dropbear/dropbear_ed25519_host_key -r /etc/dropbear/dropbear_rsa_host_key
 Restart=always
 RestartSec=3
 LimitNOFILE=65535
@@ -287,9 +301,9 @@ S
 systemctl daemon-reload
 systemctl enable --now adm-dropbear >>"$LOG" 2>&1
 sleep 1
-ss -lntp | grep -q ':443' || { echo "dropbear no escucha"; exit 30; }
+ss -lntp | grep -q '127.0.0.1:144' || { echo "dropbear no escucha en 127.0.0.1:144"; exit 30; }
 estado_set dropbear ok
-echo "dropbear en 80/443/8080"
+echo "dropbear en 80/8080 (TLS en 127.0.0.1:144)"
 EOF
 
 say "50 stunnel"
@@ -299,16 +313,18 @@ w "$M/50-stunnel.sh" <<'EOF'
 set -Eeuo pipefail
 . /root/adm/lib/met.sh
 ro; mkest
-H=$1; P=${2:-8443}
+H=${1:-}
+[ -n "$H" ] || { echo "falta host"; exit 64; }
 C=/etc/adm/certs/$H
 [ -f "$C.pem" ] || { echo "sin certificado para $H"; exit 33; }
-reservar "$P" stunnel || exit 31
+[ -f "$C.key" ] || { echo "sin clave para $H"; exit 33; }
+portlibre 443 || { echo "puerto 443 ocupado (por ejemplo, por el router SNI)"; exit 31; }
 cat > /etc/stunnel/adm.conf <<S
 pid = /run/stunnel-adm.pid
 foreground = no
 [tun-$H]
 accept = 0.0.0.0:443
-connect = 127.0.0.1:143
+connect = 127.0.0.1:144
 cert = $C.pem
 key = $C.key
 sslVersionMin = TLSv1.2
@@ -320,7 +336,7 @@ sleep 1
 timeout 5 openssl s_client -servername "$H" -connect 127.0.0.1:443 </dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE' \
   || { echo "handshake TLS falló"; exit 33; }
 estado_set stunnel ok
-echo "stunnel $H en 443 -> 143"
+echo "stunnel $H en 443 -> 144"
 EOF
 
 say "60 squid"
@@ -348,8 +364,8 @@ dns_v4_first on
 cache deny all
 max_filedescriptors 65535
 S
-touch /etc/squid/passwd
-include /etc/squid/adm.conf
+touch /etc/squid/passwd /etc/squid/squid.conf
+grep -qF 'include /etc/squid/adm.conf' /etc/squid/squid.conf || printf '\ninclude /etc/squid/adm.conf\n' >> /etc/squid/squid.conf
 systemctl restart squid >>"$LOG" 2>&1
 sleep 1
 ss -lntp | grep -q ":$(cfg PUERTO_SQUID)" || { echo "squid no escucha"; exit 30; }
@@ -395,6 +411,7 @@ K=$(xray x25519)
 PRIV=$(printf '%s' "$K" | sed -n 's/.*[Pp]rivate.*: *//p')
 PUB=$(printf '%s' "$K" | sed -n 's/.*[Pp]ublic.*: *//p')
 SID=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
+install -d -m 755 /usr/local/etc/xray
 cat > /usr/local/etc/xray/config.json <<J
 {
   "log": {"loglevel": "warning"},
@@ -424,21 +441,25 @@ EOF
 say "90 limites y cuotas"
 w "$M/90-limites.sh" <<'EOF'
 #!/usr/bin/env bash
-# --aplicar usuario [conn] [gb] | --quitar usuario
+# --aplicar usuario [conn] [gb] | --quitar usuario | --estado
 set -Eeuo pipefail
 . /root/adm/lib/met.sh
 ro; mkest
-A=$1; U=$2; C=${3:-$(cfg MAX_CONN_DEF)}; G=${4:-$(cfg CUOTA_GB_DEF)}
-UIDN=$(id -u "$U" 2>/dev/null) || { echo "usuario inexistente"; exit 1; }
+
+A=${1:-}
 
 quitar(){
   while iptables -C OUTPUT -m owner --uid-owner "$UIDN" -j ADM_LIMIT 2>/dev/null; do
     iptables -D OUTPUT -m owner --uid-owner "$UIDN" -j ADM_LIMIT; done
-  iptables -t mangle -D OUTPUT -m owner --uid-owner "$UIDN" -j ADM_CUOTA 2>/dev/null || true
+  while iptables -t mangle -C OUTPUT -m owner --uid-owner "$UIDN" -j ADM_CUOTA 2>/dev/null; do
+    iptables -t mangle -D OUTPUT -m owner --uid-owner "$UIDN" -j ADM_CUOTA; done
 }
 
 case "$A" in
   --aplicar)
+    U=${2:-}; [ -n "$U" ] || { echo "falta usuario"; exit 64; }
+    C=${3:-$(cfg MAX_CONN_DEF)}; G=${4:-$(cfg CUOTA_GB_DEF)}
+    UIDN=$(id -u "$U" 2>/dev/null) || { echo "usuario inexistente"; exit 1; }
     iptables -n -L ADM_LIMIT >/dev/null 2>&1 || iptables -N ADM_LIMIT
     iptables -F ADM_LIMIT
     iptables -A ADM_LIMIT -m connlimit --connlimit-above "$C" --connlimit-mask 32 -j REJECT --reject-with tcp-reset
@@ -453,13 +474,19 @@ case "$A" in
     fi
     printf '%s %s %s\n' "$U" "$C" "$G" > "$EST/lim.$U"
     echo "limites $U: conn=$C gb=$G" ;;
-  --quitar) quitar; rm -f "$EST/lim.$U"; echo "limites quitados a $U";;
+  --quitar)
+    U=${2:-}; [ -n "$U" ] || { echo "falta usuario"; exit 64; }
+    UIDN=$(id -u "$U" 2>/dev/null) || { echo "usuario inexistente"; rm -f "$EST/lim.$U"; exit 0; }
+    quitar; rm -f "$EST/lim.$U"; echo "limites quitados a $U";;
   --estado)
     for f in "$EST"/lim.*; do [ -e "$f" ] || continue
       u=$(basename "$f" | sed 's/^lim\.//')
-      n=$(ss -tu 2>/dev/null | grep -c "$u" || true)
+      n=$(ss -Htu 2>/dev/null | grep -c "$u" || true)
       printf '%s conn_activas=%s lim=%s\n' "$u" "$n" "$(cut -d' ' -f2 "$f")"
     done;;
+  *)
+    echo "uso: $0 --aplicar USUARIO [conn] [gb] | --quitar USUARIO | --estado" >&2
+    exit 64;;
 esac
 EOF
 
@@ -513,9 +540,12 @@ set -Eeuo pipefail
 ro; mkest
 K="$EST/backup.key"; [ -s "$K" ] || openssl rand -hex 32 > "$K"
 F=/tmp/adm-backup-$(date +%F).tgz.enc
-tar -czf - /etc/adm /etc/dropbear /etc/squid/passwd /etc/passwd /etc/shadow \
+TMP=$(mktemp /tmp/adm-backup.XXXXXX.tgz)
+tar --ignore-failed-read -czf "$TMP" /etc/adm /etc/dropbear /etc/squid/passwd /etc/passwd /etc/shadow \
   /etc/systemd/system/adm-*.service /root/adm/estado 2>/dev/null \
-  | openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$K" -out "$F"
+  || { rm -f "$TMP"; echo "backup fallo al empaquetar"; exit 1; }
+openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$K" -in "$TMP" -out "$F"
+rm -f "$TMP"
 T=$(cfg TELEGRAM_TOKEN); D=$(cfg TELEGRAM_DUE)
 if [ -n "$T" ] && [ -n "$D" ] && [ -s "$F" ]; then
   curl -s --max-time 120 -F chat_id="$D" -F document=@"$F" \
@@ -531,6 +561,7 @@ w "$M/94-payloads.sh" <<'EOF'
 # --listar | --generar operador [usuario] [--qr]
 set -Eeuo pipefail
 . /root/adm/lib/met.sh
+ro; mkest
 T="$MET_DIR/etc/operadores.tsv"
 HOST_PUB=$(cfg DOMINIO); IP=$(cfg IP_PUBLICA)
 [ -n "$IP" ] || IP=$(curl -4 -s --max-time 5 ifconfig.me)
@@ -618,7 +649,9 @@ iptables -F ADM_LIMIT 2>/dev/null || true
 iptables -t mangle -F ADM_CUOTA 2>/dev/null || true
 iptables -X ADM_LIMIT 2>/dev/null || true
 iptables -t mangle -X ADM_CUOTA 2>/dev/null || true
-rm -f /etc/systemd/system/adm-*.service /etc/nginx/stream.d/adm.conf /etc/stunnel/adm.conf
+rm -f /etc/systemd/system/adm-*.service /etc/nginx/stream.d/adm.conf \
+  /etc/nginx/modules-enabled/50-adm-stream.conf /etc/stunnel/adm.conf \
+  /etc/cron.d/adm-met /usr/local/bin/adm
 rm -rf /etc/adm "$EST"
 systemctl daemon-reload
 echo "desinstalado"
@@ -672,13 +705,17 @@ clave coincidente. El test de humo es obligatorio antes de entregar acceso.
 
 | Puerto | Uso |
 |---|---|
-| 80, 443, 8080 | dropbear (443 y 8080 detrás de TLS) |
+| 80, 8080 | dropbear (directo, sin TLS) |
+| 443 | nginx stream (router SNI) **o** stunnel (nunca los dos) |
+| 127.0.0.1:144 | backend TLS interno de dropbear (lo usan el router SNI y stunnel) |
 | 3128 | squid |
-| 7300 | udpgw, solo loopback |
+| 7300 | udpgw, solo loopback (se publica por stunnel) |
 | 8443 | xray reality |
-| 143 | backend interno de dropbear para stunnel |
 
 `reservar` impide colisiones y el panel debe liberar al desinstalar usuario.
+El router SNI agrega `stream { include /etc/nginx/stream.d/*.conf; }` vía
+`/etc/nginx/modules-enabled/50-adm-stream.conf` (o al final de `nginx.conf` si
+la distro no usa `modules-enabled`).
 
 ## Salud
 

@@ -33,6 +33,7 @@ jobs:
           sh tests/installer/test-linux-control-plane-installer.sh
           bash tests/installer/test-linux-adm-updater.sh
           bash tests/installer/test-linux-standalone-installer.sh
+          bash tests/installer/test-linux-adm-metodos.sh
           bash tests/installer/test-linux-vps-bootstrap.sh
           bash tests/installer/test-release-signature.sh
           bash tests/installer/test-protocol-engine-install.sh

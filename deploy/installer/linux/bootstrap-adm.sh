@@ -8,6 +8,8 @@ set -Eeuo pipefail
 export LC_ALL=C.UTF-8
 
 ADM_API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
+ADM_BASE="${ADM_API%/v1}"
+ADM_BOOTSTRAP_URL="${ADM_BOOTSTRAP_URL:-${ADM_BASE}/i}"
 ADM_SIGNER='adm-release@socksdeck-dlc.online'
 # Clave pública del firmante (coleccionable en keys/allowed_signers)
 ADM_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJbH7oK8mFfnja2GdHldzB1Vo/IRFpnfyEYKNaFRWFz'
@@ -19,10 +21,10 @@ die() { printf '\n\e[1;31m✖ %s\e[0m\n\n' "$2"; exit "$1"; }
 for d in curl ssh-keygen sha256sum tar; do
   command -v "$d" >/dev/null 2>&1 || die 10 "Falta '$d' en el sistema."
 done
-[ "$(id -u)" -eq 0 ] || die 20 "Corré como root: sudo bash &lt;(curl -fsSL $ADM_API/../i) $KEY"
+[ "$(id -u)" -eq 0 ] || die 20 "Corré como root: sudo bash <(curl -fsSL $ADM_BOOTSTRAP_URL) $KEY"
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-printf 'signer %s %s\n' "$ADM_SIGNER" "$ADM_PUBKEY" > "$T/allowed"
+printf '%s %s\n' "$ADM_SIGNER" "$ADM_PUBKEY" > "$T/allowed"
 
 printf '\n  \e[38;2;45;212;232mADM\e[0m · verificando origen…\n'
 

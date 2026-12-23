@@ -10,7 +10,7 @@ cat > /etc/systemd/system/adm-dropbear.service <<S
 Description=ADM dropbear multi puerto
 After=network.target
 [Service]
-ExecStart=/usr/sbin/dropbear -F -E -p 80 -p 443 -p 8080 -W 65536 -K 60 -I 300 -j -k -r /etc/dropbear/dropbear_ed25519_host_key -r /etc/dropbear/dropbear_rsa_host_key
+ExecStart=/usr/sbin/dropbear -F -E -p 80 -p 8080 -p 127.0.0.1:144 -W 65536 -K 60 -I 300 -j -k -r /etc/dropbear/dropbear_ed25519_host_key -r /etc/dropbear/dropbear_rsa_host_key
 Restart=always
 RestartSec=3
 LimitNOFILE=65535
@@ -20,6 +20,6 @@ S
 systemctl daemon-reload
 systemctl enable --now adm-dropbear >>"$LOG" 2>&1
 sleep 1
-ss -lntp | grep -q ':443' || { echo "dropbear no escucha"; exit 30; }
+ss -lntp | grep -q '127.0.0.1:144' || { echo "dropbear no escucha en 127.0.0.1:144"; exit 30; }
 estado_set dropbear ok
-echo "dropbear en 80/443/8080"
+echo "dropbear en 80/8080 (TLS en 127.0.0.1:144)"

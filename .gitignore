@@ -23,6 +23,10 @@ credentials/
 [Oo]bj/
 *.user
 *.suo
+
+# ADM panel executables live under panel/bin (not build output).
+!licencia/panel/bin/
+!licencia/panel/bin/adm
 *.userosscache
 *.sln.docstates
 TestResults/

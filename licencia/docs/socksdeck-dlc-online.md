@@ -34,5 +34,14 @@ sudo bash install.sh --profile full --domain panel.socksdeck-dlc.online \
   --adm-key ADM-XXXX-XXXX-XXXX --api https://api.socksdeck-dlc.online/v1
 ```
 
+El instalador standalone copia `licencia/` desde el paquete a `/root/adm`,
+instala el lanzador `/usr/local/bin/adm`, el cron de métodos y agrega la opción
+**5) Métodos (aprovisionamiento VPS)** al menú `/usr/local/sbin/socksdeck-adm`.
+
+```bash
+socksdeck-adm   # opción 5 → Métodos
+adm             # lanzador directo del menú de métodos
+```
+
 Caddy renueva automáticamente los certificados TLS de ambos hosts al resolver
 la validación HTTP-01 contra `207.246.117.82`.

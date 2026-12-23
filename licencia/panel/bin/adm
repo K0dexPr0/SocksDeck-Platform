@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+. /root/adm/lib/net.sh
+ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://api.socksdeck-dlc.online/v1")
+KEY=$(cat /root/.adm/key)
+IP=$(net_ip) || exit 30
+
+case "${1:---estado}" in
+  --renovar)
+    net_call heartbeat "$KEY" "$IP" /tmp/hb.json || exit 30
+    lic_ok() { grep -q '"ok": *true' "$1"; }
+    lic_ok /tmp/hb.json && date -u +%FT%TZ > /root/.adm/ultimo-hb
+    ;;
+  --liberar)
+    net_call deactivate "$KEY" "$IP" /tmp/hb.json || exit 30
+    ;;
+  --estado)
+    printf 'key  : %s\nip   : %s\nhb   : %s\n' "$KEY" "$IP" "$(cat /root/.adm/ultimo-hb 2>/dev/null || echo nunca)"
+    ;;
+esac

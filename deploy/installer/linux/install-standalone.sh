@@ -707,6 +707,19 @@ install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbi
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater /var/backups/socksdeck
 
+# Install the ADM methods (metodos) provisioning package when bundled with the release.
+ADM_METODOS_INSTALLED=no
+if [[ -f "$ROOT_DIR/licencia/install.sh" ]]; then
+  ui_step "Instalando panel ADM y módulo de métodos"
+  if [[ -n "$ADM_KEY" ]]; then
+    bash "$ROOT_DIR/licencia/install.sh" --key "$ADM_KEY" --api "$ADM_API" >/dev/null
+  else
+    bash "$ROOT_DIR/licencia/install.sh" --api "$ADM_API" >/dev/null
+  fi
+  ADM_METODOS_INSTALLED=yes
+  ui_ok "Panel ADM y módulo de métodos instalados"
+fi
+
 if [[ "$PROFILE" == "full" ]]; then OPTIONAL_PROTOCOLS=enabled; else OPTIONAL_PROTOCOLS=deferred; fi
 printf 'status=installed\nprofile=%s\noptional_protocol_engines=%s\n' "$PROFILE" "$OPTIONAL_PROTOCOLS"
 printf 'panel_url=https://%s\n' "$DOMAIN"
@@ -722,6 +735,10 @@ printf 'proxy_executor=socksdeck-proxyctl.socket\n'
 printf 'firewall=unchanged\n'
 printf 'adm_menu=socksdeck-adm\n'
 printf 'adm_update=socksdeck-update\n'
+printf 'adm_panel=adm\n'
+if [[ "$ADM_METODOS_INSTALLED" == "yes" ]]; then
+  printf 'adm_metodos=installed\n'
+fi
 
 if [[ -n "$ADM_KEY" ]]; then
   printf 'adm_license=activated\n'

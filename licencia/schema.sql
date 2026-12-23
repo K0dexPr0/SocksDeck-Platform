@@ -6,14 +6,14 @@ CREATE TABLE IF NOT EXISTS keys (
     slots INTEGER NOT NULL DEFAULT 1,
     expires TEXT,               -- YYYY-MM-DD (nullable = sin caducidad)
     revoked INTEGER NOT NULL DEFAULT 0,
-    created TEXT NOT NULL DEFAULT datetime('now')
+    created TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS acts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     key_id INTEGER NOT NULL,
     ip TEXT NOT NULL,
-    last TEXT DEFAULT datetime('now'),
+    last TEXT DEFAULT (datetime('now')),
     revoked INTEGER NOT NULL DEFAULT 0,
     UNIQUE(key_id, ip),
     FOREIGN KEY(key_id) REFERENCES keys(id) ON DELETE CASCADE

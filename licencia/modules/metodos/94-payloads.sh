@@ -2,6 +2,7 @@
 # --listar | --generar operador [usuario] [--qr]
 set -Eeuo pipefail
 . /root/adm/lib/met.sh
+ro; mkest
 T="$MET_DIR/etc/operadores.tsv"
 HOST_PUB=$(cfg DOMINIO); IP=$(cfg IP_PUBLICA)
 [ -n "$IP" ] || IP=$(curl -4 -s --max-time 5 ifconfig.me)

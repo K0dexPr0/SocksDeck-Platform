@@ -8,6 +8,7 @@ K=$(xray x25519)
 PRIV=$(printf '%s' "$K" | sed -n 's/.*[Pp]rivate.*: *//p')
 PUB=$(printf '%s' "$K" | sed -n 's/.*[Pp]ublic.*: *//p')
 SID=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
+install -d -m 755 /usr/local/etc/xray
 cat > /usr/local/etc/xray/config.json <<J
 {
   "log": {"loglevel": "warning"},
