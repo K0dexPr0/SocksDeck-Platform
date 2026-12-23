@@ -15,6 +15,13 @@ public sealed record AgentCommandResultRequest(
     string ResultCode,
     JsonElement Result);
 
+public enum AgentCommandResultOutcome
+{
+    InvalidRequest,
+    Accepted,
+    Conflict
+}
+
 public sealed record AgentCommandEnvelope(
     Guid CommandId,
     long SequenceNumber,
@@ -73,14 +80,14 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
             reader.GetFieldValue<DateTimeOffset>(5));
     }
 
-    public async Task<bool> TryRecordResultAsync(
+    public async Task<AgentCommandResultOutcome> TryRecordResultAsync(
         AgentCommandHeaders headers,
         ReadOnlyMemory<byte> payload,
         CancellationToken cancellationToken = default)
     {
         if (payload.IsEmpty || payload.Length > MaximumResultBytes ||
             !TryParseHeaders(headers, out var nodeId, out var timestamp, out var nonceBytes, out var signatureBytes))
-            return false;
+            return AgentCommandResultOutcome.InvalidRequest;
 
         AgentCommandResultRequest? result;
         try
@@ -120,7 +127,8 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
         Add(command, "status", result.Status);
         Add(command, "result_code", result.ResultCode);
         Add(command, "result_json", result.Result.GetRawText());
-        return (bool)(await command.ExecuteScalarAsync(cancellationToken) ?? false);
+        var accepted = (bool)(await command.ExecuteScalarAsync(cancellationToken) ?? false);
+        return accepted ? AgentCommandResultOutcome.Accepted : AgentCommandResultOutcome.Conflict;
     }
 
     public static string CreateCanonicalMessage(
