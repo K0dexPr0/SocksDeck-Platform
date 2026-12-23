@@ -35,6 +35,35 @@ function Copy-RequiredFile([string]$RelativePath, [string]$Destination) {
     Copy-Item -LiteralPath $Source -Destination $Destination -Force
 }
 
+function Get-BuildProvenance {
+    $Commit = 'unavailable'
+    $Branch = 'unavailable'
+    $Dirty = 'unknown'
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $CommitResult = & git -C $RepoRoot rev-parse --verify HEAD 2>$null
+        if ($LASTEXITCODE -eq 0) { $Commit = ($CommitResult | Out-String).Trim() }
+        $BranchResult = & git -C $RepoRoot branch --show-current 2>$null
+        if ($LASTEXITCODE -eq 0) { $Branch = ($BranchResult | Out-String).Trim() }
+        $StatusResult = & git -C $RepoRoot status --porcelain 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $Dirty = if ([string]::IsNullOrWhiteSpace(($StatusResult | Out-String).Trim())) { 'false' } else { 'true' }
+        }
+    }
+    return [ordered]@{
+        Product = 'SocksDeck'
+        Version = $Version
+        SourceCommit = $Commit
+        SourceBranch = $Branch
+        SourceWorkingTreeDirty = $Dirty
+        BuiltAtUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    }
+}
+
+function Write-BuildProvenance([string]$Destination) {
+    $Lines = Get-BuildProvenance().GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
+    $Lines | Set-Content -LiteralPath (Join-Path $Destination 'BUILD-INFO.txt') -Encoding ASCII
+}
+
 function Publish-Project([string]$Project, [string]$Runtime, [string]$Destination) {
     if (Test-Path -LiteralPath $Destination) {
         Remove-Item -LiteralPath $Destination -Recurse -Force
@@ -188,6 +217,7 @@ foreach ($Runtime in @('linux-x64','linux-arm64')) {
         throw "Published Linux agent binary is missing for $Runtime."
     }
     Copy-AgentLinuxSupport $AgentRoot
+    Write-BuildProvenance $AgentRoot
     $Name = "SocksDeck-Agent-$Runtime.tar.gz"
     New-LinuxArchive $AgentRoot $Name @('SocksDeck.Agent')
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
@@ -200,6 +230,7 @@ foreach ($Runtime in @('win-x64','win-arm64')) {
         throw "Published Windows agent binary is missing for $Runtime."
     }
     Copy-AgentWindowsSupport $AgentRoot
+    Write-BuildProvenance $AgentRoot
     $Name = "SocksDeck-Agent-$Runtime.zip"
     New-WindowsArchive $AgentRoot $Name
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
@@ -213,6 +244,7 @@ foreach ($Runtime in @('linux-x64','linux-arm64')) {
         throw "Published control-plane payload is incomplete for $Runtime."
     }
     Copy-ControlPlaneSupport $ApiRoot
+    Write-BuildProvenance $ApiRoot
     $Name = "SocksDeck-ControlPlane-$Runtime.tar.gz"
     New-LinuxArchive $ApiRoot $Name @('SocksDeck.Api')
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
@@ -223,6 +255,9 @@ $ManifestLines = foreach ($Artifact in ($Artifacts | Sort-Object)) {
     "$Hash  $([System.IO.Path]::GetFileName($Artifact))"
 }
 $ManifestLines | Set-Content -LiteralPath $ManifestPath -Encoding ASCII
+
+$BuildInfoPath = Join-Path $OutputDirectory 'BUILD-INFO.txt'
+Write-BuildProvenance $OutputDirectory
 
 foreach ($Line in Get-Content -LiteralPath $ManifestPath) {
     $Parts = $Line -split '\s+', 2
@@ -235,6 +270,8 @@ Write-Host ''
 Write-Host "SocksDeck $Version release packages built and checksums verified."
 Write-Host "Output: $OutputDirectory"
 Get-ChildItem -LiteralPath $OutputDirectory -File | Select-Object Name,Length | Format-Table -AutoSize
+Write-Host 'Build provenance:'
+Get-Content -LiteralPath $BuildInfoPath
 
 if ($CreateGitHubRelease) {
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'GitHub CLI (gh) is required to publish a release.' }
