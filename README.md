@@ -28,7 +28,7 @@ The existing **SocksDeck BAT** remains a compatibility requirement. Its current 
 
 ## First usable VPS installation
 
-The repository now includes a short, maintainer-only path to build and install the standalone VPS ADM from the private development branch. Start with [Quickstart — first functional SocksDeck VPS](docs/operations/quickstart-first-vps.md). This builds locally without GitHub Actions or publishing a release. Use a clean disposable VPS for beta validation; do not treat this branch package as a production release.
+The repository now includes a short, maintainer-only path to build and install the standalone VPS ADM from the private development branch. The default Lite profile targets 512 MB RAM and 10 GB SSD/NVMe with local PostgreSQL, Caddy and 3proxy; Xray and sing-box are deferred to the Full profile. Start with [Quickstart — first functional SocksDeck VPS](docs/operations/quickstart-first-vps.md). This builds locally without GitHub Actions or publishing a release. Use a clean disposable VPS for beta validation; do not treat this branch package as a production release.
 
 ## Engineering documentation
 
