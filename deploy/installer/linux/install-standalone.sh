@@ -86,14 +86,14 @@ PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || fail "required
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  printf 'plan=profile=%s\\nplan=install_postgresql=yes\\nplan=install_caddy=yes\\nplan=apply_migrations=001-015\\n' "$PROFILE"
-  printf 'plan=configure_local_auth=yes\\nplan=authentication=local_cookie_session\\nplan=host_service_executor=yes\\nplan=proxy_executor=yes\\nplan=install_3proxy=yes\\nplan=install_api_panel=yes\\nplan=https=https://%s\\n' "$DOMAIN"
+  printf 'plan=profile=%s\nplan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-015\n' "$PROFILE"
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
   if [[ "$PROFILE" == "full" ]]; then
-    printf 'plan=install_xray_core=yes\\nplan=install_sing_box=yes\\nplan=protocol_config_manager=yes\\nplan=xray_vless_port=8443\\nplan=sing_box_shadowsocks_port=8388\\n'
+    printf 'plan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\n'
   else
-    printf 'plan=install_xray_core=no\\nplan=install_sing_box=no\\nplan=protocol_config_manager=no\\n'
+    printf 'plan=install_xray_core=no\nplan=install_sing_box=no\nplan=protocol_config_manager=no\n'
   fi
-  printf 'plan=start_api=yes\\nplan=start_socks5_port=1080\\nplan=start_http_connect_port=3128\\nplan=change_firewall=no\\nplan=deploy_to_external_vps=no\\n'
+  printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
 
