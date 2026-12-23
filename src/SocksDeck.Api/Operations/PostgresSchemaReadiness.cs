@@ -307,7 +307,70 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_agent_request_nonces'), 'UPDATE')
             AND has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_agent_request_nonces'), 'DELETE')
             AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_node_enrollment_tokens'), 'SELECT')
-            AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'INSERT');
+            AND has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_agent_authenticator', to_regclass('public.socksdeck_tenant_audit'), 'DELETE')
+            AND to_regclass('public.socksdeck_agent_commands') IS NOT NULL
+            AND to_regclass('public.ux_socksdeck_nodes_tenant_node') IS NOT NULL
+            AND to_regclass('public.ix_socksdeck_agent_commands_node_queue') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_agent_commands')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_agent_commands'
+                   AND policyname = 'socksdeck_agent_command_tenant_scope'
+            )
+            AND to_regprocedure('public.socksdeck_claim_agent_command(uuid, bytea)') IS NOT NULL
+            AND to_regprocedure('public.socksdeck_record_agent_command_result(uuid, bytea, uuid, bytea, character varying, character varying, jsonb)') IS NOT NULL
+            AND (
+                SELECT count(*) = 2
+                  FROM pg_proc AS p
+                  JOIN pg_roles AS r ON r.oid = p.proowner
+                 WHERE p.proname IN ('socksdeck_claim_agent_command', 'socksdeck_record_agent_command_result')
+                   AND p.prosecdef
+                   AND p.pronamespace = 'public'::regnamespace
+                   AND r.rolname = 'socksdeck_agent_authenticator'
+            )
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_claim_agent_command(uuid, bytea)'), 'EXECUTE')
+            AND has_function_privilege('socksdeck_runtime',
+                to_regprocedure('public.socksdeck_record_agent_command_result(uuid, bytea, uuid, bytea, character varying, character varying, jsonb)'), 'EXECUTE')
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_agent_authenticator'
+                   AND rolbypassrls AND NOT rolcanlogin
+            )
+            AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_agent_authenticator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_agent_authenticator', 'MEMBER')
+            AND NOT has_schema_privilege('socksdeck_agent_authenticator', 'public', 'CREATE')
+            AND has_table_privilege('socksdeck_agent_authenticator',
+                to_regclass('public.socksdeck_agent_commands'), 'SELECT')
+            AND has_table_privilege('socksdeck_agent_authenticator',
+                to_regclass('public.socksdeck_agent_commands'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_agent_authenticator',
+                to_regclass('public.socksdeck_agent_commands'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_agent_authenticator',
+                to_regclass('public.socksdeck_agent_commands'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_runtime',
+                to_regclass('public.socksdeck_agent_commands'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_runtime',
+                to_regclass('public.socksdeck_agent_commands'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_runtime',
+                to_regclass('public.socksdeck_agent_commands'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_runtime',
+                to_regclass('public.socksdeck_agent_commands'), 'DELETE')
+            AND NOT has_table_privilege('socksdeck_api',
+                to_regclass('public.socksdeck_agent_commands'), 'SELECT')
+            AND NOT has_table_privilege('socksdeck_api',
+                to_regclass('public.socksdeck_agent_commands'), 'INSERT')
+            AND NOT has_table_privilege('socksdeck_api',
+                to_regclass('public.socksdeck_agent_commands'), 'UPDATE')
+            AND NOT has_table_privilege('socksdeck_api',
+                to_regclass('public.socksdeck_agent_commands'), 'DELETE');
         """;
 
     public static async Task<bool> IsReadyAsync(
