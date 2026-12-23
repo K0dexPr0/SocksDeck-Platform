@@ -1,0 +1,39 @@
+[Unit]
+Description=SocksDeck sing-box protocol engine
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/socksdeck-sing-box/config.json
+
+[Service]
+Type=simple
+User=socksdeck-sing-box
+Group=socksdeck-sing-box
+ExecStartPre=/usr/local/bin/sing-box check -c /etc/socksdeck-sing-box/config.json
+ExecStart=/usr/local/bin/sing-box run -c /etc/socksdeck-sing-box/config.json
+Restart=on-failure
+RestartSec=3
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadOnlyPaths=/etc/socksdeck-sing-box
+ReadWritePaths=/var/log/socksdeck-sing-box
+ProtectProc=invisible
+ProcSubset=pid
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=SocksDeck restricted privileged host service socket
+Documentation=https://github.com/K0dexPr0/SocksDeck-Platform
+
+[Socket]
+ListenStream=/run/socksdeck-hostctl.sock
+SocketUser=root
+SocketGroup=socksdeck-api
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+RemoveOnStop=yes
+Service=socksdeck-hostctl@.service
+
+[Install]
+WantedBy=sockets.target

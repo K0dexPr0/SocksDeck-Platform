@@ -1,0 +1,15 @@
+[Unit]
+Description=SocksDeck Xray and sing-box configuration executor socket
+
+[Socket]
+ListenStream=/run/socksdeck-protocolctl.sock
+SocketUser=root
+SocketGroup=socksdeck-api
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+Service=socksdeck-protocolctl@.service
+
+[Install]
+WantedBy=sockets.target

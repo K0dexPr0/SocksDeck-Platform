@@ -23,7 +23,7 @@ if command -v systemctl >/dev/null 2>&1; then
   if [ -d /run/systemd/system ] && [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d ' ')" = "systemd" ]; then systemd_active="true"; fi
 fi
 case "$distro_id" in
-  ubuntu) case "$version_id" in 22.04|24.04) candidate="true" ;; *) reason="unsupported_ubuntu_release" ;; esac ;;
+  ubuntu) case "$version_id" in 22.04|24.04|26.04) candidate="true" ;; *) reason="unsupported_ubuntu_release" ;; esac ;;
   debian) case "$version_id" in 12|12.*|13|13.*) candidate="true" ;; *) reason="unsupported_debian_release" ;; esac ;;
   rocky|almalinux) case "$version_id" in 9|9.*) candidate="true" ;; *) reason="unsupported_enterprise_linux_release" ;; esac ;;
   *) case " $id_like " in *" rhel "*|*" fedora "*) reason="unvalidated_rhel_derivative" ;; esac ;;

@@ -73,6 +73,14 @@ public static class PostgresPersistenceServiceCollectionExtensions
         services.AddOptions<PasswordHasherOptions>();
         services.AddSingleton<IPasswordHasher<LocalPasswordSubject>, PasswordHasher<LocalPasswordSubject>>();
         services.AddSingleton<LocalAuthenticationService>();
+        services.AddSingleton<HostServiceManager>();
+        services.AddSingleton<HostServiceAuditWriter>();
+        services.AddSingleton<ThreeProxyExecutor>();
+        services.AddSingleton<ThreeProxyService>();
+        services.AddHostedService<ThreeProxyConfigReconciler>();
+        services.AddSingleton<ProtocolEngineExecutor>();
+        services.AddSingleton<ProtocolEngineService>();
+        services.AddHostedService<ProtocolEngineReconciler>();
         services.AddSingleton(new PostgresPersistenceStatus(true));
         return services;
     }
