@@ -1,0 +1,4 @@
+*/5 * * * * root bash /root/adm/modules/metodos/92-monitor.sh >/dev/null 2>&1
+30 4 * * *  root bash /root/adm/modules/metodos/91-vencimientos.sh >/dev/null 2>&1
+0 */6 * * * root bash /root/adm/modules/metodos/96-rotacion.sh >/dev/null 2>&1
+0 3 * * *   root bash /root/adm/modules/metodos/93-backup.sh >/dev/null 2>&1

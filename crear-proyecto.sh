@@ -32,7 +32,7 @@ EOF
 w "$DEST/keys/allowed_signers" <<'EOF'
 # Pegá acá tu clave PÚBLICA de firma, en una línea:
 # adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
-adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REEMPLAZAR_PUBLIC_KEY
+adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJbH7oK8mFfnja2GdHldzB1Vo/IRFpnfyEYKNaFRWFz
 EOF
 
 # ---------------------------------------------------------------- lib -------

@@ -10,7 +10,7 @@ export LC_ALL=C.UTF-8
 ADM_API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
 ADM_SIGNER='adm-release@socksdeck-dlc.online'
 # Clave pública del firmante (coleccionable en keys/allowed_signers)
-ADM_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...REEMPLAZAR_PUBLIC_KEY'
+ADM_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJbH7oK8mFfnja2GdHldzB1Vo/IRFpnfyEYKNaFRWFz'
 ADM_NS='adm-release'
 KEY="${1:-}"
 

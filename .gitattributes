@@ -16,3 +16,8 @@
 *.bat text eol=lf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+
+# ADM entrypoints without extension
+licencia/panel/bin/adm text eol=lf
+licencia/etc/** text eol=lf
+licencia/Caddyfile* text eol=lf

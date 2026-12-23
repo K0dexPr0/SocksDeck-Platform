@@ -1,0 +1,6 @@
+# operador	pais	host	sni	path	puerto	transporte
+personal	ar	web.whatsapp.com	web.whatsapp.com	/	443	ssh-ws
+claro	ar	g.whatsapp.net	g.whatsapp.net	/ws	443	ssh-ws
+movistar	ar	www.waze.com	www.waze.com	/	443	ssh
+telcel	mx	graph.facebook.com	graph.facebook.com	/	443	ssh-ws
+vivo	br	cdn.uber.com	cdn.uber.com	/	443	ssh
