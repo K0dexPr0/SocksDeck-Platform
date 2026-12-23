@@ -104,8 +104,16 @@ internal static class AgentRuntimeTests
             var recoveredJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
             Check(recoveredJournal.Find(journalCommandId) is not null,
                 "unacknowledged command result survives journal reconstruction");
-            recoveredJournal.Remove(journalCommandId);
-            Check(recoveredJournal.GetPending().Count == 0, "acknowledged command result is removed from the durable outbox");
+            recoveredJournal.MarkDeadLetter(journalCommandId, 422);
+            var deadLetter = recoveredJournal.Find(journalCommandId);
+            Check(recoveredJournal.GetPending().Count == 0 && deadLetter is { IsDeadLetter: true, LastHttpStatus: 422, DeadLetteredAt: not null },
+                "permanent HTTP rejection is quarantined and excluded from active delivery without deleting its payload");
+            var recoveredDeadLetterJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
+            Check(recoveredDeadLetterJournal.Find(journalCommandId)?.IsDeadLetter == true,
+                "dead-letter status and original result payload survive agent restart");
+            recoveredDeadLetterJournal.Remove(journalCommandId);
+            Check(recoveredDeadLetterJournal.Find(journalCommandId) is null,
+                "explicit journal removal clears an acknowledged or operator-resolved result");
 
             var invalidOutboxEntryRejected = false;
             try
