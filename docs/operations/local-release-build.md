@@ -12,6 +12,27 @@ SocksDeck can be built and packaged without GitHub Actions. The supported mainta
 
 The build cross-publishes self-contained binaries for Linux x64/ARM64 and Windows x64/ARM64 agents, plus Linux x64/ARM64 control-plane packages. Python's standard-library tar writer explicitly sets Linux executable modes so packages produced on Windows remain installable on Linux.
 
+## Run validation locally
+
+The repository includes direct validation runners; they do not require GitHub Actions.
+
+On Windows PowerShell:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\tools\validate\Validate-Windows.ps1
+```
+
+On Linux:
+
+```bash
+bash tools/validate/validate-linux.sh
+```
+
+Both runners execute the platform-specific installer tests, web-panel checks, .NET 10 restore/build and CLI/API test harnesses. The Linux runner also executes the shell and privileged-helper tests. To include PostgreSQL integration tests, set the connection string in `SOCKSDECK_TEST_POSTGRES` before running the validation command and ensure the local PostgreSQL database is prepared for the test suite.
+
+The Windows runner validates the Windows agent installer and service inventory on the Windows host. The Linux runner validates Linux installer behavior. Run both on their native operating systems; one platform's pass does not certify the other.
+
 ## Build packages locally
 
 Run from the repository root:
