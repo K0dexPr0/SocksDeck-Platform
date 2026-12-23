@@ -578,12 +578,10 @@ if (persistence.Configured)
         try
         {
             var outcome = await commands.TryRecordResultAsync(headers, body.ToArray(), cancellationToken);
-            return outcome switch
-            {
-                AgentCommandResultOutcome.Accepted => Results.NoContent(),
-                AgentCommandResultOutcome.Conflict => Results.Conflict(new { error = "agent_command_result_conflict" }),
-                _ => Results.Unauthorized()
-            };
+            if (outcome == AgentCommandResultOutcome.Accepted) return Results.NoContent();
+            if (outcome == AgentCommandResultOutcome.Conflict)
+                return Results.Conflict(new { error = "agent_command_result_conflict" });
+            return Results.Unauthorized();
         }
         catch (System.Data.Common.DbException)
         {
