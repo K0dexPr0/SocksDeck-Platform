@@ -180,6 +180,7 @@ if [[ "$READY" -ne 1 ]]; then
   systemctl stop "$SERVICE" || true
   rm -rf "$PREFIX"
   mv "$OLD" "$PREFIX"
+  OLD=""
   systemctl daemon-reload
   systemctl start "$SERVICE" || true
   fail "Actualización revertida: la API no superó /health/ready."
