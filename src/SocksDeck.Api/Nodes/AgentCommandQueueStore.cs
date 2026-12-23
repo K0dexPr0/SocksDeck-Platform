@@ -9,6 +9,10 @@ namespace SocksDeck.Api.Nodes;
 
 public sealed record EnqueueAgentCommandRequest(Guid IdempotencyKey, string Operation, JsonElement Arguments);
 public sealed record EnqueuedAgentCommand(Guid CommandId, long SequenceNumber, string Operation, string Status, DateTimeOffset ExpiresAt);
+public sealed record AgentCommandSummary(
+    Guid CommandId, long SequenceNumber, string Operation, string Status,
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? CompletedAt,
+    string? ResultCode, JsonElement? Result);
 
 /// <summary>
 /// Creates typed, tenant-scoped read-only agent commands in the caller's existing
@@ -140,6 +144,47 @@ public sealed class AgentCommandQueueStore
         }
 
         return new EnqueuedAgentCommand(commandId, sequence, request.Operation, "pending", expiresAt);
+    }
+
+    public async Task<IReadOnlyList<AgentCommandSummary>> ListAsync(
+        TenantDatabaseSession session,
+        Guid nodeId,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (nodeId == Guid.Empty) throw new ArgumentException("Node ID is required.", nameof(nodeId));
+        if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
+
+        await using var command = session.Connection.CreateCommand();
+        command.Transaction = session.Transaction;
+        command.CommandText = """
+            SELECT command_id, sequence_number, operation, status, created_at,
+                   expires_at, completed_at, result_code, result_json::text
+              FROM socksdeck_agent_commands
+             WHERE node_id = @node_id
+             ORDER BY sequence_number DESC
+             LIMIT @limit;
+            """;
+        Add(command, "node_id", nodeId);
+        Add(command, "limit", limit);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var results = new List<AgentCommandSummary>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            JsonElement? result = null;
+            if (!reader.IsDBNull(8))
+            {
+                using var document = JsonDocument.Parse(reader.GetString(8));
+                result = document.RootElement.Clone();
+            }
+            results.Add(new AgentCommandSummary(
+                reader.GetGuid(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
+                reader.GetFieldValue<DateTimeOffset>(4), reader.GetFieldValue<DateTimeOffset>(5),
+                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7), result));
+        }
+        return results;
     }
 
     private static void Add(DbCommand command, string name, object value)
