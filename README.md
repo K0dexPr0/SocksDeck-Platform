@@ -43,6 +43,7 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 1U–1V agent and control-plane installation](docs/operations/stage-1v-control-plane-installation.md)
 - [Stage 2E secure remote agent command channel](docs/architecture/stage-2e-secure-agent-command-channel.md)
 - [ADM VPS self-update and rollback](docs/operations/adm-self-update.md)
+- [ADM VPS self-update and rollback](docs/operations/adm-self-update.md)
 - [Stage 1W signed node telemetry](docs/security/stage-1w-node-telemetry.md)
 - [Stage 2A standalone VPS installation](docs/operations/stage-2a-standalone-installation.md)
 - [Stage 2A local authentication and session security](docs/security/stage-2a-local-auth-http.md)
