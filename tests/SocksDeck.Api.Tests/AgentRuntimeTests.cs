@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using SocksDeck.Agent;
 using SocksDeck.Agent.Protocol;
 using SocksDeck.Agent.Security;
@@ -114,6 +115,26 @@ internal static class AgentRuntimeTests
                 loadedState.ServerUrl == expectedState.ServerUrl &&
                 loadedState.NodeName == expectedState.NodeName,
                 "agent control-plane state survives a secure write/read round trip");
+
+            using var emptyArguments = JsonDocument.Parse("{}");
+            var executor = new SocksDeck.Agent.Runtime.AgentCommandExecutor(
+                new SocksDeck.Agent.Inventory.AgentTelemetryCollector(), stateStore);
+            var versionCommand = new SocksDeck.Agent.Runtime.AgentCommandEnvelope(
+                Guid.NewGuid(), 1, "agent.version.get", emptyArguments.RootElement.Clone(),
+                new string('A', 43), DateTimeOffset.UtcNow.AddMinutes(1));
+            var versionResultBytes = executor.ExecuteAsync(versionCommand, CancellationToken.None).GetAwaiter().GetResult();
+            using var versionResult = JsonDocument.Parse(versionResultBytes);
+            Check(versionResult.RootElement.GetProperty("status").GetString() == "succeeded" &&
+                versionResult.RootElement.GetProperty("result").GetProperty("agentVersion").GetString() == expectedState.AgentVersion,
+                "agent version command executes locally without shell or caller-supplied arguments");
+            CryptographicOperations.ZeroMemory(versionResultBytes);
+
+            var unknownCommand = versionCommand with { CommandId = Guid.NewGuid(), Operation = "host.shell.exec" };
+            var unknownResultBytes = executor.ExecuteAsync(unknownCommand, CancellationToken.None).GetAwaiter().GetResult();
+            using var unknownResult = JsonDocument.Parse(unknownResultBytes);
+            Check(unknownResult.RootElement.GetProperty("status").GetString() == "rejected",
+                "unknown remote operations are rejected by the local agent");
+            CryptographicOperations.ZeroMemory(unknownResultBytes);
 
             var pathTraversalRejected = false;
             try { keyStore.WriteSecureFile(outsidePath, [1, 2, 3]); }
