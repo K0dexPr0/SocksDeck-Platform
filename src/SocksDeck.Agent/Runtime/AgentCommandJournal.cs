@@ -105,7 +105,7 @@ public sealed class AgentCommandJournal
     private void SaveUnsafe(List<PendingAgentCommandResult> items)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(items, JsonOptions);
-        try { _keyStore.WriteSecureFile(_path, bytes); }
+        try { _keyStore.WriteSecureFile(_path, bytes, serviceWritable: true); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 }
