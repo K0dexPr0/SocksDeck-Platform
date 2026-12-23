@@ -540,7 +540,8 @@ install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbi
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater /var/backups/socksdeck
 
-printf 'status=installed\n'
+if [[ "$PROFILE" == "full" ]]; then OPTIONAL_PROTOCOLS=enabled; else OPTIONAL_PROTOCOLS=deferred; fi
+printf 'status=installed\nprofile=%s\noptional_protocol_engines=%s\n' "$PROFILE" "$OPTIONAL_PROTOCOLS"
 printf 'panel_url=https://%s\n' "$DOMAIN"
 printf 'first_run=Open the panel URL and create the first local administrator.\n'
 printf 'database=local_postgresql_tls_verify_full\n'
