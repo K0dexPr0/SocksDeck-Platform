@@ -10,6 +10,7 @@ TMP=""
 DOMAIN=""
 PROFILE="full"
 DRY_RUN=0
+PINNED_RELEASE_PUBLIC_KEY_SHA256="__PIN_RELEASE_KEY_SHA256__"
 
 log(){ printf '[SocksDeck installer] %s\n' "$*"; }
 fail(){ log "ERROR: $*"; exit 1; }
@@ -28,8 +29,9 @@ Requirements:
 
 The repository and its stable GitHub Releases are public. No GitHub CLI,
 GitHub account, access token, or private credential is required.
-This bootstrap downloads the latest stable release, verifies the package
-against the release's SHA-256SUMS.txt, and only then invokes the installer.
+This bootstrap downloads the latest stable release, verifies the Ed25519 signature
+of SHA256SUMS.txt using a pinned public-key fingerprint, verifies the package hash,
+and only then invokes the installer.
 EOF
 }
 
@@ -48,8 +50,9 @@ done
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Dominio FQDN inválido."
 [[ "$EUID" -ne 0 ]] || fail "Ejecuta este bootstrap como usuario normal; el instalador solicitará sudo al final."
+[[ "$PINNED_RELEASE_PUBLIC_KEY_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "La clave pública Ed25519 de releases aún no está fijada en este bootstrap; instalación bloqueada por seguridad."
 
-for cmd in curl python3 tar sha256sum awk uname sudo; do
+for cmd in curl python3 tar sha256sum awk uname sudo openssl; do
   command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"
 done
 
@@ -87,31 +90,43 @@ asset = f"SocksDeck-ControlPlane-{rid}.tar.gz"
 assets = {item.get("name"): item.get("browser_download_url") for item in release.get("assets", [])}
 package_url = assets.get(asset)
 sums_url = assets.get("SHA256SUMS.txt")
+signature_url = assets.get("SHA256SUMS.txt.sig")
+public_key_url = assets.get("SocksDeck-Release-Public-Key.pub")
 
 def valid_asset_url(value, name):
     parsed = urlparse(value or "")
     expected = f"/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/{name}"
     return parsed.scheme == "https" and parsed.netloc == "github.com" and parsed.path == expected
 
-if not valid_asset_url(package_url, asset) or not valid_asset_url(sums_url, "SHA256SUMS.txt"):
+if (not valid_asset_url(package_url, asset) or
+    not valid_asset_url(sums_url, "SHA256SUMS.txt") or
+    not valid_asset_url(signature_url, "SHA256SUMS.txt.sig") or
+    not valid_asset_url(public_key_url, "SocksDeck-Release-Public-Key.pub")):
     raise SystemExit(f"Release incompleta o URL de asset no confiable: {asset}.")
 
 with open(output_path, "w", encoding="ascii") as stream:
-    stream.write(f"{tag}\n{asset}\n{package_url}\n{sums_url}\n")
+    stream.write(f"{tag}\n{asset}\n{package_url}\n{sums_url}\n{signature_url}\n{public_key_url}\n")
 PY
 [[ -s "$TMP/release.env" ]] || fail "La release no contiene los assets esperados."
 mapfile -t RELEASE < "$TMP/release.env"
-[[ "${#RELEASE[@]}" -eq 4 ]] || fail "No se pudo interpretar la metadata de la release."
+[[ "${#RELEASE[@]}" -eq 6 ]] || fail "No se pudo interpretar la metadata de la release."
 TAG="${RELEASE[0]}"
 ASSET="${RELEASE[1]}"
 PACKAGE_URL="${RELEASE[2]}"
 SUMS_URL="${RELEASE[3]}"
+SIGNATURE_URL="${RELEASE[4]}"
+PUBLIC_KEY_URL="${RELEASE[5]}"
 
 log "Descargando $TAG ($ASSET)..."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 1073741824 "$PACKAGE_URL" -o "$TMP/$ASSET" || fail "No se pudo descargar el paquete."
-curl --fail --silent --show-error --location --retry 3 --retry-delay 2 "$SUMS_URL" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$SUMS_URL" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$SIGNATURE_URL" -o "$TMP/SHA256SUMS.txt.sig" || fail "No se pudo descargar la firma Ed25519."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$PUBLIC_KEY_URL" -o "$TMP/SocksDeck-Release-Public-Key.pub" || fail "No se pudo descargar la clave pública Ed25519."
 
-[[ -s "$TMP/$ASSET" && -s "$TMP/SHA256SUMS.txt" ]] || fail "Faltan el paquete o el manifiesto SHA-256."
+[[ -s "$TMP/$ASSET" && -s "$TMP/SHA256SUMS.txt" && -s "$TMP/SHA256SUMS.txt.sig" && -s "$TMP/SocksDeck-Release-Public-Key.pub" ]] || fail "Faltan el paquete, el manifiesto, la firma o la clave pública."
+ACTUAL_KEY_SHA256="$(sha256sum "$TMP/SocksDeck-Release-Public-Key.pub" | awk '{print $1}')"
+[[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || fail "La huella de la clave pública de release no coincide con la clave fijada."
+openssl pkeyutl -verify -rawin -pubin -inkey "$TMP/SocksDeck-Release-Public-Key.pub" -in "$TMP/SHA256SUMS.txt" -sigfile "$TMP/SHA256SUMS.txt.sig" >/dev/null 2>&1 || fail "La firma Ed25519 del manifiesto no es válida; paquete rechazado."
 EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
 [[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
 printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum no coincide; paquete rechazado."
