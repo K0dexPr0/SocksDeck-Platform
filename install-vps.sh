@@ -25,7 +25,7 @@ Usage:
   bash install-vps.sh --domain panel.example.com [--profile full|lite] [--dry-run]
 
 Requirements:
-  curl, python3, tar, sha256sum, awk, uname, and sudo.
+  curl, python3, tar, sha256sum, awk, uname, openssl, and sudo.
 
 The repository and its stable GitHub Releases are public. No GitHub CLI,
 GitHub account, access token, or private credential is required.
