@@ -125,6 +125,20 @@ BEGIN
      WHERE node_id = p_node_id AND status IN ('pending', 'leased', 'accepted', 'running')
        AND expires_at <= clock_timestamp();
 
+    -- Keep command execution strictly single-flight per node. If a previous
+    -- lease is still active, do not skip it and dispatch a later sequence.
+    -- The same command becomes claimable again only after its lease expires.
+    IF EXISTS (
+        SELECT 1
+          FROM public.socksdeck_agent_commands
+         WHERE node_id = p_node_id
+           AND status IN ('leased', 'accepted', 'running')
+           AND lease_expires_at > clock_timestamp()
+           AND expires_at > clock_timestamp()
+    ) THEN
+        RETURN;
+    END IF;
+
     SELECT c.command_id INTO claimed_id
       FROM public.socksdeck_agent_commands AS c
      WHERE c.node_id = p_node_id AND c.status = 'pending'
