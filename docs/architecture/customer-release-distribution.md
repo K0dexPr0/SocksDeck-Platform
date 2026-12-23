@@ -81,7 +81,7 @@ Upload the signature last. A client must never infer that a release is complete 
 
 ### Bootstrap
 
-The development-branch bootstrap now uses anonymous HTTPS retrieval from the public GitHub Releases API and assets, validates the release metadata and URLs, verifies SHA-256 and archive paths, and only then invokes the privileged installer. Before external beta, it must also pin the Ed25519 public key and verify the signed manifest before trusting the artifact hash.
+The development-branch bootstrap and ADM updater now require the detached Ed25519 signature of `SHA256SUMS.txt` and verify the downloaded public-key file against a pinned SHA-256 fingerprint before trusting the artifact hash. The fingerprint remains an explicit placeholder in this branch, so both clients fail closed until the maintainer generates a production key pair and supplies the public-key file/fingerprint for pinning.
 
 ### ADM updater
 
@@ -102,7 +102,7 @@ The same manifest can later identify signed agent packages and minimum/maximum c
 
 ## Release gate
 
-The release builder can still create local packages and SHA-256 checksums, but its `-CreateGitHubRelease` publication path now fails closed. The manual GitHub Actions workflow also has its stable-publish job explicitly disabled; its package jobs may still produce test artifacts, but they cannot create a GitHub Release. This prevents an operator from accidentally publishing a checksum-only stable release while signature verification is absent. Re-enable publication only after the Ed25519 manifest, detached signature, pinned-key verification in both bootstrap and updater, and negative tests are complete.
+The release builder can create local packages and SHA-256 checksums, and can optionally create and locally verify a detached Ed25519 signature. Its `-CreateGitHubRelease` publication path remains fail-closed. The manual GitHub Actions workflow also has its stable-publish job explicitly disabled; its package jobs may still produce test artifacts, but they cannot create a GitHub Release. Client-side signature verification is implemented, but the production public-key fingerprint is not yet pinned. Re-enable publication only after the maintainer key is generated, the public key/fingerprint are pinned in both clients, and clean release/install/update rehearsals pass.
 
 External beta distribution remains **blocked** until all of the following are true:
 - The artifact-only origin exists and its ownership/access model is approved.
