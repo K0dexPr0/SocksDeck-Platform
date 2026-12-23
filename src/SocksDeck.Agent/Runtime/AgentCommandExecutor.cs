@@ -1,5 +1,8 @@
 using System.Text.Json;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Globalization;
 using SocksDeck.Agent.Inventory;
 using SocksDeck.Agent.Security;
 
@@ -35,6 +38,9 @@ public sealed class AgentCommandExecutor(AgentTelemetryCollector telemetryCollec
             return CreateResult(command, "rejected", "invalid_or_expired_command", new { status = "rejected", errorCode = "invalid_or_expired_command" });
 
         var state = stateStore.Load();
+        if (!VerifyCommandPayloadHash(command, state.NodeId))
+            throw new InvalidDataException("Agent command payload hash does not match its canonical contents; refusing execution.");
+
         switch (command.Operation)
         {
             case "agent.version.get":
@@ -80,6 +86,37 @@ public sealed class AgentCommandExecutor(AgentTelemetryCollector telemetryCollec
                 return CreateResult(command, "rejected", "operation_not_supported", new { status = "rejected", errorCode = "operation_not_supported" });
         }
     }
+
+    private static bool VerifyCommandPayloadHash(AgentCommandEnvelope command, Guid nodeId)
+    {
+        if (nodeId == Guid.Empty || string.IsNullOrWhiteSpace(command.PayloadSha256) ||
+            command.PayloadSha256.Length != 43 ||
+            command.PayloadSha256.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
+            return false;
+
+        byte[] suppliedHash;
+        try
+        {
+            var encoded = command.PayloadSha256.Replace('-', '+').Replace('_', '/') + "=";
+            suppliedHash = Convert.FromBase64String(encoded);
+            if (suppliedHash.Length != 32 || EncodeBase64Url(suppliedHash) != command.PayloadSha256)
+                return false;
+        }
+        catch (FormatException) { return false; }
+
+        var canonical = $"SocksDeck-Command-v1\\n{command.CommandId:D}\\n{nodeId:D}\\n" +
+            $"{command.SequenceNumber.ToString(CultureInfo.InvariantCulture)}\\n{command.Operation}\\n{{}}\\n";
+        var expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
+        try { return CryptographicOperations.FixedTimeEquals(expectedHash, suppliedHash); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(expectedHash);
+            CryptographicOperations.ZeroMemory(suppliedHash);
+        }
+    }
+
+    private static string EncodeBase64Url(ReadOnlySpan<byte> value) =>
+        Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static byte[] CreateResult(AgentCommandEnvelope command, string status, string resultCode, object result)
     {
