@@ -100,6 +100,11 @@ if bash "$BOOTSTRAP" --domain bad..example.test >/dev/null 2>&1; then
   echo "VPS bootstrap accepted an invalid domain." >&2
   exit 1
 fi
+if bash "$BOOTSTRAP" --profile invalid --domain panel.example.test --dry-run >/dev/null 2>&1; then
+  echo "VPS bootstrap accepted an invalid profile." >&2
+  exit 1
+fi
+
 if [[ "$EUID" -eq 0 ]]; then
   echo "Run this contract test as a non-root user." >&2
   exit 1
@@ -107,10 +112,19 @@ fi
 
 # Public release retrieval must not depend on GitHub CLI or authentication.
 bash "$BOOTSTRAP" --domain panel.example.test --dry-run
+grep -Fxq -- '--profile' "$SOCKSDECK_TEST_LOG"
+grep -Fxq -- 'full' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- '--domain' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- 'panel.example.test' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- '--dry-run' "$SOCKSDECK_TEST_LOG"
 [[ ! -e "$SOCKSDECK_SUDO_LOG" ]] || { echo "Dry-run unexpectedly invoked sudo." >&2; exit 1; }
+
+# Lite is forwarded explicitly for constrained hosts; it still reports resource warnings.
+rm -f "$SOCKSDECK_TEST_LOG"
+bash "$BOOTSTRAP" --profile lite --domain panel.example.test --dry-run
+grep -Fxq -- '--profile' "$SOCKSDECK_TEST_LOG"
+grep -Fxq -- 'lite' "$SOCKSDECK_TEST_LOG"
+[[ ! -e "$SOCKSDECK_SUDO_LOG" ]] || { echo "Lite dry-run unexpectedly invoked sudo." >&2; exit 1; }
 
 # A normal install is delegated through sudo only after checksum verification.
 rm -f "$SOCKSDECK_TEST_LOG"
