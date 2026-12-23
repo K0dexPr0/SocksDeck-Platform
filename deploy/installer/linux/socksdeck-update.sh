@@ -111,7 +111,7 @@ for migration in "${MIGRATIONS[@]}"; do
     -c 'SET ROLE socksdeck_migrator' -f "$TMP/payload/database/migrations/$migration" || fail "Falló $migration. La aplicación no se ha sustituido; la última migración confirmada es $LATEST_MIGRATION. Respaldo DB: $BACKUP/socksdeck-before-update.dump"
   # Each migration commits independently. Persist its version immediately so a
   # later migration failure never causes a committed migration to run twice.
-  printf '%s\\n' "$number" > "$STATE/schema-version.tmp"
+  printf '%s\n' "$number" > "$STATE/schema-version.tmp"
   chmod 0644 "$STATE/schema-version.tmp"
   chown root:root "$STATE/schema-version.tmp"
   mv -f "$STATE/schema-version.tmp" "$STATE/schema-version"
