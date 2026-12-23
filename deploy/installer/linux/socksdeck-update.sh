@@ -65,6 +65,7 @@ mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
 [[ -x "$TMP/payload/SocksDeck.Api" && -d "$TMP/payload/wwwroot" ]] || fail "El paquete descargado no contiene API/panel."
 [[ -d "$TMP/payload/database/migrations" ]] || fail "El paquete no incluye migraciones."
+[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
 # Keep local secrets, database, Data Protection keys, Caddy and proxy configuration untouched.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP="$BACKUPS/$STAMP"
@@ -130,5 +131,10 @@ printf '%s\n' "$TAG" > "$STATE/current-version.tmp"
 chmod 0644 "$STATE/current-version.tmp"
 mv "$STATE/current-version.tmp" "$STATE/current-version"
 rm -rf "$OLD"
+# Refresh the privileged entry points too, so future ADM fixes arrive with each release.
+install -o root -g root -m 0755 "$PREFIX/deploy/installer/linux/socksdeck-update.sh" /usr/local/sbin/socksdeck-update.new
+install -o root -g root -m 0755 "$PREFIX/deploy/installer/linux/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm.new
+mv -f /usr/local/sbin/socksdeck-update.new /usr/local/sbin/socksdeck-update
+mv -f /usr/local/sbin/socksdeck-adm.new /usr/local/sbin/socksdeck-adm
 log "Actualización completada: $CURRENT -> $TAG"
 log "Panel web actualizado. Configuración, secretos, base de datos y claves se conservaron."
