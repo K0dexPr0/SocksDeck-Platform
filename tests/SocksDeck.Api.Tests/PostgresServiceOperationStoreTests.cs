@@ -1023,6 +1023,25 @@ internal static class PostgresServiceOperationStoreTests
         Check(authenticatedIdentity.SecurityStamp != Guid.Empty,
             "authenticated identity carries a security stamp");
 
+        await using (var verifySuccessfulLogin = await factory.OpenConnectionAsync())
+        {
+            await using var command = verifySuccessfulLogin.CreateCommand();
+            command.CommandText = """
+                SELECT access_failed_count, lockout_end_at, last_login_at
+                  FROM socksdeck_local_accounts
+                 WHERE account_id = @account_id;
+                """;
+            command.Parameters.AddWithValue("account_id", accountId);
+            await using var reader = await command.ExecuteReaderAsync();
+            Check(await reader.ReadAsync(), "authenticated local account remains persisted");
+            Check(reader.GetInt32(0) == 0,
+                "successful authentication resets the failed-attempt counter");
+            Check(reader.IsDBNull(1),
+                "successful authentication clears the expired lockout timestamp");
+            Check(!reader.IsDBNull(2),
+                "successful authentication records the last-login timestamp");
+        }
+
         Check(await service.ValidateSessionAsync(authenticatedIdentity.Issuer,
                 authenticatedIdentity.Subject, authenticatedIdentity.SecurityStamp.ToString("D")),
             "application service validates the current session security stamp");
