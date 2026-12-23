@@ -50,6 +50,8 @@ Client validation order:
 
 The detached signature must cover the manifest containing the artifact hashes. A separately downloaded checksum file is not a substitute for this signature.
 
+The bootstrap and ADM updater also validate the complete tar member list before extraction. They reject absolute/traversal paths, duplicate or empty entries, symbolic/hard links, special files, more than 100,000 entries, and more than 8 GiB of declared uncompressed content. The release package includes a separately testable archive validator; these checks constrain extraction but do not authenticate the publisher.
+
 ## Key custody and rotation
 
 - Generate the Ed25519 signing key outside the source repository and outside customer VPS instances.
