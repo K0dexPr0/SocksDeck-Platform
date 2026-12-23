@@ -312,6 +312,7 @@ MIGRATIONS=(
   011_stage_2b_host_service_management.sql
   012_stage_2c_3proxy_socks_http.sql
   013_stage_2d_protocol_clients.sql
+  014_stage_2e_agent_commands.sql
 )
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
@@ -320,6 +321,9 @@ for migration in "${MIGRATIONS[@]}"; do
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
     -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
 done
+install -d -o root -g root -m 0700 /var/lib/socksdeck-updater
+printf '014\\n' > /var/lib/socksdeck-updater/schema-version
+chmod 0644 /var/lib/socksdeck-updater/schema-version
 
 CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=socksdeck_api;Password=$DB_PASSWORD;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt;Timeout=15;Command Timeout=30"
 cat > "$TEMP_DIR/control-plane.env" <<EOF
