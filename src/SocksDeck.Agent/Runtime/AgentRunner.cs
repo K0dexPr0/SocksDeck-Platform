@@ -73,6 +73,13 @@ public sealed class AgentRunner(
                         logger.LogError("Command result authentication rejected for node {NodeId}; stopping.", state.NodeId);
                         return 2;
                     }
+                    // Drain the durable outbox gradually. A control-plane outage must not
+                    // turn one heartbeat into hundreds of repeated result POST requests.
+                    if (commandJournal.GetPending().Count > 0)
+                    {
+                        await Task.Delay(AddJitter(HeartbeatInterval), cancellationToken);
+                        continue;
+                    }
                     if (!await PollAndProcessCommandAsync(privateKey, state.NodeId, cancellationToken))
                     {
                         logger.LogError("Command polling authentication rejected for node {NodeId}; stopping.", state.NodeId);
@@ -184,12 +191,10 @@ public sealed class AgentRunner(
 
     private async Task<bool> FlushPendingResultsAsync(ECDsa privateKey, Guid nodeId, CancellationToken cancellationToken)
     {
-        foreach (var pending in commandJournal.GetPending())
-        {
-            if (!await PostPendingResultAsync(privateKey, nodeId, pending, cancellationToken))
-                return false;
-        }
-        return true;
+        // At most one result is attempted per heartbeat. Remaining entries stay durable
+        // and are retried on subsequent cycles, including after transient HTTP failures.
+        var pending = commandJournal.GetPending().FirstOrDefault();
+        return pending is null || await PostPendingResultAsync(privateKey, nodeId, pending, cancellationToken);
     }
 
     private async Task<bool> PostPendingResultAsync(
