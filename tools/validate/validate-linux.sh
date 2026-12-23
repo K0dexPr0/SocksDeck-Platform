@@ -43,6 +43,8 @@ python3 tests/installer/test-hostctl-helper.py
 python3 tests/installer/test-proxyctl-helper.py
 python3 tests/installer/test-protocolctl-helper.py
 
+python3 tests/release/test-linux-tarball.py
+
 echo "[2/4] Web panel syntax and contract tests"
 node --check src/SocksDeck.Api/wwwroot/auth.js
 node --check src/SocksDeck.Api/wwwroot/app.js
