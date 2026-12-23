@@ -46,9 +46,22 @@ if (( (8#$ENV_MODE & 0077) != 0 )); then
 fi
 [[ -r "$CA_SOURCE" && -s "$CA_SOURCE" ]] || { echo "error=postgres_root_certificate_unreadable_or_empty" >&2; exit 2; }
 
-for key in SocksDeck__Database__ConnectionString SocksDeck__Authentication__Authority SocksDeck__Authentication__Audience SocksDeck__Web__ClientId SocksDeck__Web__Scope SocksDeck__Web__RedirectUri; do
-  grep -Eq "^[[:space:]]*$key=" "$ENV_SOURCE" || { echo "error=missing_configuration:$key" >&2; exit 2; }
-done
+grep -Eq '^[[:space:]]*SocksDeck__Database__ConnectionString=' "$ENV_SOURCE" || {
+  echo "error=missing_configuration:SocksDeck__Database__ConnectionString" >&2
+  exit 2
+}
+HAS_AUTHORITY=0; HAS_AUDIENCE=0
+grep -Eq '^[[:space:]]*SocksDeck__Authentication__Authority=' "$ENV_SOURCE" && HAS_AUTHORITY=1 || true
+grep -Eq '^[[:space:]]*SocksDeck__Authentication__Audience=' "$ENV_SOURCE" && HAS_AUDIENCE=1 || true
+if [[ "$HAS_AUTHORITY" -ne "$HAS_AUDIENCE" ]]; then
+  echo "error=partial_oidc_configuration" >&2
+  exit 2
+fi
+if [[ "$HAS_AUTHORITY" -eq 1 ]]; then
+  for key in SocksDeck__Web__ClientId SocksDeck__Web__Scope SocksDeck__Web__RedirectUri; do
+    grep -Eq "^[[:space:]]*$key=" "$ENV_SOURCE" || { echo "error=missing_configuration:$key" >&2; exit 2; }
+  done
+fi
 grep -Eiq 'Ssl Mode=VerifyFull' "$ENV_SOURCE" || { echo "error=postgres_ssl_verifyfull_required" >&2; exit 2; }
 grep -Eiq 'Root Certificate=/etc/socksdeck/postgres-ca\.crt' "$ENV_SOURCE" || { echo "error=postgres_root_certificate_path_mismatch" >&2; exit 2; }
 
@@ -76,8 +89,12 @@ cp -a "$PAYLOAD/." "$PREFIX/"
 chown -R root:root "$PREFIX"
 chmod 0755 "$PREFIX/SocksDeck.Api"
 install -d -o root -g socksdeck-api -m 0750 "$CONFIG_DIR"
+install -d -o socksdeck-api -g socksdeck-api -m 0700 /var/lib/socksdeck-api/keys
 install -o root -g socksdeck-api -m 0640 "$ENV_SOURCE" "$ENV_DEST"
 install -o root -g socksdeck-api -m 0640 "$CA_SOURCE" "$CA_DEST"
+if ! grep -Eq '^[[:space:]]*SocksDeck__DataProtection__KeysDirectory=' "$ENV_SOURCE"; then
+  printf '\nSocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys\n' >> "$ENV_DEST"
+fi
 install -o root -g root -m 0644 "$SCRIPT_DIR/../../systemd/socksdeck-api.service.example" "$UNIT"
 systemctl daemon-reload
 systemctl enable socksdeck-api.service

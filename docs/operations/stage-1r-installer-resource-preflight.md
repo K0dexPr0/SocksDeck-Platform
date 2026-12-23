@@ -1,28 +1,23 @@
 # Stage 1R — installer resource preflight
 
-## Purpose
+## Profiles
 
-Check CPU, available memory and free disk before any installation or service mutation. This stage is read-only and does not reserve resources.
+| Profile | Total RAM | Available RAM before install | CPU | Free root filesystem |
+|---|---:|---:|---:|---:|
+| Control plane Lite | 480 MiB | 256 MiB | 1 logical CPU | 7,168 MiB |
+| Control plane Full | 2,048 MiB | 2,048 MiB | 2 logical CPUs | 10,240 MiB |
+| Agent | 512 MiB | 512 MiB | 1 logical CPU | 2,048 MiB |
 
-## Linux role thresholds
+Run `sh deploy/installer/linux/check-resources.sh control-plane-lite`, `control-plane-full`, or `agent`.
 
-| Role | Available memory | CPU | Free space on root | 
-|---|---:|---:|---:|
-| Control plane | 2,048 MiB | 2 logical CPUs | 10,240 MiB |
-| Agent | 512 MiB | 1 logical CPU | 2,048 MiB |
+Lite is designed for a nominal 512 MB VPS / 10 GB disk and deliberately excludes Xray and sing-box at installation time. It retains the local ADM, PostgreSQL, Caddy, 3proxy SOCKS5 and HTTP CONNECT. These thresholds are preflight floors, not proof of workload capacity or production certification. The Lite profile is intended for one VPS and a small number of low-throughput proxy accounts.
 
-Run `sh deploy/installer/linux/check-resources.sh agent` or `sh deploy/installer/linux/check-resources.sh control-plane`.
-
-Thresholds are conservative minimum preflight gates, not sizing recommendations or proof of production capacity. The control plane may need substantially more resources depending on tenants, nodes, telemetry retention, database load and proxy engines. A small 1-GiB VPS should not pass the control-plane gate.
-
-## Windows agent
-
-Run `powershell -File deploy/installer/windows/Test-ResourceRequirements.ps1 -Role Agent`. Windows currently has an agent-only resource profile. Windows control-plane installation is not declared supported by this stage.
+Full retains the optional protocol engines and uses the previous conservative resource floor.
 
 ## Safety and limitations
 
 - No package installation, download, service registration, firewall or configuration changes.
 - Inventory failures fail closed; the installer must not guess resource availability.
-- Disk check currently measures the root/system volume only. Future install plans must check each target filesystem separately.
-- These checks do not validate database capacity, network reachability, TLS, ports, IOPS, CPU contention or workload throughput.
-- A passed preflight is necessary but not sufficient for production deployment.
+- Disk check measures free space on the root filesystem; future layouts must check every target filesystem separately.
+- A passed preflight is necessary but not sufficient: actual peak memory, storage growth, IOPS, throughput, database load and proxy concurrency still require measurement on a real VPS.
+- Lite does not automatically create swap or change the provider's disk/partition layout.
