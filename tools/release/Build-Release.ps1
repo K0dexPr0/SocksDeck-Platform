@@ -127,7 +127,7 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     $LinuxInstallerFiles = @(
         'install-control-plane.sh','uninstall-control-plane.sh','install-standalone.sh',
         'install-protocol-engines.sh','detect-platform.sh','check-resources.sh',
-        'check-ports.sh','socksdeck-update.sh','socksdeck-adm-menu.sh'
+        'check-ports.sh','socksdeck-update.sh','socksdeck-adm-menu.sh','verify-release-archive.py'
     )
     foreach ($Name in $LinuxInstallerFiles) {
         Copy-RequiredFile "deploy/installer/linux/$Name" (Join-Path $PackageRoot 'deploy/installer/linux')
