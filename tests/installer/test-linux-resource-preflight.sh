@@ -20,8 +20,6 @@ printf '%s\n' "$full" | grep -qx 'required_available_memory_mb=2048'
 agent="$(sh "$SCRIPT" agent)"
 printf '%s\n' "$agent" | grep -qx 'profile=agent'
 printf '%s\n' "$agent" | grep -Eq '^status=resource_recommendations_(met|not_met)
-echo "Linux installer resource preflight tests passed."
-
 if printf '%s\n' "$agent" | grep -qx 'status=resource_recommendations_not_met'; then
   printf '%s\n' "$agent" | grep -qx 'warning=continuing_without_hardware_minimums_per_user_request'
   printf '%s\n' "$agent" | grep -qx 'warning=low_resources_may_cause_oom_slow_startup_or_insufficient_disk'
