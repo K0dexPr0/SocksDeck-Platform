@@ -309,8 +309,7 @@ The standalone VPS installation provisions the SocksDeck API and web panel, Post
 Replace the example domain with the DNS name configured for your VPS. First run the non-destructive preflight:
 
 ```bash
-gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=stage-2e-secure-agent-command-channel' --jq .content | base64 -d > /tmp/socksdeck-install-vps.sh
-bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
+gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=stage-2e-secure-agent-command-channel' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
 ```
 
 If the preflight output is correct, run the installation:
@@ -322,7 +321,7 @@ bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
 For a single copy/paste install invocation after GitHub CLI authentication, the download and execution can also be combined:
 
 ```bash
-gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=stage-2e-secure-agent-command-channel' --jq .content | base64 -d > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
+gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=stage-2e-secure-agent-command-channel' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
 ```
 
 The bootstrap runs as your normal user, downloads the latest stable release through your authenticated GitHub CLI session, verifies the control-plane package against `SHA256SUMS.txt`, extracts it to a private temporary directory, and only then invokes the installer with `sudo`. It automatically selects the x64 or ARM64 package. The installer prompts/validates prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
