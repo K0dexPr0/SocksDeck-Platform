@@ -99,8 +99,16 @@ public sealed class AgentCommandExecutor(AgentTelemetryCollector telemetryCollec
         {
             var encoded = command.PayloadSha256.Replace('-', '+').Replace('_', '/') + "=";
             suppliedHash = Convert.FromBase64String(encoded);
-            if (suppliedHash.Length != 32 || EncodeBase64Url(suppliedHash) != command.PayloadSha256)
+            if (suppliedHash.Length != 32)
+            {
+                CryptographicOperations.ZeroMemory(suppliedHash);
                 return false;
+            }
+            if (EncodeBase64Url(suppliedHash) != command.PayloadSha256)
+            {
+                CryptographicOperations.ZeroMemory(suppliedHash);
+                return false;
+            }
         }
         catch (FormatException) { return false; }
 
