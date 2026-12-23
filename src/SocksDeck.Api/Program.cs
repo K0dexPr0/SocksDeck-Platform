@@ -627,6 +627,29 @@ if (authentication.Configured && persistence.Configured)
     }))
     .WithName("GetCurrentTenantContext").WithTags("Tenant");
 
+    tenantApi.MapGet("/nodes/{nodeId:guid}/commands", async (
+        Guid nodeId,
+        TenantRequestContext tenant,
+        AgentCommandQueueStore commandQueue,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            return Results.Ok(await commandQueue.ListAsync(tenant.DatabaseSession, nodeId, 50, cancellationToken));
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_history_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_history_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .WithName("ListAgentCommands").WithTags("Agent");
+
     tenantApi.MapPost("/nodes/{nodeId:guid}/commands", async (
         Guid nodeId,
         EnqueueAgentCommandRequest request,
