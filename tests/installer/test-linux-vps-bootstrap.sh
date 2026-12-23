@@ -128,6 +128,13 @@ if [[ "$EUID" -eq 0 ]]; then
   exit 1
 fi
 
+# The checked-in placeholder must fail closed until the maintainer pins the production key.
+if bash "$ROOT/install-vps.sh" --domain panel.example.test --dry-run >/dev/null 2>&1; then
+  echo "VPS bootstrap accepted an unpinned release key." >&2
+  exit 1
+fi
+[[ ! -e "$SOCKSDECK_TEST_LOG" ]] || { echo "Installer ran with an unpinned release key." >&2; exit 1; }
+
 # Public release retrieval must not depend on GitHub CLI or authentication.
 bash "$BOOTSTRAP" --domain panel.example.test --dry-run
 grep -Fxq -- '--profile' "$SOCKSDECK_TEST_LOG"
