@@ -689,9 +689,20 @@
       const status = document.createElement("td");
       status.textContent = command.status;
       const result = document.createElement("td");
-      const resultValue = command.result && command.result.status
-        ? String(command.result.status) : (command.resultCode || "—");
-      result.textContent = resultValue + (command.resultCode ? " · " + command.resultCode : "");
+      const resultDetails = [];
+      if (command.result && command.result.status) resultDetails.push(String(command.result.status));
+      if (command.result && Array.isArray(command.result.services)) {
+        const services = command.result.services;
+        resultDetails.push(services.length + " servicios" +
+          (services.length ? ": " + services.slice(0, 5).join(", ") : ""));
+      }
+      if (command.result && command.result.hostname) resultDetails.push(String(command.result.hostname));
+      if (command.result && command.result.agentVersion) resultDetails.push("v" + String(command.result.agentVersion));
+      if (command.result && Number.isSafeInteger(command.result.uptimeSeconds)) {
+        resultDetails.push("Uptime " + Math.floor(command.result.uptimeSeconds / 3600) + " h");
+      }
+      if (command.resultCode) resultDetails.push(command.resultCode);
+      result.textContent = resultDetails.join(" · ") || "—";
       const expires = document.createElement("td");
       expires.textContent = formatDate(command.expiresAt);
       row.append(created, operation, status, result, expires);
