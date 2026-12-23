@@ -656,7 +656,8 @@
           selectedCommandNodeId = node.nodeId;
           setText("agent-command-node-label", node.nodeName + " · " + node.nodeId);
           show(byId("agent-commands-card"), true);
-          show(byId("agent-command-actions"), currentRole === "owner" || currentRole === "admin" || currentRole === "operator");
+          show(byId("agent-command-actions"), node.status !== "disabled" &&
+            (currentRole === "owner" || currentRole === "admin" || currentRole === "operator"));
           await loadAgentCommands();
           byId("agent-commands-card").scrollIntoView({ behavior: "smooth", block: "start" });
         });
