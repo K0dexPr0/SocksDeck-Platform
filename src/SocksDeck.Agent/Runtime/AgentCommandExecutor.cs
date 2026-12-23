@@ -48,10 +48,13 @@ public sealed class AgentCommandExecutor(AgentTelemetryCollector telemetryCollec
             case "host.services.list":
             {
                 var snapshot = await telemetryCollector.CollectAsync(cancellationToken);
+                var windowsServices = WindowsServiceInventory.ListRunningServices();
+                var serviceStatus = OperatingSystem.IsWindows() ? windowsServices.Status : snapshot.Systemd.Status;
+                var runningServices = OperatingSystem.IsWindows() ? windowsServices.Services : snapshot.Systemd.RunningServices;
                 return CreateResult(command, "succeeded", "ok", new
                 {
-                    status = snapshot.Systemd.Status,
-                    services = snapshot.Systemd.RunningServices,
+                    status = serviceStatus,
+                    services = runningServices,
                     hostname = snapshot.Hostname,
                     operatingSystem = snapshot.OperatingSystem,
                     architecture = snapshot.Architecture,
