@@ -206,7 +206,7 @@ public sealed class AgentRunner(
     {
         // At most one result is attempted per heartbeat. Remaining entries stay durable
         // and are retried on subsequent cycles, including after transient HTTP failures.
-        var pending = commandJournal.GetPending().FirstOrDefault();
+        var pending = commandJournal.GetNextDue(DateTimeOffset.UtcNow);
         return pending is null || await PostPendingResultAsync(privateKey, nodeId, pending, cancellationToken);
     }
 
