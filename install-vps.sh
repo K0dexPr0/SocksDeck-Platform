@@ -108,7 +108,7 @@ PACKAGE_URL="${RELEASE[2]}"
 SUMS_URL="${RELEASE[3]}"
 
 log "Descargando $TAG ($ASSET)..."
-curl --fail --silent --show-error --location --retry 3 --retry-delay 2 "$PACKAGE_URL" -o "$TMP/$ASSET" || fail "No se pudo descargar el paquete."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 1073741824 "$PACKAGE_URL" -o "$TMP/$ASSET" || fail "No se pudo descargar el paquete."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 "$SUMS_URL" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
 
 [[ -s "$TMP/$ASSET" && -s "$TMP/SHA256SUMS.txt" ]] || fail "Faltan el paquete o el manifiesto SHA-256."
@@ -118,7 +118,9 @@ printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail
 
 # First-pass validation runs before extraction; reject unsafe paths, links and special files.
 python3 - "$TMP/$ASSET" <<'PY'
-import pathlib, sys, tarfile
+import os, pathlib, sys, tarfile
+if os.path.getsize(sys.argv[1]) > 1024 * 1024 * 1024:
+    raise SystemExit("Compressed archive exceeds the 1 GiB download limit")
 with tarfile.open(sys.argv[1], "r:gz") as archive:
     seen={}
     total=0
