@@ -44,7 +44,7 @@ CREATE OR REPLACE FUNCTION socksdeck_enroll_agent_node(
 )
 LANGUAGE SQL
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $agent_enrollment$
 WITH valid_request AS (
     SELECT p_token_hash AS token_hash

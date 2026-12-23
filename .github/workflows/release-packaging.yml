@@ -1,5 +1,6 @@
 name: Release packaging
 
+# Deliberately manual-only: releases are built only when explicitly requested.
 on:
   workflow_dispatch:
 
@@ -87,7 +88,7 @@ jobs:
         run: |
           mkdir -p ./dist
           mkdir -p out/api/deploy/installer/linux out/api/deploy/systemd out/api/deploy/caddy out/api/deploy/privileged out/api/database/migrations out/api/database/provisioning
-          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh deploy/installer/linux/install-standalone.sh deploy/installer/linux/install-protocol-engines.sh deploy/installer/linux/detect-platform.sh deploy/installer/linux/check-resources.sh deploy/installer/linux/check-ports.sh out/api/deploy/installer/linux/
+          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh deploy/installer/linux/install-standalone.sh deploy/installer/linux/install-protocol-engines.sh deploy/installer/linux/detect-platform.sh deploy/installer/linux/check-resources.sh deploy/installer/linux/check-ports.sh deploy/installer/linux/socksdeck-update.sh deploy/installer/linux/socksdeck-adm-menu.sh out/api/deploy/installer/linux/
           cp install.sh out/api/install.sh
           cp deploy/systemd/socksdeck-api.service.example deploy/systemd/socksdeck-hostctl.socket deploy/systemd/socksdeck-hostctl@.service.example deploy/systemd/socksdeck-proxyctl.socket deploy/systemd/socksdeck-proxyctl@.service.example deploy/systemd/socksdeck-3proxy.service.example deploy/systemd/socksdeck-xray.service.example deploy/systemd/socksdeck-sing-box.service.example deploy/systemd/socksdeck-protocolctl.socket deploy/systemd/socksdeck-protocolctl@.service.example out/api/deploy/systemd/
           cp deploy/privileged/socksdeck-hostctl-server.py deploy/privileged/socksdeck-proxyctl-server.py deploy/privileged/socksdeck-protocolctl-server.py deploy/privileged/managed-services.allowlist.example out/api/deploy/privileged/
@@ -105,3 +106,39 @@ jobs:
           name: SocksDeck-ControlPlane-${{ matrix.rid }}
           path: dist/*
           if-no-files-found: error
+
+  publish-stable-release:
+    name: Publish stable VPS ADM release (disabled until signed-manifest verification)
+    # Fail closed: no stable release may be published while the Ed25519 trust chain is incomplete.
+    if: false
+    needs: [publish-agent, publish-control-plane]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download Linux control-plane packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: SocksDeck-*
+          path: ./release-assets
+          merge-multiple: true
+      - name: Build release checksum manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          compgen -G 'SocksDeck-ControlPlane-linux-*.tar.gz' >/dev/null
+          compgen -G 'SocksDeck-Agent-linux-*.tar.gz' >/dev/null
+          compgen -G 'SocksDeck-Agent-win-*.zip' >/dev/null
+          sha256sum SocksDeck-ControlPlane-linux-*.tar.gz SocksDeck-Agent-linux-*.tar.gz SocksDeck-Agent-win-*.zip > SHA256SUMS.txt
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" release-assets/SocksDeck-* release-assets/SHA256SUMS.txt \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "SocksDeck VPS ADM ${GITHUB_REF_NAME}" \
+            --generate-notes

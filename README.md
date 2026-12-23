@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Project status:</strong> Active implementation · Stages 2A/2B in review · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
+  <strong>Project status:</strong> Active implementation · Stage 2E secure agent channel in progress · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Public
 </p>
 
 ---
@@ -24,7 +24,11 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** The Stage 1 foundation is in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are in review. Stage 2C adds the first 3proxy SOCKS5/HTTP CONNECT engine. Stage 2D adds checksum-pinned Xray-core and sing-box, VLESS/REALITY and Shadowsocks 2022 tenant clients, encrypted credentials and share links. These stages are not production-ready until CI, PostgreSQL integration tests, release packaging and external client interoperability tests pass. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
+> **Development status:** The Stage 1 foundation and the Stage 2A–2D VPS/proxy foundations are implemented in the active development line. Stage 2E is adding the signed remote-agent command channel, durable command results and tenant-scoped dashboard controls. These components remain under validation; the repository does not become production-ready until local platform test suites, PostgreSQL integration, clean VPS installation, update/rollback and external client interoperability tests pass. No stable VPS installer release is implied by a development branch. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
+
+## First usable VPS installation
+
+The repository includes a local build and standalone installation path for the VPS ADM. Full installation is the default and includes all bundled proxy engines; the Lite profile defers Xray/sing-box. Hardware checks are advisory, but physical resource limits still apply. Start with [Quickstart — first functional SocksDeck VPS](docs/operations/quickstart-first-vps.md). You can build locally without GitHub Actions or publishing a release. The public `install-vps.sh` bootstrap is intended for stable GitHub Releases only; no stable release is currently published, and customer installation must wait for the release and signature gates. Use a clean disposable VPS for validation; do not treat a development-branch package as a production release.
 
 ## Engineering documentation
 
@@ -41,6 +45,11 @@ The Stage 0 architecture and security baseline is documented here:
 - [Security baseline acceptance (ADR 0002)](docs/decisions/0002-security-baseline-acceptance.md)
 - [Stage 1 VPS core implementation plan](docs/operations/stage-1-vps-core-plan.md)
 - [Stage 1U–1V agent and control-plane installation](docs/operations/stage-1v-control-plane-installation.md)
+- [Stage 2E secure remote agent command channel](docs/architecture/stage-2e-secure-agent-command-channel.md)
+- [ADM VPS self-update and rollback](docs/operations/adm-self-update.md)
+- [Customer-safe signed release distribution (design proposal)](docs/architecture/customer-release-distribution.md)
+- [Local release build and packaging without GitHub Actions](docs/operations/local-release-build.md)
+- [Run SocksDeck validation locally on Windows and Linux](docs/operations/local-release-build.md#run-validation-locally)
 - [Stage 1W signed node telemetry](docs/security/stage-1w-node-telemetry.md)
 - [Stage 2A standalone VPS installation](docs/operations/stage-2a-standalone-installation.md)
 - [Stage 2A local authentication and session security](docs/security/stage-2a-local-auth-http.md)
@@ -276,4 +285,75 @@ The existing domain's DNS and nameserver configuration must not be changed as pa
 
 **License: not yet selected.**
 
-The project license will be chosen after reviewing the licensing terms of the legacy projects and all planned dependencies. Until then, this repository should be treated as private and all rights reserved by their respective owners.
+The project license will be chosen after reviewing the licensing terms of the legacy projects and all planned dependencies. Until then, the repository is publicly readable but the project remains all rights reserved by their respective owners; public visibility does not grant permission to redistribute the code or bundled components.
+
+
+## Install SocksDeck on a new VPS
+
+> **Distribution status:** the source repository is public, so the VPS bootstrap can retrieve public GitHub Releases without GitHub CLI or credentials. However, no stable release is currently published. Public source visibility does not make a development branch an installable release. Before external beta onboarding, publish a tested stable release and add an independently verifiable publisher signature; the SHA-256 manifest currently detects corruption but is not a publisher signature.
+
+> **Release gate:** Run this procedure only after the bootstrap has been merged into `main`, a stable `vX.Y.Z` GitHub Release has been published, and the clean-install checks have passed. The installer consumes stable releases only; it does not install from a development branch. The commands below deliberately fetch the bootstrap from `main`, not from this feature branch.
+
+Bootstrap source: [`install-vps.sh`](install-vps.sh).
+
+### What the installer deploys
+
+The standalone VPS installation provisions the SocksDeck API and web panel, PostgreSQL, Caddy HTTPS ingress, 3proxy (SOCKS5 and HTTP CONNECT), Xray-core and sing-box, local authentication, the host/proxy management services, and the ADM updater/menu. It supports Debian 12/13 and Ubuntu 22.04/24.04/26.04 on x86_64 and ARM64 **as installer candidates**; each OS/architecture combination remains subject to release validation. It requires systemd, at least 2 available CPU cores, 2 GB available RAM and 10 GB available root-disk space. The installer refuses to overwrite detected existing SocksDeck, PostgreSQL, Caddy, or 3proxy installations and does not change firewall rules.
+
+### 1. Prepare the VPS
+
+1. Create a fresh Debian/Ubuntu VPS and take a provider snapshot.
+2. Point a dedicated DNS name (for example, `panel.example.com`) to the VPS public IP. Do not change your domain's nameservers.
+3. Confirm TCP ports 80 and 443 are reachable for HTTPS certificate issuance. The installer also checks its application/proxy ports before making changes.
+4. Connect over SSH using a non-root sudo-capable account.
+5. Ensure `curl`, `python3`, `tar`, `sha256sum`, `awk`, `uname` and `sudo` are available. No GitHub account, GitHub CLI or access token is required.
+
+### 2. Download and run the verified installer
+
+Replace the example domain with the DNS name configured for your VPS. First run the non-destructive preflight:
+
+```bash
+curl --fail --silent --show-error --location https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install-vps.sh -o /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
+```
+
+If the preflight output is correct, run the installation:
+
+```bash
+bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
+```
+
+For a single copy/paste invocation, the bootstrap can also be downloaded and run directly:
+
+```bash
+curl --fail --silent --show-error --location https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install-vps.sh -o /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
+```
+
+The bootstrap requires `curl`, `openssl`, `python3`, `tar`, `sha256sum`, `awk`, `uname` and `sudo`. It runs as your normal user, validates stable-release metadata and asset URLs, verifies the Ed25519 signature of `SHA256SUMS.txt` against a pinned public-key fingerprint, then verifies the package hash. It rejects traversal paths, links, special files, duplicate entries and archives exceeding the 1 GiB compressed-download and 2 GiB uncompressed-expansion limits before extracting to a private temporary directory and invoking the installer with `sudo`. The archive checks run in trusted bootstrap/updater code; no executable from the downloaded archive is run during validation. It automatically selects the x64 or ARM64 package. **The production key fingerprint is not yet pinned in this development branch**, so both bootstrap and updater intentionally fail closed until the maintainer supplies the public key and fingerprint. No stable release is published. The installer checks prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
+
+### 3. Open the panel and administer the VPS
+
+When installation reports success:
+
+- Open `https://panel.example.com` (replace with your actual hostname).
+- Complete the first local administrator setup shown by the panel.
+- Open the interactive VPS administration menu with:
+
+  ```bash
+  sudo socksdeck-adm
+  ```
+
+- Run the standalone updater directly with:
+
+  ```bash
+  sudo socksdeck-update
+  ```
+
+The ADM menu provides service status, panel/API update, logs and restart. The updater downloads stable releases only, verifies SHA-256, backs up the application and PostgreSQL, applies forward migrations, replaces API and panel assets together, and checks readiness before completing. See [ADM update and rollback](docs/operations/adm-self-update.md).
+
+### Important deployment boundaries
+
+- This procedure installs **one standalone VPS**. It does not configure your other VPSs or Windows devices; remote node enrollment and multi-node management are separate follow-up operations.
+- The initial installation does not change firewall rules. Review the provider firewall and host firewall before exposing any proxy listener. Never expose an unauthenticated proxy.
+- The control-plane package and release must exist before this command can install anything. A draft PR or branch build is not an installable stable release.
+- Do not run the installer on a VPS containing production services until its inventory, backup, firewall plan and recovery access have been reviewed.
+- The repository is public, but a stable release with the correct control-plane asset and SHA-256 manifest must exist before the bootstrap can install anything.

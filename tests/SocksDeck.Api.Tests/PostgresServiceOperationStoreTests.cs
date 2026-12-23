@@ -18,11 +18,17 @@ internal static class PostgresServiceOperationStoreTests
 
         var factory = new TestConnectionFactory(connectionString);
         await ResetDatabaseAsync(factory);
+        await VerifyAgentCommandSchemaAsync(factory);
+        await VerifyUpdaterMigrationLedgerAsync(factory);
+        await VerifyRuntimeRoleBoundaryAsync(factory);
+        await VerifySecurityDefinerSearchPathsAsync(factory);
+        await VerifyAgentCommandTenantIsolationAsync(factory);
         await using (var readinessConnection = await factory.OpenConnectionAsync())
         {
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
                 "PostgreSQL readiness confirms migrations and isolated resolver-role ownership");
         }
+        await VerifyReadinessRejectsPrivilegedApiRoleAsync(factory);
 
         var approvals = new PostgresServiceOperationApprovalStore(factory);
         var audit = new PostgresServiceOperationAuditWriter(factory);
@@ -57,7 +63,7 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyProxyCredentialIsolationAsync(factory);
         await VerifyProtocolCredentialIsolationAsync(factory);
 
-        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
+        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, API/runtime role isolation, SECURITY DEFINER search_path hardening, updater migration ledger isolation, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
     }
 
     private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
@@ -66,6 +72,7 @@ internal static class PostgresServiceOperationStoreTests
         await using (var reset = connection.CreateCommand())
         {
             reset.CommandText = """
+                DROP TABLE IF EXISTS public.socksdeck_updater_migrations CASCADE;
                 DROP TABLE IF EXISTS socksdeck_operation_audit CASCADE;
                 DROP TABLE IF EXISTS socksdeck_operation_approvals CASCADE;
                 """;
@@ -79,6 +86,11 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_runtime'') THEN
                         CREATE ROLE socksdeck_runtime NOLOGIN;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_migrator'') THEN
+                        CREATE ROLE socksdeck_migrator NOLOGIN;
+                    END IF;
+                    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+                    GRANT USAGE, CREATE ON SCHEMA public TO socksdeck_migrator;
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_api'') THEN
                         CREATE ROLE socksdeck_api LOGIN;
                     END IF;
@@ -104,6 +116,30 @@ internal static class PostgresServiceOperationStoreTests
                 END';
                 """;
             await role.ExecuteNonQueryAsync();
+        }
+
+        await using (var roleAttributes = connection.CreateCommand())
+        {
+            roleAttributes.CommandText = """
+                ALTER ROLE socksdeck_migrator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+                ALTER ROLE socksdeck_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+                ALTER ROLE socksdeck_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+                ALTER ROLE socksdeck_identity_resolver NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_agent_enroller NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_agent_authenticator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_local_authenticator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_proxy_configurator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                ALTER ROLE socksdeck_protocol_configurator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+                REVOKE socksdeck_identity_resolver, socksdeck_agent_enroller,
+                       socksdeck_agent_authenticator, socksdeck_local_authenticator,
+                       socksdeck_proxy_configurator, socksdeck_protocol_configurator
+                  FROM socksdeck_api;
+                GRANT socksdeck_identity_resolver, socksdeck_agent_enroller,
+                      socksdeck_agent_authenticator, socksdeck_local_authenticator,
+                      socksdeck_proxy_configurator, socksdeck_protocol_configurator
+                  TO socksdeck_migrator;
+                """;
+            await roleAttributes.ExecuteNonQueryAsync();
         }
 
         await using (var tenantReset = connection.CreateCommand())
@@ -279,6 +315,466 @@ internal static class PostgresServiceOperationStoreTests
         protocolMigration.CommandText = await File.ReadAllTextAsync(protocolMigrationPath);
         Console.WriteLine("Applying PostgreSQL migration 013 (protocol clients)...");
         await protocolMigration.ExecuteNonQueryAsync();
+
+        var agentCommandsMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "014_stage_2e_agent_commands.sql");
+        if (!File.Exists(agentCommandsMigrationPath))
+            throw new FileNotFoundException("Agent command migration file was not found.", agentCommandsMigrationPath);
+        var agentCommandsSql = await File.ReadAllTextAsync(agentCommandsMigrationPath);
+        var agentCommandsStatements = agentCommandsSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var agentCommandsStatementNumber = 0;
+        foreach (var statement in agentCommandsStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            agentCommandsStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 014 statement {agentCommandsStatementNumber}...");
+            await using var agentCommandsCommand = connection.CreateCommand();
+            agentCommandsCommand.CommandText = commandText;
+            await agentCommandsCommand.ExecuteNonQueryAsync();
+        }
+
+        var securityDefinerMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "015_stage_2e_security_definer_search_path.sql");
+        if (!File.Exists(securityDefinerMigrationPath))
+            throw new FileNotFoundException("SECURITY DEFINER hardening migration file was not found.", securityDefinerMigrationPath);
+        var securityDefinerSql = await File.ReadAllTextAsync(securityDefinerMigrationPath);
+        var securityDefinerStatements = securityDefinerSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var securityDefinerStatementNumber = 0;
+        await using (var setMigratorRole = connection.CreateCommand())
+        {
+            setMigratorRole.CommandText = "SET ROLE socksdeck_migrator;";
+            await setMigratorRole.ExecuteNonQueryAsync();
+        }
+        try
+        {
+            foreach (var statement in securityDefinerStatements)
+            {
+                var commandText = statement.Trim();
+                if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                    continue;
+
+                securityDefinerStatementNumber++;
+                Console.WriteLine($"Applying PostgreSQL migration 015 as socksdeck_migrator, statement {securityDefinerStatementNumber}...");
+                await using var securityDefinerCommand = connection.CreateCommand();
+                securityDefinerCommand.CommandText = commandText;
+                await securityDefinerCommand.ExecuteNonQueryAsync();
+            }
+        }
+        finally
+        {
+            await using var resetMigratorRole = connection.CreateCommand();
+            resetMigratorRole.CommandText = "RESET ROLE;";
+            await resetMigratorRole.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static async Task VerifySecurityDefinerSearchPathsAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using (var inspect = connection.CreateCommand())
+        {
+            inspect.CommandText = """
+                SELECT count(*),
+                       count(*) FILTER (WHERE NOT EXISTS (
+                           SELECT 1
+                             FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) AS setting(value)
+                            WHERE setting.value = 'search_path=pg_catalog, public, pg_temp'
+                       ))
+                  FROM pg_proc AS p
+                  JOIN pg_namespace AS n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'public' AND p.prosecdef
+                """;
+            await using var reader = await inspect.ExecuteReaderAsync();
+            Check(await reader.ReadAsync() && reader.GetInt64(0) >= 1,
+                "PostgreSQL contains the expected SECURITY DEFINER functions");
+            Check(reader.GetInt64(1) == 0,
+                "every public SECURITY DEFINER function pins pg_temp last in search_path");
+        }
+
+        try
+        {
+            await using (var create = connection.CreateCommand())
+            {
+                create.CommandText = """
+                    CREATE FUNCTION public.socksdeck_test_unsafe_definer()
+                    RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
+                    """;
+                await create.ExecuteNonQueryAsync();
+            }
+            Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+                "PostgreSQL readiness rejects a SECURITY DEFINER function with an unsafe default search_path");
+        }
+        finally
+        {
+            await using var drop = connection.CreateCommand();
+            drop.CommandText = "DROP FUNCTION IF EXISTS public.socksdeck_test_unsafe_definer();";
+            await drop.ExecuteNonQueryAsync();
+        }
+
+        Check(await PostgresSchemaReadiness.IsReadyAsync(connection),
+            "PostgreSQL readiness recovers after the unsafe test function is removed");
+    }
+
+    private static async Task VerifyAgentCommandTenantIsolationAsync(TestConnectionFactory factory)
+    {
+        var tenantA = Guid.NewGuid();
+        var tenantB = Guid.NewGuid();
+        var nodeA = Guid.NewGuid();
+        var nodeB = Guid.NewGuid();
+        var commandA = Guid.NewGuid();
+        var commandB = Guid.NewGuid();
+
+        await using (var seed = await factory.OpenConnectionAsync())
+        {
+            foreach (var tenant in new[] { tenantA, tenantB })
+            {
+                await using var insertTenant = seed.CreateCommand();
+                insertTenant.CommandText = """
+                    INSERT INTO public.socksdeck_tenants (tenant_id, slug, display_name, status)
+                    VALUES (@tenant_id, @slug, @display_name, 'active');
+                    """;
+                insertTenant.Parameters.AddWithValue("tenant_id", tenant);
+                insertTenant.Parameters.AddWithValue("slug", $"cmd-{tenant:N}"[..20]);
+                insertTenant.Parameters.AddWithValue("display_name", $"Command tenant {tenant:N}"[..24]);
+                await insertTenant.ExecuteNonQueryAsync();
+            }
+
+            foreach (var item in new[] { (Tenant: tenantA, Node: nodeA, Name: "node-a"), (Tenant: tenantB, Node: nodeB, Name: "node-b") })
+            {
+                await using var insertNode = seed.CreateCommand();
+                insertNode.CommandText = """
+                    INSERT INTO public.socksdeck_nodes
+                        (node_id, tenant_id, node_name, platform, architecture, status)
+                    VALUES (@node_id, @tenant_id, @node_name, 'linux', 'x64', 'online');
+                    """;
+                insertNode.Parameters.AddWithValue("node_id", item.Node);
+                insertNode.Parameters.AddWithValue("tenant_id", item.Tenant);
+                insertNode.Parameters.AddWithValue("node_name", $"{item.Name}-{item.Node:N}"[..40]);
+                await insertNode.ExecuteNonQueryAsync();
+            }
+
+            foreach (var item in new[] { (Tenant: tenantA, Node: nodeA, Command: commandA), (Tenant: tenantB, Node: nodeB, Command: commandB) })
+            {
+                await using var insertCommand = seed.CreateCommand();
+                insertCommand.CommandText = """
+                    INSERT INTO public.socksdeck_agent_commands
+                        (command_id, tenant_id, node_id, sequence_number, idempotency_key,
+                         operation, arguments, payload_sha256, expires_at)
+                    VALUES
+                        (@command_id, @tenant_id, @node_id, 1, @idempotency_key,
+                         'host.health.get', '{}'::jsonb, decode(repeat('11', 32), 'hex'),
+                         clock_timestamp() + INTERVAL '5 minutes');
+                    """;
+                insertCommand.Parameters.AddWithValue("command_id", item.Command);
+                insertCommand.Parameters.AddWithValue("tenant_id", item.Tenant);
+                insertCommand.Parameters.AddWithValue("node_id", item.Node);
+                insertCommand.Parameters.AddWithValue("idempotency_key", Guid.NewGuid());
+                await insertCommand.ExecuteNonQueryAsync();
+            }
+        }
+
+        await using var api = await factory.OpenConnectionAsync();
+        await using (var setRole = api.CreateCommand())
+        {
+            setRole.CommandText = "SET ROLE socksdeck_api;";
+            await setRole.ExecuteNonQueryAsync();
+        }
+        await using var transaction = await api.BeginTransactionAsync();
+        await using (var setTenant = api.CreateCommand())
+        {
+            setTenant.Transaction = transaction;
+            setTenant.CommandText = "SELECT set_config('socksdeck.tenant_id', @tenant_id, TRUE);";
+            setTenant.Parameters.AddWithValue("tenant_id", tenantA.ToString("D"));
+            await setTenant.ExecuteScalarAsync();
+        }
+
+        await using (var visible = api.CreateCommand())
+        {
+            visible.Transaction = transaction;
+            visible.CommandText = "SELECT count(*) FROM public.socksdeck_agent_commands;";
+            Check(Convert.ToInt64(await visible.ExecuteScalarAsync()) == 1,
+                "agent command RLS exposes only the selected tenant's command history");
+        }
+
+        await using (var savepoint = api.CreateCommand())
+        {
+            savepoint.Transaction = transaction;
+            savepoint.CommandText = "SAVEPOINT cross_tenant_command_insert;";
+            await savepoint.ExecuteNonQueryAsync();
+        }
+
+        var crossTenantInsertRejected = false;
+        try
+        {
+            await using var crossTenantInsert = api.CreateCommand();
+            crossTenantInsert.Transaction = transaction;
+            crossTenantInsert.CommandText = """
+                INSERT INTO public.socksdeck_agent_commands
+                    (command_id, tenant_id, node_id, sequence_number, idempotency_key,
+                     operation, arguments, payload_sha256, expires_at)
+                VALUES
+                    (@command_id, @tenant_id, @node_id, 2, @idempotency_key,
+                     'host.health.get', '{}'::jsonb, decode(repeat('22', 32), 'hex'),
+                     clock_timestamp() + INTERVAL '5 minutes');
+                """;
+            crossTenantInsert.Parameters.AddWithValue("command_id", Guid.NewGuid());
+            crossTenantInsert.Parameters.AddWithValue("tenant_id", tenantB);
+            crossTenantInsert.Parameters.AddWithValue("node_id", nodeB);
+            crossTenantInsert.Parameters.AddWithValue("idempotency_key", Guid.NewGuid());
+            await crossTenantInsert.ExecuteNonQueryAsync();
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        {
+            crossTenantInsertRejected = true;
+        }
+
+        await using (var rollbackSavepoint = api.CreateCommand())
+        {
+            rollbackSavepoint.Transaction = transaction;
+            rollbackSavepoint.CommandText = "ROLLBACK TO SAVEPOINT cross_tenant_command_insert;";
+            await rollbackSavepoint.ExecuteNonQueryAsync();
+        }
+        Check(crossTenantInsertRejected,
+            "agent command RLS rejects inserting a command for another tenant even with a valid foreign node");
+
+        await using (var verifyVisible = api.CreateCommand())
+        {
+            verifyVisible.Transaction = transaction;
+            verifyVisible.CommandText = "SELECT count(*) FROM public.socksdeck_agent_commands;";
+            Check(Convert.ToInt64(await verifyVisible.ExecuteScalarAsync()) == 1,
+                "a rejected cross-tenant command insert leaves the selected tenant's queue unchanged");
+        }
+        await transaction.RollbackAsync();
+    }
+
+    private static async Task VerifyReadinessRejectsPrivilegedApiRoleAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        try
+        {
+            await using (var elevate = connection.CreateCommand())
+            {
+                elevate.CommandText = "ALTER ROLE socksdeck_api BYPASSRLS;";
+                await elevate.ExecuteNonQueryAsync();
+            }
+            Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+                "PostgreSQL readiness rejects an API login with BYPASSRLS");
+        }
+        finally
+        {
+            await using var restore = connection.CreateCommand();
+            restore.CommandText = "ALTER ROLE socksdeck_api NOBYPASSRLS;";
+            await restore.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await using (var grant = connection.CreateCommand())
+            {
+                grant.CommandText = "GRANT socksdeck_agent_authenticator TO socksdeck_api;";
+                await grant.ExecuteNonQueryAsync();
+            }
+            Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+                "PostgreSQL readiness rejects API membership in the BYPASSRLS agent authenticator role");
+        }
+        finally
+        {
+            await using var revoke = connection.CreateCommand();
+            revoke.CommandText = "REVOKE socksdeck_agent_authenticator FROM socksdeck_api;";
+            await revoke.ExecuteNonQueryAsync();
+        }
+
+        Check(await PostgresSchemaReadiness.IsReadyAsync(connection),
+            "PostgreSQL readiness recovers after privileged API role grants are removed");
+    }
+
+    private static async Task VerifyRuntimeRoleBoundaryAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT api.rolcanlogin AND NOT api.rolsuper AND NOT api.rolbypassrls AND NOT api.rolcreatedb AND NOT api.rolcreaterole AND NOT api.rolreplication,
+                   NOT runtime.rolcanlogin AND NOT runtime.rolsuper AND NOT runtime.rolbypassrls AND NOT runtime.rolcreatedb AND NOT runtime.rolcreaterole AND NOT runtime.rolreplication,
+                   EXISTS (
+                       SELECT 1 FROM pg_roles
+                        WHERE rolname = 'socksdeck_migrator'
+                          AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+                          AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
+                   ),
+                   NOT EXISTS (
+                       SELECT 1 FROM pg_roles
+                        WHERE rolname IN ('socksdeck_identity_resolver', 'socksdeck_agent_enroller',
+                                          'socksdeck_agent_authenticator', 'socksdeck_local_authenticator',
+                                          'socksdeck_proxy_configurator', 'socksdeck_protocol_configurator')
+                          AND (NOT rolbypassrls OR rolcanlogin OR rolsuper OR rolcreatedb
+                               OR rolcreaterole OR rolreplication)
+                   ),
+                   pg_has_role('socksdeck_api', 'socksdeck_runtime', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_migrator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_agent_enroller', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_agent_authenticator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_protocol_configurator', 'MEMBER'),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_roles AS r
+                        WHERE r.rolname IN (
+                            'pg_read_all_data', 'pg_write_all_data', 'pg_read_server_files',
+                            'pg_write_server_files', 'pg_execute_server_program', 'pg_signal_backend',
+                            'pg_monitor', 'pg_checkpoint', 'pg_create_subscription',
+                            'pg_database_owner', 'pg_use_reserved_connections', 'pg_maintain'
+                        )
+                          AND pg_has_role('socksdeck_api', r.rolname, 'MEMBER')
+                   ),
+                   has_schema_privilege('socksdeck_migrator', 'public', 'CREATE'),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_roles AS r
+                        WHERE r.rolname IN ('socksdeck_identity_resolver', 'socksdeck_agent_enroller',
+                                            'socksdeck_agent_authenticator', 'socksdeck_local_authenticator',
+                                            'socksdeck_proxy_configurator', 'socksdeck_protocol_configurator')
+                          AND NOT pg_has_role('socksdeck_migrator', r.rolname, 'MEMBER')
+                   ),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_namespace AS ns
+                         CROSS JOIN LATERAL aclexplode(COALESCE(ns.nspacl, acldefault('n', ns.nspowner))) AS acl
+                        WHERE ns.nspname = 'public'
+                          AND acl.grantee = 0
+                          AND acl.privilege_type = 'CREATE'
+                   ),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_class AS c
+                         JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                         JOIN pg_roles AS r ON r.oid = c.relowner
+                        WHERE n.nspname = 'public'
+                          AND r.rolname IN ('socksdeck_api', 'socksdeck_runtime')
+                          AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+                   )
+              FROM pg_roles AS api
+              CROSS JOIN pg_roles AS runtime
+             WHERE api.rolname = 'socksdeck_api'
+               AND runtime.rolname = 'socksdeck_runtime'
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Check(await reader.ReadAsync(), "PostgreSQL defines dedicated API and runtime roles");
+        for (var index = 0; index < 17; index++)
+            Check(reader.GetBoolean(index), $"API/runtime role isolation boundary {index + 1}");
+        Check(!await reader.ReadAsync(), "PostgreSQL has one API/runtime role pair");
+    }
+
+    private static async Task VerifyUpdaterMigrationLedgerAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using (var create = connection.CreateCommand())
+        {
+            create.CommandText = """
+                CREATE TABLE IF NOT EXISTS public.socksdeck_updater_migrations (
+                    version VARCHAR(3) PRIMARY KEY CHECK (version ~ '^[0-9]{3}' AND length(version) = 3),
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+                );
+                ALTER TABLE public.socksdeck_updater_migrations OWNER TO socksdeck_migrator;
+                REVOKE ALL ON TABLE public.socksdeck_updater_migrations FROM PUBLIC, socksdeck_runtime, socksdeck_api, socksdeck_agent_authenticator;
+                GRANT SELECT, INSERT ON TABLE public.socksdeck_updater_migrations TO socksdeck_migrator;
+                """;
+            await create.ExecuteNonQueryAsync();
+        }
+
+        await using var verify = connection.CreateCommand();
+        verify.CommandText = """
+            SELECT pg_get_userbyid(c.relowner) = 'socksdeck_migrator',
+                   has_table_privilege('socksdeck_migrator', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   has_table_privilege('socksdeck_migrator', 'public.socksdeck_updater_migrations', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'UPDATE'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'DELETE'),
+                   NOT has_table_privilege('socksdeck_api', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   NOT has_table_privilege('socksdeck_api', 'public.socksdeck_updater_migrations', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_agent_authenticator', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   NOT has_table_privilege('socksdeck_agent_authenticator', 'public.socksdeck_updater_migrations', 'INSERT')
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'socksdeck_updater_migrations'
+            """;
+        await using var reader = await verify.ExecuteReaderAsync();
+        Check(await reader.ReadAsync(), "PostgreSQL creates the updater migration ledger");
+        for (var index = 0; index < 11; index++)
+            Check(reader.GetBoolean(index), $"Updater migration ledger privilege boundary {index + 1}");
+        Check(!await reader.ReadAsync(), "PostgreSQL has a single updater migration ledger");
+    }
+
+    private static async Task VerifyAgentCommandSchemaAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.relrowsecurity, c.relforcerowsecurity,
+                   EXISTS (
+                       SELECT 1 FROM pg_proc p
+                       JOIN pg_namespace n ON n.oid = p.pronamespace
+                       JOIN pg_roles r ON r.oid = p.proowner
+                        WHERE n.nspname = 'public' AND p.proname = 'socksdeck_claim_agent_command'
+                          AND p.prosecdef AND r.rolname = 'socksdeck_agent_authenticator' AND r.rolbypassrls),
+                   EXISTS (
+                       SELECT 1 FROM pg_proc p
+                       JOIN pg_namespace n ON n.oid = p.pronamespace
+                       JOIN pg_roles r ON r.oid = p.proowner
+                        WHERE n.nspname = 'public' AND p.proname = 'socksdeck_record_agent_command_result'
+                          AND p.prosecdef AND r.rolname = 'socksdeck_agent_authenticator' AND r.rolbypassrls),
+                   has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'SELECT'),
+                   has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'UPDATE'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'DELETE'),
+                   position('lease_expires_at > clock_timestamp()' in
+                       pg_get_functiondef('public.socksdeck_claim_agent_command(uuid,bytea)'::regprocedure)) > 0
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'socksdeck_agent_commands';
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Check(await reader.ReadAsync(), "Stage 2E agent command table exists after migration 014");
+        Check(reader.GetBoolean(0), "agent command table has row-level security enabled");
+        Check(reader.GetBoolean(1), "agent command table forces row-level security");
+        Check(reader.GetBoolean(2), "command claim is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
+        Check(reader.GetBoolean(3), "command result persistence is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
+        Check(reader.GetBoolean(4), "runtime role has tenant-scoped SELECT access for command history");
+        Check(reader.GetBoolean(5), "runtime role has tenant-scoped INSERT access for command enqueue");
+        Check(reader.GetBoolean(6), "runtime role cannot directly update agent command rows");
+        Check(reader.GetBoolean(7), "runtime role cannot directly delete agent command rows");
+        Check(reader.GetBoolean(8), "command claim function enforces one active lease per node before dispatching a later sequence");
+        await reader.DisposeAsync();
+
+        command.Parameters.Clear();
+        command.CommandText = """
+            SELECT socksdeck_record_agent_command_result(
+                @node_id, decode(repeat('00', 32), 'hex'), @command_id,
+                decode(repeat('11', 32), 'hex'), NULL, 'ok', '{}'::jsonb);
+            """;
+        command.Parameters.AddWithValue("node_id", Guid.NewGuid());
+        command.Parameters.AddWithValue("command_id", Guid.NewGuid());
+        Check(!(bool)(await command.ExecuteScalarAsync() ?? true),
+            "database rejects a null command result status before node lookup");
+
+        command.Parameters.Clear();
+        command.CommandText = """
+            SELECT socksdeck_record_agent_command_result(
+                @node_id, decode(repeat('00', 32), 'hex'), @command_id,
+                decode(repeat('11', 32), 'hex'), 'failed', 'unsafe result code', '{}'::jsonb);
+            """;
+        command.Parameters.AddWithValue("node_id", Guid.NewGuid());
+        command.Parameters.AddWithValue("command_id", Guid.NewGuid());
+        Check(!(bool)(await command.ExecuteScalarAsync() ?? true),
+            "database rejects result codes outside the bounded alphanumeric/underscore/hyphen contract");
+        Console.WriteLine("PostgreSQL migration 014 schema, forced-RLS, privilege-boundary and result-validation checks passed.");
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)

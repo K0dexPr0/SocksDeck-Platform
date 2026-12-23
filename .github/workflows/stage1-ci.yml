@@ -1,5 +1,6 @@
 name: Stage 1 CI
 
+# Deliberately manual-only: no push/PR runs or automated email noise.
 on:
   workflow_dispatch:
 
@@ -30,7 +31,10 @@ jobs:
           sh tests/installer/test-linux-dependency-preflight.sh
           sh tests/installer/test-linux-agent-installer.sh
           sh tests/installer/test-linux-control-plane-installer.sh
+          bash tests/installer/test-linux-adm-updater.sh
           bash tests/installer/test-linux-standalone-installer.sh
+          bash tests/installer/test-linux-vps-bootstrap.sh
+          bash tests/installer/test-release-signature.sh
           bash tests/installer/test-protocol-engine-install.sh
           python3 -m py_compile deploy/privileged/socksdeck-hostctl-server.py deploy/privileged/socksdeck-proxyctl-server.py deploy/privileged/socksdeck-protocolctl-server.py
           python3 tests/installer/test-hostctl-helper.py

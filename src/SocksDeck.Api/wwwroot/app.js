@@ -7,7 +7,9 @@
   let selectedTenantId = null;
   let currentRole = null;
   let nodes = [];
+  let selectedCommandNodeId = null;
   let pendingLifecycle = null;
+  let hostServices = [];
   let proxyUsers = [];
   let proxyStatus = null;
   let protocolClients = [];
@@ -103,6 +105,8 @@
 
   async function loadSelectedTenant() {
     if (!selectedTenantId) return;
+    selectedCommandNodeId = null;
+    show(byId("agent-commands-card"), false);
     show(byId("token-result"), false);
     setText("enrollment-token", "");
     setText("token-expires", "");
@@ -278,38 +282,6 @@
         });
         actions.appendChild(toggle);
 
-        if (client.expiresAt) {
-          const renew = document.createElement("button");
-          renew.type = "button";
-          renew.className = "button button-small button-secondary";
-          renew.textContent = "Extender 30 días";
-          renew.addEventListener("click", async () => {
-            const now = Date.now();
-            const currentExpiry = new Date(client.expiresAt).getTime();
-            const nextExpiry = Math.min(
-              Math.max(now, currentExpiry) + 30 * 24 * 60 * 60 * 1000,
-              now + 730 * 24 * 60 * 60 * 1000
-            );
-            try {
-              const result = await api("/api/v1/tenant/protocols/clients/" +
-                encodeURIComponent(client.protocolClientId) + "/renew", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ expiresAt: new Date(nextExpiry).toISOString() })
-                }, selectedTenantId);
-              notify(result && result.configuration === "pending_reconciliation"
-                ? "Vencimiento actualizado; sincronización pendiente."
-                : "Vencimiento actualizado.",
-                Boolean(result && result.configuration === "pending_reconciliation"));
-              await loadProtocolClients();
-            } catch (error) {
-              notify(error.message, true);
-              await loadProtocolClients();
-            }
-          });
-          actions.appendChild(renew);
-        }
-
         const rotate = document.createElement("button");
         rotate.type = "button";
         rotate.className = "button button-small button-secondary";
@@ -365,7 +337,7 @@
       await loadThreeProxy();
     } catch (error) {
       notify(error.message, true);
-      await loadProtocolClients();
+      await loadThreeProxy();
     } finally {
       button.disabled = false;
     }
@@ -424,6 +396,38 @@
       const actions = document.createElement("div");
       actions.className = "row-actions";
       if (currentRole === "owner" || currentRole === "admin") {
+        if (client.expiresAt) {
+          const renew = document.createElement("button");
+          renew.type = "button";
+          renew.className = "button button-small button-secondary";
+          renew.textContent = "Extender 30 días";
+          renew.addEventListener("click", async () => {
+            const now = Date.now();
+            const currentExpiry = new Date(client.expiresAt).getTime();
+            const nextExpiry = Math.min(
+              Math.max(now, currentExpiry) + 30 * 24 * 60 * 60 * 1000,
+              now + 730 * 24 * 60 * 60 * 1000
+            );
+            try {
+              const result = await api("/api/v1/tenant/protocols/clients/" +
+                encodeURIComponent(client.protocolClientId) + "/renew", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ expiresAt: new Date(nextExpiry).toISOString() })
+                }, selectedTenantId);
+              notify(result && result.configuration === "pending_reconciliation"
+                ? "Vencimiento actualizado; sincronización pendiente."
+                : "Vencimiento actualizado.",
+                Boolean(result && result.configuration === "pending_reconciliation"));
+              await loadProtocolClients();
+            } catch (error) {
+              notify(error.message, true);
+              await loadProtocolClients();
+            }
+          });
+          actions.appendChild(renew);
+        }
+
         const share = document.createElement("button");
         share.type = "button";
         share.className = "button button-small button-secondary";
@@ -644,6 +648,23 @@
           actions.appendChild(makeActionButton("Revocar", { nodeId: node.nodeId, action: "revoke" }, true));
         }
       }
+      if (node.status !== "revoked") {
+        const commandButton = document.createElement("button");
+        commandButton.type = "button";
+        commandButton.className = "button button-small button-secondary";
+        commandButton.textContent = "Comandos";
+        commandButton.addEventListener("click", async () => {
+          selectedCommandNodeId = node.nodeId;
+          setText("agent-command-node-label", node.nodeName + " · " + node.nodeId);
+          show(byId("agent-commands-card"), true);
+          show(byId("agent-command-actions"), node.status !== "disabled" &&
+            (currentRole === "owner" || currentRole === "admin" || currentRole === "operator"));
+          try { await loadAgentCommands(); }
+          catch (error) { notify(error.message || "No se pudo consultar el historial de comandos.", true); }
+          byId("agent-commands-card").scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+        actions.appendChild(commandButton);
+      }
       actionsCell.appendChild(actions);
       row.append(nameCell, platformCell, statusCell, seenCell, versionCell, resourcesCell, actionsCell);
       body.appendChild(row);
@@ -652,6 +673,64 @@
     updateStats(nodes);
     show(byId("nodes-empty"), nodes.length === 0);
     show(byId("nodes-table"), nodes.length > 0);
+  }
+
+  async function loadAgentCommands() {
+    if (!selectedCommandNodeId || !selectedTenantId) return;
+    const commands = await api(
+      "/api/v1/tenant/nodes/" + encodeURIComponent(selectedCommandNodeId) + "/commands",
+      {}, selectedTenantId);
+    const body = byId("agent-command-history-body");
+    body.replaceChildren();
+    commands.forEach((command) => {
+      const row = document.createElement("tr");
+      const created = document.createElement("td");
+      created.textContent = formatDate(command.createdAt);
+      const operation = document.createElement("td");
+      operation.textContent = command.operation;
+      const status = document.createElement("td");
+      status.textContent = command.status;
+      const result = document.createElement("td");
+      const resultDetails = [];
+      if (command.result && command.result.status) resultDetails.push(String(command.result.status));
+      if (command.result && Array.isArray(command.result.services)) {
+        const services = command.result.services;
+        resultDetails.push(services.length + " servicios" +
+          (services.length ? ": " + services.slice(0, 5).join(", ") : ""));
+      }
+      if (command.result && command.result.hostname) resultDetails.push(String(command.result.hostname));
+      if (command.result && command.result.agentVersion) resultDetails.push("v" + String(command.result.agentVersion));
+      if (command.result && Number.isSafeInteger(command.result.uptimeSeconds)) {
+        resultDetails.push("Uptime " + Math.floor(command.result.uptimeSeconds / 3600) + " h");
+      }
+      if (command.resultCode) resultDetails.push(command.resultCode);
+      result.textContent = resultDetails.join(" · ") || "—";
+      const expires = document.createElement("td");
+      expires.textContent = formatDate(command.expiresAt);
+      row.append(created, operation, status, result, expires);
+      body.appendChild(row);
+    });
+    show(byId("agent-command-history-empty"), commands.length === 0);
+    show(byId("agent-command-history-table"), commands.length > 0);
+  }
+
+  async function enqueueAgentCommand(operation) {
+    if (!selectedCommandNodeId) return;
+    try {
+      await api("/api/v1/tenant/nodes/" + encodeURIComponent(selectedCommandNodeId) + "/commands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey: window.crypto.randomUUID(),
+          operation: operation,
+          arguments: {}
+        })
+      }, selectedTenantId);
+      notify("Consulta enviada al agente. El resultado aparecerá cuando el nodo responda.", false);
+      await loadAgentCommands();
+    } catch (error) {
+      notify(error.message || "No se pudo enviar la consulta.", true);
+    }
   }
 
   async function loadNodes() {
@@ -861,6 +940,12 @@
 
   byId("logout-button").addEventListener("click", () => window.SocksDeckAuth.logout());
 
+  window.setInterval(() => {
+    if (selectedCommandNodeId && !document.hidden) {
+      loadAgentCommands().catch(() => {});
+    }
+  }, 10000);
+
   byId("tenant-select").addEventListener("change", async (event) => {
     selectedTenantId = event.target.value;
     try { await loadSelectedTenant(); }
@@ -884,6 +969,14 @@
       notify("Selecciona el enlace y cópialo manualmente.", false);
     }
   });
+
+  byId("agent-commands-refresh").addEventListener("click", async () => {
+    try { await loadAgentCommands(); notify("Historial de comandos actualizado.", false); }
+    catch (error) { notify(error.message || "No se pudo actualizar el historial.", true); }
+  });
+  byId("agent-command-health").addEventListener("click", () => enqueueAgentCommand("host.health.get"));
+  byId("agent-command-services").addEventListener("click", () => enqueueAgentCommand("host.services.list"));
+  byId("agent-command-version").addEventListener("click", () => enqueueAgentCommand("agent.version.get"));
 
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
