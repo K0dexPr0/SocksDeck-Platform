@@ -311,6 +311,27 @@ internal static class PostgresServiceOperationStoreTests
             agentCommandsCommand.CommandText = commandText;
             await agentCommandsCommand.ExecuteNonQueryAsync();
         }
+
+        var securityDefinerMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "015_stage_2e_security_definer_search_path.sql");
+        if (!File.Exists(securityDefinerMigrationPath))
+            throw new FileNotFoundException("SECURITY DEFINER hardening migration file was not found.", securityDefinerMigrationPath);
+        var securityDefinerSql = await File.ReadAllTextAsync(securityDefinerMigrationPath);
+        var securityDefinerStatements = securityDefinerSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var securityDefinerStatementNumber = 0;
+        foreach (var statement in securityDefinerStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            securityDefinerStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 015 statement {securityDefinerStatementNumber}...");
+            await using var securityDefinerCommand = connection.CreateCommand();
+            securityDefinerCommand.CommandText = commandText;
+            await securityDefinerCommand.ExecuteNonQueryAsync();
+        }
     }
 
     private static async Task VerifySecurityDefinerSearchPathsAsync(TestConnectionFactory factory)
