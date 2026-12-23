@@ -186,7 +186,194 @@ BEGIN
     IF p_node_id IS NULL OR p_nonce_sha256 IS NULL OR octet_length(p_nonce_sha256) <> 32
        OR p_command_id IS NULL OR p_payload_sha256 IS NULL OR octet_length(p_payload_sha256) <> 32
        OR p_status IS NULL OR p_status NOT IN ('accepted', 'running', 'succeeded', 'failed', 'rejected')
-       OR p_result_code IS NULL OR p_result_code !~ '^[A-Za-z0-9_-]{1,64}
+       OR p_result_code IS NULL OR p_result_code !~ '^[A-Za-z0-9_-]{1,64}       OR p_result_json IS NULL OR jsonb_typeof(p_result_json) <> 'object'
+       OR pg_column_size(p_result_json) > 8192 THEN
+        RETURN FALSE;
+    END IF;
+
+    PERFORM 1 FROM public.socksdeck_nodes
+     WHERE node_id = p_node_id AND agent_public_key_spki IS NOT NULL
+       AND status IN ('pending', 'online', 'offline')
+     FOR UPDATE;
+    IF NOT FOUND THEN RETURN FALSE; END IF;
+
+    DELETE FROM public.socksdeck_agent_request_nonces
+     WHERE node_id = p_node_id AND expires_at <= clock_timestamp();
+
+    INSERT INTO public.socksdeck_agent_request_nonces(node_id, nonce_sha256, expires_at)
+    VALUES (p_node_id, p_nonce_sha256, clock_timestamp() + INTERVAL '5 minutes')
+    ON CONFLICT (node_id, nonce_sha256) DO NOTHING;
+    IF NOT FOUND THEN RETURN FALSE; END IF;
+
+    -- A successful result may have committed while its HTTP response was lost.
+    -- Accept an exact retry with a fresh nonce without duplicating audit or state transitions.
+    IF EXISTS (
+        SELECT 1
+          FROM public.socksdeck_agent_commands
+         WHERE command_id = p_command_id
+           AND node_id = p_node_id
+           AND payload_sha256 = p_payload_sha256
+           AND status = p_status
+           AND result_code = p_result_code
+           AND result_json = p_result_json
+           AND completed_at IS NOT NULL
+    ) THEN
+        RETURN TRUE;
+    END IF;
+
+    UPDATE public.socksdeck_agent_commands
+       SET status = p_status,
+           lease_expires_at = CASE WHEN p_status IN ('accepted', 'running')
+               THEN LEAST(expires_at, clock_timestamp() + INTERVAL '60 seconds')
+               ELSE lease_expires_at END,
+           acknowledged_at = CASE WHEN p_status IN ('accepted', 'running') THEN COALESCE(acknowledged_at, clock_timestamp()) ELSE acknowledged_at END,
+           completed_at = CASE WHEN p_status IN ('succeeded', 'failed', 'rejected') THEN clock_timestamp() ELSE NULL END,
+           result_code = p_result_code,
+           result_json = p_result_json
+     WHERE command_id = p_command_id AND node_id = p_node_id
+       AND payload_sha256 = p_payload_sha256
+       AND status IN ('leased', 'accepted', 'running')
+       AND expires_at > clock_timestamp()
+       AND (lease_expires_at IS NULL OR lease_expires_at > clock_timestamp())
+       AND ((status = 'leased' AND p_status IN ('accepted', 'running', 'succeeded', 'failed', 'rejected'))
+         OR (status = 'accepted' AND p_status IN ('running', 'succeeded', 'failed', 'rejected'))
+         OR (status = 'running' AND p_status IN ('succeeded', 'failed', 'rejected')));
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> 1 THEN RETURN FALSE; END IF;
+
+    SELECT n.tenant_id, c.created_by_identity_id
+      INTO target_tenant, target_actor
+      FROM public.socksdeck_nodes AS n
+      JOIN public.socksdeck_agent_commands AS c ON c.node_id = n.node_id
+     WHERE n.node_id = p_node_id AND c.command_id = p_command_id;
+    IF target_actor IS NOT NULL THEN
+      INSERT INTO public.socksdeck_tenant_audit(
+          audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata
+      ) VALUES (
+        gen_random_uuid(), target_tenant, target_actor, 'node.agent.command.result',
+        'agent_command', p_command_id,
+        jsonb_build_object('nodeId', p_node_id, 'status', p_status, 'resultCode', p_result_code)
+      );
+    END IF;
+    RETURN TRUE;
+END
+$record_agent_command_result$;
+
+-- socksdeck:statement
+REVOKE ALL ON FUNCTION socksdeck_claim_agent_command(UUID, BYTEA) FROM PUBLIC;
+
+-- socksdeck:statement
+REVOKE ALL ON FUNCTION socksdeck_record_agent_command_result(UUID, BYTEA, UUID, BYTEA, VARCHAR, VARCHAR, JSONB) FROM PUBLIC;
+
+-- socksdeck:statement
+ALTER FUNCTION socksdeck_claim_agent_command(UUID, BYTEA) OWNER TO socksdeck_agent_authenticator;
+
+-- socksdeck:statement
+ALTER FUNCTION socksdeck_record_agent_command_result(UUID, BYTEA, UUID, BYTEA, VARCHAR, VARCHAR, JSONB) OWNER TO socksdeck_agent_authenticator;
+
+-- socksdeck:statement
+REVOKE CREATE ON SCHEMA public FROM socksdeck_agent_authenticator;
+
+-- socksdeck:statement
+GRANT EXECUTE ON FUNCTION socksdeck_claim_agent_command(UUID, BYTEA) TO socksdeck_runtime;
+
+-- socksdeck:statement
+GRANT EXECUTE ON FUNCTION socksdeck_record_agent_command_result(UUID, BYTEA, UUID, BYTEA, VARCHAR, VARCHAR, JSONB) TO socksdeck_runtime;
+
+       OR p_result_json IS NULL OR jsonb_typeof(p_result_json) <> 'object'
+       OR pg_column_size(p_result_json) > 8192 THEN
+        RETURN FALSE;
+    END IF;
+
+    PERFORM 1 FROM public.socksdeck_nodes
+     WHERE node_id = p_node_id AND agent_public_key_spki IS NOT NULL
+       AND status IN ('pending', 'online', 'offline')
+     FOR UPDATE;
+    IF NOT FOUND THEN RETURN FALSE; END IF;
+
+    DELETE FROM public.socksdeck_agent_request_nonces
+     WHERE node_id = p_node_id AND expires_at <= clock_timestamp();
+
+    INSERT INTO public.socksdeck_agent_request_nonces(node_id, nonce_sha256, expires_at)
+    VALUES (p_node_id, p_nonce_sha256, clock_timestamp() + INTERVAL '5 minutes')
+    ON CONFLICT (node_id, nonce_sha256) DO NOTHING;
+    IF NOT FOUND THEN RETURN FALSE; END IF;
+
+    -- A successful result may have committed while its HTTP response was lost.
+    -- Accept an exact retry with a fresh nonce without duplicating audit or state transitions.
+    IF EXISTS (
+        SELECT 1
+          FROM public.socksdeck_agent_commands
+         WHERE command_id = p_command_id
+           AND node_id = p_node_id
+           AND payload_sha256 = p_payload_sha256
+           AND status = p_status
+           AND result_code = p_result_code
+           AND result_json = p_result_json
+           AND completed_at IS NOT NULL
+    ) THEN
+        RETURN TRUE;
+    END IF;
+
+    UPDATE public.socksdeck_agent_commands
+       SET status = p_status,
+           lease_expires_at = CASE WHEN p_status IN ('accepted', 'running')
+               THEN LEAST(expires_at, clock_timestamp() + INTERVAL '60 seconds')
+               ELSE lease_expires_at END,
+           acknowledged_at = CASE WHEN p_status IN ('accepted', 'running') THEN COALESCE(acknowledged_at, clock_timestamp()) ELSE acknowledged_at END,
+           completed_at = CASE WHEN p_status IN ('succeeded', 'failed', 'rejected') THEN clock_timestamp() ELSE NULL END,
+           result_code = p_result_code,
+           result_json = p_result_json
+     WHERE command_id = p_command_id AND node_id = p_node_id
+       AND payload_sha256 = p_payload_sha256
+       AND status IN ('leased', 'accepted', 'running')
+       AND expires_at > clock_timestamp()
+       AND (lease_expires_at IS NULL OR lease_expires_at > clock_timestamp())
+       AND ((status = 'leased' AND p_status IN ('accepted', 'running', 'succeeded', 'failed', 'rejected'))
+         OR (status = 'accepted' AND p_status IN ('running', 'succeeded', 'failed', 'rejected'))
+         OR (status = 'running' AND p_status IN ('succeeded', 'failed', 'rejected')));
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> 1 THEN RETURN FALSE; END IF;
+
+    SELECT n.tenant_id, c.created_by_identity_id
+      INTO target_tenant, target_actor
+      FROM public.socksdeck_nodes AS n
+      JOIN public.socksdeck_agent_commands AS c ON c.node_id = n.node_id
+     WHERE n.node_id = p_node_id AND c.command_id = p_command_id;
+    IF target_actor IS NOT NULL THEN
+      INSERT INTO public.socksdeck_tenant_audit(
+          audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata
+      ) VALUES (
+        gen_random_uuid(), target_tenant, target_actor, 'node.agent.command.result',
+        'agent_command', p_command_id,
+        jsonb_build_object('nodeId', p_node_id, 'status', p_status, 'resultCode', p_result_code)
+      );
+    END IF;
+    RETURN TRUE;
+END
+$record_agent_command_result$;
+
+-- socksdeck:statement
+REVOKE ALL ON FUNCTION socksdeck_claim_agent_command(UUID, BYTEA) FROM PUBLIC;
+
+-- socksdeck:statement
+REVOKE ALL ON FUNCTION socksdeck_record_agent_command_result(UUID, BYTEA, UUID, BYTEA, VARCHAR, VARCHAR, JSONB) FROM PUBLIC;
+
+-- socksdeck:statement
+ALTER FUNCTION socksdeck_claim_agent_command(UUID, BYTEA) OWNER TO socksdeck_agent_authenticator;
+
+-- socksdeck:statement
+ALTER FUNCTION socksdeck_record_agent_command_result(UUID, BYTEA, UUID, BYTEA, VARCHAR, VARCHAR, JSONB) OWNER TO socksdeck_agent_authenticator;
+
+-- socksdeck:statement
+REVOKE CREATE ON SCHEMA public FROM socksdeck_agent_authenticator;
+
+-- socksdeck:statement
+GRANT EXECUTE ON FUNCTION socksdeck_claim_agent_command(UUID, BYTEA) TO socksdeck_runtime;
+
+-- socksdeck:statement
+GRANT EXECUTE ON FUNCTION socksdeck_record_agent_command_result(UUID, BYTEA, UUID, BYTEA, VARCHAR, VARCHAR, JSONB) TO socksdeck_runtime;
+
        OR p_result_json IS NULL OR jsonb_typeof(p_result_json) <> 'object'
        OR pg_column_size(p_result_json) > 8192 THEN
         RETURN FALSE;
