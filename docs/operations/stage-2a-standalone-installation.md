@@ -1,10 +1,10 @@
 # SocksDeck Standalone VPS Installation
 
-## Resource profiles
+## Resource handling
 
-- **Lite (default):** 512 MB RAM / 1 vCPU / 10 GB SSD or NVMe. Runs the standalone ADM, PostgreSQL, Caddy and 3proxy SOCKS5/HTTP CONNECT. Xray and sing-box are deferred.
-- **Full:** requires at least 2 GiB available RAM, 2 vCPU and 10 GiB free disk; includes Xray and sing-box.
-- A successful preflight is not a capacity benchmark. Lite is intended for low-concurrency use and must be load-tested on the target VPS before production.
+- Full installation is the default and includes all bundled proxy engines.
+- RAM, CPU and free disk are inspected and reported as recommendations; these figures do not block installation.
+- Hardware limits remain physical: low-memory VPS instances may trigger OOM kills, and low-disk systems may run out of space. A successful preflight is not a capacity or stability guarantee.
 
 ## Current installer scope
 
@@ -16,8 +16,7 @@ Supported release candidates:
 - Ubuntu 22.04 or 24.04
 - x86_64 or ARM64
 - systemd
-- Lite preflight: 1 logical CPU, 480 MiB total RAM, 256 MiB available RAM and 7 GiB free root filesystem space.
-- Full preflight: 2 logical CPUs, 2 GiB available RAM and 10 GiB free root filesystem space.
+- No hard-coded minimum RAM, CPU or disk quota; the preflight reports observed values and recommended values.
 
 The installer is intentionally not advertised as supporting Rocky Linux, Alpine, containers, non-systemd hosts or unvalidated releases.
 
@@ -28,14 +27,14 @@ The installer is intentionally not advertised as supporting Rocky Linux, Alpine,
 3. Download and extract the matching `SocksDeck-ControlPlane-linux-x64` or `linux-arm64` release bundle.
 4. Run the installer from the extracted bundle root, where `SocksDeck.Api`, `wwwroot`, `install.sh`, `database/` and `deploy/` are present.
 
-The installer performs a read-only resource and port preflight. Lite checks TCP 80, 443, 5080, 5432, 1080 and 3128; Full also checks TCP 8443/8388 and UDP 8388. It refuses to continue if required ports are occupied or if PostgreSQL, Caddy, 3proxy or SocksDeck is already installed. It does not kill processes or overwrite an existing installation.
+The installer performs a read-only resource and port preflight. Full checks TCP 80, 443, 5080, 5432, 1080, 3128, 8443 and 8388, plus UDP 8388. It refuses to continue if required ports are occupied or if PostgreSQL, Caddy, 3proxy or SocksDeck is already installed. It does not kill processes or overwrite an existing installation.
 
 ## Install
 
 First inspect the plan without changing the server:
 
 ```bash
-sudo bash ./install.sh --profile lite --domain panel.example.com --dry-run
+sudo bash ./install.sh --profile full --domain panel.example.com --dry-run
 ```
 
 Then install:
@@ -56,7 +55,7 @@ The installer:
 - Installs the API and web panel under a non-login service account.
 - Configures Caddy as the HTTPS reverse proxy for the supplied domain.
 - Starts the API and Caddy services and checks API readiness.
-- Installs 3proxy for SOCKS5 and HTTP CONNECT. In Lite, PostgreSQL and .NET are tuned for lower memory use; Xray and sing-box are deferred. Full installs those optional engines and requires the higher resource profile.
+- Installs 3proxy for SOCKS5 and HTTP CONNECT. Full installs Xray and sing-box. Resource recommendations do not block the installation; actual runtime capacity depends on available RAM, CPU and disk.
 
 The installer does not create a default administrator password. It does not modify host firewall rules, SSH configuration, DNS records, existing active PostgreSQL services or unrelated services.
 
