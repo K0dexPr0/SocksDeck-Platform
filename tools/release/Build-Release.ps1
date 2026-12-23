@@ -247,8 +247,15 @@ if ($CreateGitHubRelease) {
     $Dirty = (& git -C $RepoRoot status --porcelain | Out-String).Trim()
     Assert-ExitCode 'git status'
     if (-not [string]::IsNullOrWhiteSpace($Dirty)) { throw 'Release publication requires a clean working tree.' }
+    & git -C $RepoRoot fetch --quiet origin main
+    Assert-ExitCode 'git fetch origin main'
     $HeadCommit = (& git -C $RepoRoot rev-parse HEAD).Trim()
     Assert-ExitCode 'git rev-parse HEAD'
+    $RemoteMainCommit = (& git -C $RepoRoot rev-parse refs/remotes/origin/main).Trim()
+    Assert-ExitCode 'git rev-parse origin/main'
+    if ($HeadCommit -ne $RemoteMainCommit) {
+        throw 'Release publication requires local main to match the latest fetched origin/main commit.'
+    }
     $ExistingTag = (& git -C $RepoRoot tag --list $Version).Trim()
     if (-not [string]::IsNullOrWhiteSpace($ExistingTag)) {
         $TagCommit = (& git -C $RepoRoot rev-list -n 1 $Version).Trim()
