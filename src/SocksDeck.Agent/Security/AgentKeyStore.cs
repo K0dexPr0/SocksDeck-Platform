@@ -20,11 +20,11 @@ public sealed class AgentKeyStore
     private const uint SddlRevision1 = 1;
 
     private const string DirectorySddl =
-        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)";
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1201ab;;;LS)";
     private const string FileSddl =
         "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;LS)";
     private const string ServiceWritableFileSddl =
-        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x12019f;;;LS)";
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x13019f;;;LS)";
 
     public AgentKeyStore(string? rootPath = null)
     {
