@@ -138,7 +138,7 @@ internal static class AgentRuntimeTests
                 new SocksDeck.Agent.Inventory.AgentTelemetryCollector(), stateStore);
             var versionCommandId = Guid.NewGuid();
             const string versionOperation = "agent.version.get";
-            var versionCanonical = $"SocksDeck-Command-v1\\n{versionCommandId:D}\\n{nodeId:D}\\n1\\n{versionOperation}\\n{{}}\\n";
+            var versionCanonical = $"SocksDeck-Command-v1\n{versionCommandId:D}\n{nodeId:D}\n1\n{versionOperation}\n{{}}\n";
             var versionPayloadHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(Encoding.UTF8.GetBytes(versionCanonical)));
             var versionCommand = new SocksDeck.Agent.Runtime.AgentCommandEnvelope(
                 versionCommandId, 1, versionOperation, emptyArguments.RootElement.Clone(),
@@ -161,7 +161,7 @@ internal static class AgentRuntimeTests
                 "agent rejects a command whose operation no longer matches the server-issued canonical payload hash");
 
             var unknownCommandId = Guid.NewGuid();
-            var unknownCanonical = $"SocksDeck-Command-v1\\n{unknownCommandId:D}\\n{nodeId:D}\\n1\\nhost.shell.exec\\n{{}}\\n";
+            var unknownCanonical = $"SocksDeck-Command-v1\n{unknownCommandId:D}\n{nodeId:D}\n1\nhost.shell.exec\n{{}}\n";
             var unknownHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(Encoding.UTF8.GetBytes(unknownCanonical)));
             var unknownCommand = versionCommand with
             {
