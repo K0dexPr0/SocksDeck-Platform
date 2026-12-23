@@ -58,6 +58,52 @@ internal static class AgentRuntimeTests
                 "persisted agent key creates a signature accepted by the API verification algorithm");
             CryptographicOperations.ZeroMemory(signatureBytes);
 
+            var pollSigned = AgentRequestSigner.CreateCommandPoll(loadedKey, nodeId);
+            var pollTimestamp = long.Parse(pollSigned.Timestamp, System.Globalization.CultureInfo.InvariantCulture);
+            var pollBodyHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(Array.Empty<byte>()));
+            var agentPollCanonical = AgentRequestSigner.CreateV2CanonicalMessage(nodeId, pollTimestamp,
+                AgentRequestSigner.CommandPollMethod, AgentRequestSigner.CommandPollPath,
+                pollSigned.Nonce, pollBodyHash);
+            var apiPollCanonical = AgentCommandService.CreateCanonicalMessage(nodeId, pollTimestamp,
+                AgentCommandService.PollMethod, AgentCommandService.PollPath, pollSigned.Nonce, pollBodyHash);
+            Check(agentPollCanonical == apiPollCanonical, "agent and API command poll canonicalization match");
+            var pollSignature = DecodeBase64Url(pollSigned.Signature);
+            Check(publicKey.VerifyData(Encoding.UTF8.GetBytes(apiPollCanonical), pollSignature,
+                HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence),
+                "agent command poll signature verifies with the enrolled public key");
+            CryptographicOperations.ZeroMemory(pollSignature);
+
+            var resultBody = Encoding.UTF8.GetBytes("{\\"commandId\\":\\"00000000-0000-0000-0000-000000000001\\"}");
+            var resultSigned = AgentRequestSigner.CreateCommandResult(loadedKey, nodeId, resultBody);
+            var resultTimestamp = long.Parse(resultSigned.Timestamp, System.Globalization.CultureInfo.InvariantCulture);
+            var resultHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(resultBody));
+            var agentResultCanonical = AgentRequestSigner.CreateV2CanonicalMessage(nodeId, resultTimestamp,
+                AgentRequestSigner.CommandResultMethod, AgentRequestSigner.CommandResultPath,
+                resultSigned.Nonce, resultHash);
+            var apiResultCanonical = AgentCommandService.CreateCanonicalMessage(nodeId, resultTimestamp,
+                AgentCommandService.ResultMethod, AgentCommandService.ResultPath, resultSigned.Nonce, resultHash);
+            Check(agentResultCanonical == apiResultCanonical, "agent and API command result canonicalization match");
+            var resultSignature = DecodeBase64Url(resultSigned.Signature);
+            Check(publicKey.VerifyData(Encoding.UTF8.GetBytes(apiResultCanonical), resultSignature,
+                HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence),
+                "agent command result signature verifies with the enrolled public key");
+            CryptographicOperations.ZeroMemory(resultSignature);
+            CryptographicOperations.ZeroMemory(resultBody);
+
+            var journal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
+            var journalCommandId = Guid.NewGuid();
+            var journalPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes("{\\"status\\":\\"ok\\"}"));
+            var journalEntry = new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
+                journalCommandId, new string('A', 43), journalPayload, DateTimeOffset.UtcNow);
+            journal.Store(journalEntry);
+            Check(journal.GetPending().Count == 1 && journal.Find(journalCommandId) is not null,
+                "agent command result is durably journaled before network acknowledgement");
+            var recoveredJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
+            Check(recoveredJournal.Find(journalCommandId) is not null,
+                "unacknowledged command result survives journal reconstruction");
+            recoveredJournal.Remove(journalCommandId);
+            Check(recoveredJournal.GetPending().Count == 0, "acknowledged command result is removed from the durable outbox");
+
             var stateStore = new AgentStateStore(keyStore);
             var expectedState = new AgentState(
                 "https://control.example.test/", nodeId, "agent-test-01",
