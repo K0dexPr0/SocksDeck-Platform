@@ -186,7 +186,8 @@ BEGIN
     IF p_node_id IS NULL OR p_nonce_sha256 IS NULL OR octet_length(p_nonce_sha256) <> 32
        OR p_command_id IS NULL OR p_payload_sha256 IS NULL OR octet_length(p_payload_sha256) <> 32
        OR p_status IS NULL OR p_status NOT IN ('accepted', 'running', 'succeeded', 'failed', 'rejected')
-       OR p_result_code IS NULL OR p_result_code !~ '^[A-Za-z0-9_-]{1,64}       OR p_result_json IS NULL OR jsonb_typeof(p_result_json) <> 'object'
+       OR p_result_code IS NULL OR p_result_code !~ '^[A-Za-z0-9_-]{1,64}$'
+       OR p_result_json IS NULL OR jsonb_typeof(p_result_json) <> 'object'
        OR pg_column_size(p_result_json) > 8192 THEN
         RETURN FALSE;
     END IF;
