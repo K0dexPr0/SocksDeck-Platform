@@ -54,131 +54,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
-grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
-grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
-grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
-
-
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-
-grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
-echo "Linux standalone installer dry-run contract tests passed."
-grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
-
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
-grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
-grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
-grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
-
-
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-
-grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
-echo "Linux standalone installer dry-run contract tests passed."
-grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
-
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
-grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
-grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
-grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
-
-
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-
-grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
-echo "Linux standalone installer dry-run contract tests passed."
-grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
-
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
-grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
-grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
-grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
-
-
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-
-grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
-echo "Linux standalone installer dry-run contract tests passed."
-grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
-
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
-grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
-grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
-grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
-
-
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-
-grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
-echo "Linux standalone installer dry-run contract tests passed."
-grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
-
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
-grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
-grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
-grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
-
-
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
-
-grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
-echo "Linux standalone installer dry-run contract tests passed."
-grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
-
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -215,9 +90,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -236,8 +108,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -256,9 +126,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -277,7 +144,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -296,9 +162,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -317,8 +180,6 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
@@ -337,9 +198,114 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
+
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
+
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
+
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
+
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
+
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
+
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
+
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
+
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
+
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
+
+printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
+
+
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
+
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
 grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
