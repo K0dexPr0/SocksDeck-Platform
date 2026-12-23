@@ -62,7 +62,28 @@ BACKUP="$BACKUPS/$STAMP"
 install -d -o root -g root -m 0700 "$BACKUP"
 cp -a "$PREFIX" "$BACKUP/control-plane"
 cp -a "$STATE/current-version" "$BACKUP/" 2>/dev/null || true
-log "Respaldo creado: $BACKUP"
+log "Respaldando PostgreSQL antes de comprobar migraciones..."
+command -v pg_lsclusters >/dev/null || fail "No se encontró pg_lsclusters; no se tocará la base de datos."
+command -v pg_dump >/dev/null || fail "No se encontró pg_dump; no se tocará la base de datos."
+read -r PG_VERSION PG_CLUSTER PG_PORT PG_STATUS PG_DATA < <(pg_lsclusters --no-header | awk '$4 == "online" { print $1, $2, $3, $4, $6; exit }')
+[[ -n "${PG_PORT:-}" && "${PG_STATUS:-}" == "online" ]] || fail "No hay un clúster PostgreSQL online."
+runuser -u postgres -- pg_dump -p "$PG_PORT" -Fc socksdeck > "$BACKUP/socksdeck-before-update.dump" || fail "Falló el respaldo de PostgreSQL."
+chmod 0600 "$BACKUP/socksdeck-before-update.dump"
+SCHEMA_VERSION="$(cat "$STATE/schema-version" 2>/dev/null || printf '013')"
+[[ "$SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "Versión de esquema local inválida."
+LATEST_MIGRATION="$SCHEMA_VERSION"
+while IFS= read -r migration; do
+  number="${migration%%_*}"
+  [[ "$number" =~ ^[0-9]{3}$ ]] || continue
+  (( 10#$number > 10#$SCHEMA_VERSION )) || continue
+  log "Aplicando migración $migration..."
+  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
+    -c 'SET ROLE socksdeck_migrator' -f "$TMP/payload/database/migrations/$migration" || fail "Falló $migration. La versión de la aplicación no se ha sustituido; respaldo DB: $BACKUP/socksdeck-before-update.dump"
+  LATEST_MIGRATION="$number"
+done < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\\n' | sort)
+printf '%s\\n' "$LATEST_MIGRATION" > "$STATE/schema-version.tmp"
+chmod 0644 "$STATE/schema-version.tmp"
+mv "$STATE/schema-version.tmp" "$STATE/schema-version"
 systemctl stop "$SERVICE"
 NEW="$PREFIX.new.$STAMP"
 OLD="$PREFIX.old.$STAMP"
