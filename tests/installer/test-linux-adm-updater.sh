@@ -44,6 +44,10 @@ grep -Fq 'REVOKE ALL ON TABLE public.socksdeck_updater_migrations' "$UPDATER"
 grep -Fq 'DB_SCHEMA_VERSION' "$UPDATER"
 grep -Fq 'marcador local' "$UPDATER"
 grep -Fq 'INSERT INTO public.socksdeck_updater_migrations(version)' "$UPDATER"
+grep -Fq 'CHECK (version ~ '\''^[0-9]{3}'\'' AND length(version) = 3)' "$UPDATER"
+grep -Fq 'number="${migration%%_*}"' "$UPDATER"
+[[ "$(grep -Fc 'CREATE TABLE IF NOT EXISTS public.socksdeck_updater_migrations' "$UPDATER")" -eq 1 ]]
+[[ "$(grep -Fc 'LATEST_MIGRATION="$SCHEMA_VERSION"' "$UPDATER")" -eq 1 ]]
 grep -Fq 'Se recuperó la instalación previa' "$UPDATER"
 grep -Fq 'urlparse' "$UPDATER"
 grep -Fq '014_stage_2e_agent_commands.sql' "$INSTALLER"
