@@ -9,6 +9,7 @@
   let nodes = [];
   let selectedCommandNodeId = null;
   let pendingLifecycle = null;
+  let hostServices = [];
   let proxyUsers = [];
   let proxyStatus = null;
   let protocolClients = [];
