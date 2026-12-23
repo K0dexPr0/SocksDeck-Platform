@@ -89,19 +89,36 @@ runuser -u postgres -- pg_dump -p "$PG_PORT" -Fc socksdeck > "$BACKUP/socksdeck-
 chmod 0600 "$BACKUP/socksdeck-before-update.dump"
 SCHEMA_VERSION="$(cat "$STATE/schema-version" 2>/dev/null || printf '013')"
 [[ "$SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "Versión de esquema local inválida."
-LATEST_MIGRATION="$SCHEMA_VERSION"
-while IFS= read -r migration; do
+# Inventory and validate the complete migration chain before changing PostgreSQL.
+mapfile -t MIGRATIONS < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | sort)
+(("${#MIGRATIONS[@]}" > 0)) || fail "El paquete no contiene migraciones SQL."
+EXPECTED_NEXT=$((10#$SCHEMA_VERSION + 1))
+LATEST_AVAILABLE="$SCHEMA_VERSION"
+for migration in "${MIGRATIONS[@]}"; do
   number="${migration%%_*}"
-  [[ "$number" =~ ^[0-9]{3}$ ]] || continue
+  [[ "$number" =~ ^[0-9]{3}$ ]] || fail "Nombre de migración inválido: $migration"
+  (( 10#$number > 0 )) || fail "Número de migración inválido: $migration"
+  if (( 10#$number > 10#$SCHEMA_VERSION )); then
+    (( 10#$number == EXPECTED_NEXT )) || fail "Cadena de migraciones incompleta: se esperaba $(printf '%03d' "$EXPECTED_NEXT") y se encontró $number. PostgreSQL no ha sido modificado."
+    EXPECTED_NEXT=$((EXPECTED_NEXT + 1))
+    LATEST_AVAILABLE="$number"
+  fi
+done
+LATEST_MIGRATION="$SCHEMA_VERSION"
+for migration in "${MIGRATIONS[@]}"; do
+  number="${migration%%_*}"
   (( 10#$number > 10#$SCHEMA_VERSION )) || continue
   log "Aplicando migración $migration..."
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
-    -c 'SET ROLE socksdeck_migrator' -f "$TMP/payload/database/migrations/$migration" || fail "Falló $migration. La versión de la aplicación no se ha sustituido; respaldo DB: $BACKUP/socksdeck-before-update.dump"
+    -c 'SET ROLE socksdeck_migrator' -f "$TMP/payload/database/migrations/$migration" || fail "Falló $migration. La aplicación no se ha sustituido; la última migración confirmada es $LATEST_MIGRATION. Respaldo DB: $BACKUP/socksdeck-before-update.dump"
+  # Each migration commits independently. Persist its version immediately so a
+  # later migration failure never causes a committed migration to run twice.
+  printf '%s\\n' "$number" > "$STATE/schema-version.tmp"
+  chmod 0644 "$STATE/schema-version.tmp"
+  chown root:root "$STATE/schema-version.tmp"
+  mv -f "$STATE/schema-version.tmp" "$STATE/schema-version"
   LATEST_MIGRATION="$number"
-done < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | sort)
-printf '%s\n' "$LATEST_MIGRATION" > "$STATE/schema-version.tmp"
-chmod 0644 "$STATE/schema-version.tmp"
-mv "$STATE/schema-version.tmp" "$STATE/schema-version"
+done
 systemctl stop "$SERVICE"
 # Use independent random suffixes so stale staging/rollback directories from an
 # interrupted earlier run can never be reused or merged into a later release.
