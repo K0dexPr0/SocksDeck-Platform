@@ -171,10 +171,11 @@ if ($PythonVersion -notmatch '^Python 3\.') {
 }
 
 New-Item -ItemType Directory -Path $OutputDirectory,$WorkRoot -Force | Out-Null
-Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'SocksDeck-*' -ErrorAction SilentlyContinue |
-    Remove-Item -Force
 $ManifestPath = Join-Path $OutputDirectory 'SHA256SUMS.txt'
-if (Test-Path -LiteralPath $ManifestPath) { Remove-Item -LiteralPath $ManifestPath -Force }
+$ExistingPackages = @(Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'SocksDeck-*' -ErrorAction SilentlyContinue)
+if ($ExistingPackages.Count -gt 0 -or (Test-Path -LiteralPath $ManifestPath)) {
+    throw "Output directory already contains release artifacts. Choose a clean directory: $OutputDirectory"
+}
 
 $Artifacts = New-Object System.Collections.Generic.List[string]
 
