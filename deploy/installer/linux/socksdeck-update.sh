@@ -46,12 +46,47 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 [[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
 for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
-[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
-systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no está activo; revisa el servicio antes de actualizar."
 mkdir -p "$STATE" "$BACKUPS"
 chmod 0700 "$STATE" "$BACKUPS"
 exec 9>"$STATE/update.lock"
 flock -n 9 || fail "Ya hay otra actualización en curso."
+
+# Recover an interrupted directory swap before requiring the active app path.
+shopt -s nullglob
+STALE_OLD=( "$PREFIX".old.* )
+shopt -u nullglob
+if (("${#STALE_OLD[@]}" > 1)); then
+  fail "Se encontraron varios directorios rollback antiguos; se requiere recuperación manual: ${STALE_OLD[*]}"
+elif (("${#STALE_OLD[@]}" == 1)); then
+  STALE_OLD_PATH="${STALE_OLD[0]}"
+  [[ -x "$STALE_OLD_PATH/SocksDeck.Api" && -d "$STALE_OLD_PATH/wwwroot" ]] || fail "El directorio rollback interrumpido no parece una instalación válida: $STALE_OLD_PATH"
+  RECOVERY_DIR="$(mktemp -d "$BACKUPS/interrupted.XXXXXX")"
+  chown root:root "$RECOVERY_DIR"
+  chmod 0700 "$RECOVERY_DIR"
+  if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
+    OLD="$STALE_OLD_PATH"
+    mv "$OLD" "$PREFIX" || fail "No se pudo restaurar la instalación previa desde $STALE_OLD_PATH."
+    OLD=""
+    systemctl daemon-reload
+    systemctl start "$SERVICE" || fail "Se restauró el directorio previo, pero el servicio no pudo arrancar."
+    log "Se recuperó la instalación previa tras detectar una interrupción del cambio de directorio."
+  elif curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then
+    mv "$STALE_OLD_PATH" "$RECOVERY_DIR/previous-control-plane"
+    log "Se detectó una instalación activa y saludable; el directorio anterior quedó preservado en $RECOVERY_DIR."
+  else
+    systemctl stop "$SERVICE" || true
+    mv "$PREFIX" "$RECOVERY_DIR/failed-control-plane" || fail "No se pudo preservar el directorio activo no saludable."
+    OLD="$STALE_OLD_PATH"
+    mv "$OLD" "$PREFIX" || fail "No se pudo restaurar el directorio previo desde $STALE_OLD_PATH."
+    OLD=""
+    systemctl daemon-reload
+    systemctl start "$SERVICE" || fail "Se restauró el directorio previo, pero el servicio no pudo arrancar."
+    log "Se restauró la versión previa porque la instalación activa no superó /health/ready."
+  fi
+fi
+
+[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
+systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no está activo; revisa el servicio antes de actualizar."
 TMP="$(mktemp -d /var/tmp/socksdeck-update.XXXXXX)"
 chmod 0700 "$TMP"
 log "Consultando la última versión estable publicada en GitHub..."
