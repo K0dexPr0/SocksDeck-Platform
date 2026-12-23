@@ -59,3 +59,5 @@ grep -Fq 'socksdeck-update.sh' "$INSTALLER"
 grep -Fq 'publish-stable-release' "$WORKFLOW"
 grep -Fq 'SHA256SUMS.txt' "$WORKFLOW"
 echo "SocksDeck ADM updater contract tests passed."
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$INSTALLER"
