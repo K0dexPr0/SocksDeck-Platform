@@ -20,7 +20,7 @@ Usage:
 
 Requirements:
   GitHub CLI (gh), authenticated to a GitHub account that can read the
-  private SocksDeck-Platform repository; curl, tar, sha256sum, and sudo.
+  private SocksDeck-Platform repository; tar, sha256sum, awk, uname, and sudo.
 
 This script downloads the latest stable release, verifies its SHA-256
 manifest, extracts it to a private temporary directory, then invokes
@@ -39,7 +39,7 @@ done
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Dominio FQDN inválido."
 [[ "$EUID" -ne 0 ]] || fail "Ejecuta este bootstrap como usuario normal; el instalador solicitará sudo al final."
-for cmd in gh curl tar sha256sum awk uname sudo; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
+for cmd in gh tar sha256sum awk uname sudo; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
 gh auth status --hostname github.com >/dev/null 2>&1 || fail "Autentica primero gh con una cuenta que tenga acceso al repositorio privado: gh auth login"
 machine="$(uname -m)"
 case "$machine" in
