@@ -285,12 +285,12 @@ The existing domain's DNS and nameserver configuration must not be changed as pa
 
 **License: not yet selected.**
 
-The project license will be chosen after reviewing the licensing terms of the legacy projects and all planned dependencies. Until then, this repository should be treated as private and all rights reserved by their respective owners.
+The project license will be chosen after reviewing the licensing terms of the legacy projects and all planned dependencies. Until then, the repository is publicly readable but the project remains all rights reserved by their respective owners; public visibility does not grant permission to redistribute the code or bundled components.
 
 
 ## Install SocksDeck on a new VPS
 
-> **Distribution warning:** the repository and its GitHub Releases are currently private. The `gh auth` bootstrap below is for maintainer-controlled installations only; it is **not** a customer or beta-tester distribution method. Never give customers a maintainer account, GitHub token, SSH key, or shared `gh` credentials. A separate customer artifact channel with independently verifiable release signatures must be provisioned and tested before external beta onboarding.
+> **Distribution status:** the source repository is public, so the VPS bootstrap can retrieve public GitHub Releases without GitHub CLI or credentials. However, no stable release is currently published. Public source visibility does not make a development branch an installable release. Before external beta onboarding, publish a tested stable release and add an independently verifiable publisher signature; the SHA-256 manifest currently detects corruption but is not a publisher signature.
 
 > **Release gate:** Run this procedure only after the bootstrap has been merged into `main`, a stable `vX.Y.Z` GitHub Release has been published, and the clean-install checks have passed. The installer consumes stable releases only; it does not install from a development branch. The commands below deliberately fetch the bootstrap from `main`, not from this feature branch.
 
@@ -306,21 +306,14 @@ The standalone VPS installation provisions the SocksDeck API and web panel, Post
 2. Point a dedicated DNS name (for example, `panel.example.com`) to the VPS public IP. Do not change your domain's nameservers.
 3. Confirm TCP ports 80 and 443 are reachable for HTTPS certificate issuance. The installer also checks its application/proxy ports before making changes.
 4. Connect over SSH using a non-root sudo-capable account.
-5. Install [GitHub CLI](https://cli.github.com/) and authenticate it with a GitHub account that can read this private repository:
-
-   ```bash
-   gh auth login --hostname github.com
-   gh auth status
-   ```
-
-   The repository is private, so an unauthenticated `curl` download will not work. Do not paste a personal access token into shell history or commit it to a file.
+5. Ensure `curl`, `python3`, `tar`, `sha256sum`, `awk`, `uname` and `sudo` are available. No GitHub account, GitHub CLI or access token is required.
 
 ### 2. Download and run the verified installer
 
 Replace the example domain with the DNS name configured for your VPS. First run the non-destructive preflight:
 
 ```bash
-gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=main' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
+curl --fail --silent --show-error --location https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install-vps.sh -o /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
 ```
 
 If the preflight output is correct, run the installation:
@@ -329,13 +322,13 @@ If the preflight output is correct, run the installation:
 bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
 ```
 
-For a single copy/paste install invocation after GitHub CLI authentication, the download and execution can also be combined:
+For a single copy/paste invocation, the bootstrap can also be downloaded and run directly:
 
 ```bash
-gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=main' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
+curl --fail --silent --show-error --location https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install-vps.sh -o /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
 ```
 
-The bootstrap runs as your normal user, downloads the latest stable release through your authenticated GitHub CLI session, verifies the control-plane package against `SHA256SUMS.txt`, extracts it to a private temporary directory, and only then invokes the installer with `sudo`. It automatically selects the x64 or ARM64 package. The installer prompts/validates prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
+The bootstrap runs as your normal user, downloads the latest public stable release with `curl`, validates the release metadata and asset URLs, verifies the control-plane package against `SHA256SUMS.txt`, rejects unsafe archive paths, extracts it to a private temporary directory, and only then invokes the installer with `sudo`. It automatically selects the x64 or ARM64 package. The SHA-256 manifest is downloaded from the same release origin and is an integrity check, not an independent publisher signature. The installer checks prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
 
 ### 3. Open the panel and administer the VPS
 
@@ -363,4 +356,4 @@ The ADM menu provides service status, panel/API update, logs and restart. The up
 - The initial installation does not change firewall rules. Review the provider firewall and host firewall before exposing any proxy listener. Never expose an unauthenticated proxy.
 - The control-plane package and release must exist before this command can install anything. A draft PR or branch build is not an installable stable release.
 - Do not run the installer on a VPS containing production services until its inventory, backup, firewall plan and recovery access have been reviewed.
-- If the repository remains private, the GitHub CLI account used on the VPS must retain read access to the repository and its Releases.
+- The repository is public, but a stable release with the correct control-plane asset and SHA-256 manifest must exist before the bootstrap can install anything.
