@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Project status:</strong> Active implementation · Stage 2E secure agent channel in progress · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
+  <strong>Project status:</strong> Active implementation · Stage 2E secure agent channel in progress · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Public
 </p>
 
 ---
@@ -28,7 +28,7 @@ The existing **SocksDeck BAT** remains a compatibility requirement. Its current 
 
 ## First usable VPS installation
 
-The repository now includes a maintainer-only build and installation path for the standalone VPS ADM. Full installation is the default and includes all bundled proxy engines. Hardware checks are advisory rather than rigid blockers; physical resource limits still apply. Start with [Quickstart — first functional SocksDeck VPS](docs/operations/quickstart-first-vps.md). This builds locally without GitHub Actions or publishing a release. Use a clean disposable VPS for beta validation; do not treat this branch package as a production release.
+The repository includes a local build and standalone installation path for the VPS ADM. Full installation is the default and includes all bundled proxy engines; the Lite profile defers Xray/sing-box. Hardware checks are advisory, but physical resource limits still apply. Start with [Quickstart — first functional SocksDeck VPS](docs/operations/quickstart-first-vps.md). You can build locally without GitHub Actions or publishing a release. The public `install-vps.sh` bootstrap is intended for stable GitHub Releases only; no stable release is currently published, and customer installation must wait for the release and signature gates. Use a clean disposable VPS for validation; do not treat a development-branch package as a production release.
 
 ## Engineering documentation
 
