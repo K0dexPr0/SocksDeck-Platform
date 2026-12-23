@@ -49,7 +49,7 @@ if not trusted_asset(url,name) or not trusted_asset(sums,"SHA256SUMS.txt"):
     raise SystemExit(f"Release incompleta o URL de asset no confiable: {name}.")
 with open(sys.argv[2],"w",encoding="utf-8") as f:
     for k,v in (("TAG",tag),("ASSET",name),("URL",url),("SUMS",sums)):
-        f.write(f"{k}={v}\\n")
+        f.write(f"{k}={v}\n")
 PY
 source "$TMP/release.env"
 CURRENT="$(cat "$STATE/current-version" 2>/dev/null || printf 'unknown')"
