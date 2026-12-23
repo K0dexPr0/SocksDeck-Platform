@@ -309,10 +309,19 @@ internal static class PostgresServiceOperationStoreTests
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT c.relrowsecurity, c.relforcerowsecurity,
-                   EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                            WHERE n.nspname = 'public' AND p.proname = 'socksdeck_claim_agent_command'),
-                   EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                            WHERE n.nspname = 'public' AND p.proname = 'socksdeck_record_agent_command_result')
+                   EXISTS (
+                       SELECT 1 FROM pg_proc p
+                       JOIN pg_namespace n ON n.oid = p.pronamespace
+                       JOIN pg_roles r ON r.oid = p.proowner
+                        WHERE n.nspname = 'public' AND p.proname = 'socksdeck_claim_agent_command'
+                          AND p.prosecdef AND r.rolname = 'socksdeck_agent_authenticator' AND r.rolbypassrls),
+                   EXISTS (
+                       SELECT 1 FROM pg_proc p
+                       JOIN pg_namespace n ON n.oid = p.pronamespace
+                       JOIN pg_roles r ON r.oid = p.proowner
+                        WHERE n.nspname = 'public' AND p.proname = 'socksdeck_record_agent_command_result'
+                          AND p.prosecdef AND r.rolname = 'socksdeck_agent_authenticator' AND r.rolbypassrls),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'UPDATE')
               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = 'public' AND c.relname = 'socksdeck_agent_commands';
             """;
@@ -320,9 +329,10 @@ internal static class PostgresServiceOperationStoreTests
         Check(await reader.ReadAsync(), "Stage 2E agent command table exists after migration 014");
         Check(reader.GetBoolean(0), "agent command table has row-level security enabled");
         Check(reader.GetBoolean(1), "agent command table forces row-level security");
-        Check(reader.GetBoolean(2), "atomic signed agent command claim function exists");
-        Check(reader.GetBoolean(3), "signed agent command result function exists");
-        Console.WriteLine("PostgreSQL migration 014 schema and forced-RLS checks passed.");
+        Check(reader.GetBoolean(2), "command claim is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
+        Check(reader.GetBoolean(3), "command result persistence is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
+        Check(reader.GetBoolean(4), "runtime role cannot directly update agent command rows");
+        Console.WriteLine("PostgreSQL migration 014 schema, forced-RLS and privilege-boundary checks passed.");
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
