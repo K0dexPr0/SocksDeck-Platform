@@ -124,3 +124,10 @@ The existing SocksDeck BAT remains untouched. This stage manages registered agen
 The API login must remain a normal LOGIN role with neither SUPERUSER nor BYPASSRLS. It inherits only the NOLOGIN `socksdeck_runtime` role. The runtime role must also remain NOLOGIN, non-superuser and non-BYPASSRLS. Neither role may own public-schema tables, views, materialized views, foreign tables or sequences. The API login must never be a member of the migration owner or any BYPASSRLS helper role (identity resolver, agent enroller/authenticator, local authenticator, proxy configurator or protocol configurator).
 
 The database readiness query now fails closed if any of those boundaries drift. PostgreSQL integration coverage checks the role attributes, memberships and ownership; it also temporarily applies BYPASSRLS and an authenticator-role membership to the API login and verifies readiness rejects each escalation before restoring the intended role configuration. These integration checks are committed but still require execution against a real PostgreSQL instance.
+
+
+## SECURITY DEFINER temporary-schema hardening
+
+All 15 SECURITY DEFINER functions across migrations 003, 004, 007–010 and 012–014 now pin `search_path` to `pg_catalog, public, pg_temp`. Explicitly placing `pg_temp` last prevents a caller-created temporary relation from shadowing an unqualified application table reference inside a privileged function. The application schema remains non-writable by API/runtime and helper roles; the migration owner is the only role that receives schema CREATE during controlled migrations.
+
+Readiness now rejects any public SECURITY DEFINER function whose stored function configuration does not contain that exact pinned search path. PostgreSQL integration tests inspect all such functions and temporarily create an unsafe SECURITY DEFINER test function to confirm readiness fails closed, then drop it and confirm readiness recovers. These database tests are committed but not yet executed against PostgreSQL.
