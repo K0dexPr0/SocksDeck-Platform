@@ -322,7 +322,7 @@ for migration in "${MIGRATIONS[@]}"; do
     -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
 done
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater
-printf '014\\n' > /var/lib/socksdeck-updater/schema-version
+printf '014\n' > /var/lib/socksdeck-updater/schema-version
 chmod 0644 /var/lib/socksdeck-updater/schema-version
 
 CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=socksdeck_api;Password=$DB_PASSWORD;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt;Timeout=15;Command Timeout=30"
