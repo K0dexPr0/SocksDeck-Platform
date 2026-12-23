@@ -99,6 +99,8 @@ The same manifest can later identify signed agent packages and minimum/maximum c
 
 ## Release gate
 
+The release builder can still create local packages and SHA-256 checksums, but its `-CreateGitHubRelease` publication path now fails closed. This prevents an operator from accidentally publishing a checksum-only stable release while signature verification is absent. Re-enable publication only after the Ed25519 manifest, detached signature, pinned-key verification in both bootstrap and updater, and negative tests are complete.
+
 External beta distribution remains **blocked** until all of the following are true:
 - The artifact-only origin exists and its ownership/access model is approved.
 - The Ed25519 public key is pinned in both bootstrap and updater; private-key custody is documented.
