@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
+using Microsoft.AspNetCore.Identity;
 using SocksDeck.Api.Operations;
+using SocksDeck.Api.Security;
 
 namespace SocksDeck.Api.Tests;
 
@@ -59,6 +61,7 @@ internal static class PostgresServiceOperationStoreTests
         await TenantIsolationTests.RunAsync(factory);
 
         await VerifyLocalOwnerBootstrapAsync(factory);
+        await VerifyLocalAuthenticationServiceAsync(factory);
         await VerifyHostServiceAuditAsync(factory);
         await VerifyProxyCredentialIsolationAsync(factory);
         await VerifyProtocolCredentialIsolationAsync(factory);
@@ -924,6 +927,135 @@ internal static class PostgresServiceOperationStoreTests
             "session validation accepts the correct installation identity and security stamp");
     }
 
+    private static async Task VerifyLocalAuthenticationServiceAsync(TestConnectionFactory factory)
+    {
+        Guid accountId;
+        string email;
+        const string password = "SocksDeck-Integration-Password-42";
+
+        // The SQL bootstrap test creates the sole owner with a deliberately fake
+        // hash. Replace it with a real Identity hash so the application service,
+        // not only the SECURITY DEFINER functions, is exercised end-to-end.
+        var passwordHasher = new PasswordHasher<LocalPasswordSubject>();
+        await using (var seed = await factory.OpenConnectionAsync())
+        {
+            await using var lookup = seed.CreateCommand();
+            lookup.CommandText = """
+                SELECT account_id, email_normalized
+                  FROM socksdeck_local_accounts
+                 LIMIT 1;
+                """;
+            await using var reader = await lookup.ExecuteReaderAsync();
+            Check(await reader.ReadAsync(), "local authentication service fixture exists");
+            accountId = reader.GetGuid(0);
+            email = reader.GetString(1);
+            await reader.DisposeAsync();
+
+            await using var update = seed.CreateCommand();
+            update.CommandText = """
+                UPDATE socksdeck_local_accounts
+                   SET password_hash = @password_hash,
+                       access_failed_count = 0,
+                       lockout_end_at = NULL,
+                       is_enabled = TRUE
+                 WHERE account_id = @account_id;
+                """;
+            update.Parameters.AddWithValue("password_hash",
+                passwordHasher.HashPassword(new LocalPasswordSubject(accountId), password));
+            update.Parameters.AddWithValue("account_id", accountId);
+            Check(await update.ExecuteNonQueryAsync() == 1,
+                "integration fixture receives a real ASP.NET Identity password hash");
+        }
+
+        var service = new LocalAuthenticationService(
+            new ApiRoleConnectionFactory(factory), passwordHasher);
+
+        Check(!await service.IsBootstrapAvailableAsync(),
+            "application service reports one-time owner bootstrap as completed");
+
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            Check(await service.AuthenticateAsync(email, "Incorrect-Password-42") is null,
+                $"incorrect password attempt {attempt} is rejected");
+        }
+
+        await using (var verifyLockout = await factory.OpenConnectionAsync())
+        {
+            await using var command = verifyLockout.CreateCommand();
+            command.CommandText = """
+                SELECT access_failed_count, lockout_end_at
+                  FROM socksdeck_local_accounts
+                 WHERE account_id = @account_id;
+                """;
+            command.Parameters.AddWithValue("account_id", accountId);
+            await using var reader = await command.ExecuteReaderAsync();
+            Check(await reader.ReadAsync(), "local account lockout state is readable to the fixture");
+            Check(reader.GetInt32(0) == 5, "five failed logins are recorded");
+            Check(!reader.IsDBNull(1), "fifth failed login applies a timed lockout");
+        }
+
+        Check(await service.AuthenticateAsync(email, password) is null,
+            "correct password is rejected while account lockout is active");
+
+        // Expire the lockout deterministically instead of sleeping in the test.
+        await using (var clearLockout = await factory.OpenConnectionAsync())
+        {
+            await using var command = clearLockout.CreateCommand();
+            command.CommandText = """
+                UPDATE socksdeck_local_accounts
+                   SET access_failed_count = 0, lockout_end_at = now() - interval '1 second'
+                 WHERE account_id = @account_id;
+                """;
+            command.Parameters.AddWithValue("account_id", accountId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var identity = await service.AuthenticateAsync(email.ToUpperInvariant(), password);
+        Check(identity is not null, "correct password authenticates after lockout expiry");
+        Check(identity!.AccountId == accountId, "authenticated identity is bound to the local account");
+        Check(identity.Subject == accountId.ToString("D"),
+            "authenticated subject is the stable account identifier");
+        Check(identity.Issuer.StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
+            "authenticated issuer is installation-scoped");
+        Check(identity.SecurityStamp != Guid.Empty, "authenticated identity carries a security stamp");
+
+        Check(await service.ValidateSessionAsync(identity.Issuer, identity.Subject,
+                identity.SecurityStamp.ToString("D")),
+            "application service validates the current session security stamp");
+        Check(!await service.ValidateSessionAsync("urn:socksdeck:other-installation",
+                identity.Subject, identity.SecurityStamp.ToString("D")),
+            "application service rejects an issuer from another installation");
+
+        await service.RevokeAllSessionsAsync(accountId);
+        Check(!await service.ValidateSessionAsync(identity.Issuer, identity.Subject,
+                identity.SecurityStamp.ToString("D")),
+            "logout revokes every existing session by rotating the security stamp");
+
+        var reauthenticated = await service.AuthenticateAsync(email, password);
+        Check(reauthenticated is not null,
+            "successful authentication remains possible after session revocation");
+        Check(reauthenticated!.SecurityStamp != identity.SecurityStamp,
+            "new login receives the rotated security stamp");
+
+        await using (var disable = await factory.OpenConnectionAsync())
+        {
+            await using var command = disable.CreateCommand();
+            command.CommandText = """
+                UPDATE socksdeck_local_accounts
+                   SET is_enabled = FALSE
+                 WHERE account_id = @account_id;
+                """;
+            command.Parameters.AddWithValue("account_id", accountId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        Check(await service.AuthenticateAsync(email, password) is null,
+            "disabled local accounts cannot authenticate");
+        Check(!await service.ValidateSessionAsync(reauthenticated.Issuer,
+                reauthenticated.Subject, reauthenticated.SecurityStamp.ToString("D")),
+            "disabled local accounts cannot retain valid sessions");
+    }
+
     private static async Task VerifyHostServiceAuditAsync(TestConnectionFactory factory)
     {
         await using var connection = await factory.OpenConnectionAsync();
@@ -1273,6 +1405,28 @@ internal static class PostgresServiceOperationStoreTests
     private static void Check(bool condition, string description)
     {
         if (!condition) throw new InvalidOperationException($"PostgreSQL integration test failed: {description}.");
+    }
+
+    private sealed class ApiRoleConnectionFactory(ISocksDeckDbConnectionFactory inner)
+        : ISocksDeckDbConnectionFactory
+    {
+        public async Task<System.Data.Common.DbConnection> OpenConnectionAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var connection = await inner.OpenConnectionAsync(cancellationToken);
+            try
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SET ROLE socksdeck_api;";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
     }
 
     private sealed class TestConnectionFactory(string connectionString) : ISocksDeckDbConnectionFactory
