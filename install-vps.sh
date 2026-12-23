@@ -63,7 +63,7 @@ expected="$(awk -v n="$asset" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.tx
 printf '%s  %s\n' "$expected" "$TMP/$asset" | sha256sum --check --status || fail "El checksum no coincide; paquete rechazado."
 mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$asset" --directory "$TMP/payload" --no-same-owner --no-same-permissions
-[[ -x "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" ]] || fail "El paquete no contiene el instalador standalone esperado."
+[[ -f "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" ]] || fail "El paquete no contiene el instalador standalone esperado."
 log "Paquete verificado. Se ejecutará el preflight del instalador."
 if [[ "$DRY_RUN" -eq 1 ]]; then
   bash "$TMP/payload/install.sh" --domain "$DOMAIN" --dry-run
