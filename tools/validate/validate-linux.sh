@@ -60,7 +60,7 @@ dotnet run --project tests/SocksDeck.Api.Tests/SocksDeck.Api.Tests.csproj --conf
 
 echo "SocksDeck Linux local validation completed successfully."
 if [[ -n "${SOCKSDECK_TEST_POSTGRES:-}" ]]; then
-  echo "PostgreSQL integration tests were included because SOCKSDECK_TEST_POSTGRES is set."
+  echo "PostgreSQL integration suite was enabled (includes migrations 001-014 and forced-RLS/function checks)."
 else
-  echo "PostgreSQL integration tests were not enabled; set SOCKSDECK_TEST_POSTGRES to run them."
+  echo "PostgreSQL integration suite skipped; set SOCKSDECK_TEST_POSTGRES to run migrations 001-014 and database checks."
 fi
