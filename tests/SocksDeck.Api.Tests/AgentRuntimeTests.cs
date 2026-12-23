@@ -160,6 +160,16 @@ internal static class AgentRuntimeTests
             Check(tamperedCommandRejected,
                 "agent rejects a command whose operation no longer matches the server-issued canonical payload hash");
 
+            var tamperedSequenceRejected = false;
+            try
+            {
+                _ = executor.ExecuteAsync(versionCommand with { SequenceNumber = 2 }, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+            }
+            catch (InvalidDataException) { tamperedSequenceRejected = true; }
+            Check(tamperedSequenceRejected,
+                "agent rejects a command whose sequence no longer matches the server-issued canonical payload hash");
+
             var unknownCommandId = Guid.NewGuid();
             var unknownCanonical = $"SocksDeck-Command-v1\n{unknownCommandId:D}\n{nodeId:D}\n1\nhost.shell.exec\n{{}}\n";
             var unknownHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(Encoding.UTF8.GetBytes(unknownCanonical)));
