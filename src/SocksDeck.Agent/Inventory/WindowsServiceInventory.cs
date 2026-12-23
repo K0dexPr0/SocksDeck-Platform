@@ -88,7 +88,7 @@ public static class WindowsServiceInventory
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumServicesStatusEx(
         IntPtr serviceManager, int infoLevel, uint serviceType, uint serviceState,
-        IntPtr services, int bufferSize, out uint bytesNeeded, out uint servicesReturned,
+        IntPtr services, int bufferSize, out _, out uint servicesReturned,
         ref uint resumeHandle, string? groupName);
 
     [DllImport("advapi32.dll", SetLastError = true)]
