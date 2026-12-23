@@ -43,6 +43,7 @@ The Stage 0 architecture and security baseline is documented here:
 - [Stage 1U–1V agent and control-plane installation](docs/operations/stage-1v-control-plane-installation.md)
 - [Stage 2E secure remote agent command channel](docs/architecture/stage-2e-secure-agent-command-channel.md)
 - [ADM VPS self-update and rollback](docs/operations/adm-self-update.md)
+- [Customer-safe signed release distribution (design proposal)](docs/architecture/customer-release-distribution.md)
 - [Local release build and packaging without GitHub Actions](docs/operations/local-release-build.md)
 - [Run SocksDeck validation locally on Windows and Linux](docs/operations/local-release-build.md#run-validation-locally)
 - [Stage 1W signed node telemetry](docs/security/stage-1w-node-telemetry.md)
