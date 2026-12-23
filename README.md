@@ -285,6 +285,8 @@ The project license will be chosen after reviewing the licensing terms of the le
 
 ## Install SocksDeck on a new VPS
 
+> **Distribution warning:** the repository and its GitHub Releases are currently private. The `gh auth` bootstrap below is for maintainer-controlled installations only; it is **not** a customer or beta-tester distribution method. Never give customers a maintainer account, GitHub token, SSH key, or shared `gh` credentials. A separate customer artifact channel with independently verifiable release signatures must be provisioned and tested before external beta onboarding.
+
 > **Release gate:** Run this procedure only after the bootstrap has been merged into `main`, a stable `vX.Y.Z` GitHub Release has been published, and the clean-install checks have passed. The installer consumes stable releases only; it does not install from a development branch. The commands below deliberately fetch the bootstrap from `main`, not from this feature branch.
 
 Bootstrap source: [`install-vps.sh`](install-vps.sh).
