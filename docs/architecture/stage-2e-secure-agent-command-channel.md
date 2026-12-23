@@ -1,6 +1,6 @@
 # Stage 2E — secure remote agent command channel
 
-**Status:** Stage 2E.1 implementation in progress; not production-enabled. Database and API contracts are present in this branch; agent polling/journaling and tenant command creation UI are not yet implemented or validated.
+**Status:** Stage 2E.1–2E.3 implementation in progress; not production-enabled. Server queue, signed Linux/Windows agent polling, durable result outbox and initial tenant dashboard command UX are present; PostgreSQL concurrency and full end-to-end validation remain outstanding.
 **Parent:** Stage 2D, branch stage-2d-xray-singbox-engines.
 
 ## Goal
@@ -86,10 +86,12 @@ The current branch adds the first end-to-end read-only agent command slice:
 - Expired leases can be reclaimed before command expiry; expired commands become terminal and cannot be claimed.
 - Result transitions are constrained to forward-only states and bound to node ID, command ID and the stored command payload hash.
 - `GET /api/v1/agent/commands/next` and `POST /api/v1/agent/commands/result` require canonical P-256 signatures, 60-second clock skew, unique nonces and strict body binding.
+- `GET /api/v1/tenant/nodes/{nodeId}/commands` exposes only the active tenant's bounded command history; the panel can enqueue health, service inventory and version queries and refreshes results automatically.
+- Terminal result retries are idempotent when the original database commit succeeded but its HTTP acknowledgement was lost.
 - Result payloads are capped at 8 KiB and restricted to a small field allowlist. Unknown JSON fields are rejected.
 - The standalone installer preflight now requires migration 014; its dry-run plan advertises migrations 001–014.
 
-The Linux/Windows agent now polls the signed command endpoint every 15 seconds, executes only the three fixed read-only operations, and persists result payloads in an owner-only durable outbox until the API acknowledges them. The Windows service inventory operation currently reports the platform-native systemd inventory as not applicable; native Windows SCM inventory remains a follow-up. The dashboard queue view and PostgreSQL concurrency tests remain outstanding. Do not enable it on a production VPS or merge it until all acceptance gates pass.
+The Linux/Windows agent now polls the signed command endpoint every 15 seconds, executes only the three fixed read-only operations, and persists result payloads in a durable outbox until the API acknowledges them. Linux inventory uses fixed systemd arguments without a shell; Windows inventory uses the read-only Service Control Manager API. The Windows service account can write only the dedicated result journal; private-key and enrollment-state files remain read-only to that account. The tenant dashboard now queues these queries and displays recent command state/results. PostgreSQL concurrency tests, end-to-end failure/restart tests and live Linux/Windows validation remain outstanding. Do not enable it on a production VPS or merge it until all acceptance gates pass.
 
 ## Acceptance gates
 
@@ -105,7 +107,7 @@ The Linux/Windows agent now polls the signed command endpoint every 15 seconds, 
 
 - 2E.1: command envelope, database contracts, signed poll/ack/result endpoints and audit.
 - 2E.2: agent polling, durable journal and read-only health/service inventory on Linux and Windows.
-- 2E.3: dashboard command status and per-node capabilities.
+- 2E.3: initial dashboard command history, status and read-only query controls delivered; per-node capability presentation and richer result detail remain follow-up work.
 - 2E.4: security review and controlled alpha validation.
 - Later stage: explicitly allowlisted service lifecycle operations with confirmation, preflight, backup where relevant, health check and rollback.
 
