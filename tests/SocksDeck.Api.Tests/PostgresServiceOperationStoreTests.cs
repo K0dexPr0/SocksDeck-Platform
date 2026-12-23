@@ -26,6 +26,7 @@ internal static class PostgresServiceOperationStoreTests
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
                 "PostgreSQL readiness confirms migrations and isolated resolver-role ownership");
         }
+        await VerifyReadinessRejectsPrivilegedApiRoleAsync(factory);
 
         var approvals = new PostgresServiceOperationApprovalStore(factory);
         var audit = new PostgresServiceOperationAuditWriter(factory);
@@ -308,6 +309,47 @@ internal static class PostgresServiceOperationStoreTests
             agentCommandsCommand.CommandText = commandText;
             await agentCommandsCommand.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task VerifyReadinessRejectsPrivilegedApiRoleAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        try
+        {
+            await using (var elevate = connection.CreateCommand())
+            {
+                elevate.CommandText = "ALTER ROLE socksdeck_api BYPASSRLS;";
+                await elevate.ExecuteNonQueryAsync();
+            }
+            Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+                "PostgreSQL readiness rejects an API login with BYPASSRLS");
+        }
+        finally
+        {
+            await using var restore = connection.CreateCommand();
+            restore.CommandText = "ALTER ROLE socksdeck_api NOBYPASSRLS;";
+            await restore.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await using (var grant = connection.CreateCommand())
+            {
+                grant.CommandText = "GRANT socksdeck_agent_authenticator TO socksdeck_api;";
+                await grant.ExecuteNonQueryAsync();
+            }
+            Check(!await PostgresSchemaReadiness.IsReadyAsync(connection),
+                "PostgreSQL readiness rejects API membership in the BYPASSRLS agent authenticator role");
+        }
+        finally
+        {
+            await using var revoke = connection.CreateCommand();
+            revoke.CommandText = "REVOKE socksdeck_agent_authenticator FROM socksdeck_api;";
+            await revoke.ExecuteNonQueryAsync();
+        }
+
+        Check(await PostgresSchemaReadiness.IsReadyAsync(connection),
+            "PostgreSQL readiness recovers after privileged API role grants are removed");
     }
 
     private static async Task VerifyRuntimeRoleBoundaryAsync(TestConnectionFactory factory)
