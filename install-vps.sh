@@ -116,21 +116,30 @@ EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.tx
 [[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
 printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum no coincide; paquete rechazado."
 
-# Reject unsafe archive paths and links before extraction.
+# First-pass validation runs before extraction; reject unsafe paths, links and special files.
 python3 - "$TMP/$ASSET" <<'PY'
 import pathlib, sys, tarfile
 with tarfile.open(sys.argv[1], "r:gz") as archive:
-    for member in archive.getmembers():
-        path = pathlib.PurePosixPath(member.name)
-        if path.is_absolute() or ".." in path.parts:
-            raise SystemExit(f"Ruta insegura en el paquete: {member.name}")
+    seen=set()
+    total=0
+    for index, member in enumerate(archive, start=1):
+        path=pathlib.PurePosixPath(member.name)
+        if index > 100000 or path.is_absolute() or ".." in path.parts:
+            raise SystemExit(f"Unsafe archive entry: {member.name}")
+        normalized=str(path)
+        if normalized in ("", ".") or normalized in seen:
+            raise SystemExit(f"Duplicate or empty archive path: {member.name}")
+        seen.add(normalized)
         if not (member.isfile() or member.isdir()):
-            raise SystemExit(f"Tipo de archivo no permitido en el paquete: {member.name}")
+            raise SystemExit(f"Unsupported archive entry type: {member.name}")
+        total += member.size
+        if member.size < 0 or total > 8 * 1024 * 1024 * 1024:
+            raise SystemExit("Archive expansion limit exceeded")
 PY
 
 mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
-[[ -f "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" ]] || fail "El paquete no contiene el instalador standalone esperado."
+[[ -f "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" && -f "$TMP/payload/deploy/installer/linux/verify-release-archive.py" ]] || fail "El paquete no contiene los componentes esperados del instalador."
 
 log "Paquete $TAG descargado y verificado. Se ejecutará el preflight del instalador."
 if [[ "$DRY_RUN" -eq 1 ]]; then
