@@ -56,7 +56,10 @@ cat > "$SOCKSDECK_FIXTURE/payload/install.sh" <<'INSTALLER'
 printf '%s\n' "$@" > "$SOCKSDECK_TEST_LOG"
 INSTALLER
 : > "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux/install-standalone.sh"
-printf '#!/usr/bin/env python3\\nraise SystemExit(0)\\n' > "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux/verify-release-archive.py"
+cat > "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux/verify-release-archive.py" <<'VERIFIER'
+#!/usr/bin/env python3
+raise SystemExit(0)
+VERIFIER
 tar -czf "$SOCKSDECK_FIXTURE/SocksDeck-ControlPlane-linux-x64.tar.gz" -C "$SOCKSDECK_FIXTURE/payload" .
 hash="$(sha256sum "$SOCKSDECK_FIXTURE/SocksDeck-ControlPlane-linux-x64.tar.gz" | awk '{print $1}')"
 printf '%s  %s\n' "$hash" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$SOCKSDECK_FIXTURE/SHA256SUMS.txt"
