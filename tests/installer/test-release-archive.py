@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Regression tests for the release archive validator."""
+import importlib.util
 import io
 import pathlib
-import subprocess
-import sys
 import tarfile
 import tempfile
 
 validator = pathlib.Path(__file__).resolve().parents[2] / "deploy/installer/linux/verify-release-archive.py"
+spec = importlib.util.spec_from_file_location("verify_release_archive", validator)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
 
 
 def make_archive(path: pathlib.Path, entries):
@@ -33,26 +35,31 @@ def make_archive(path: pathlib.Path, entries):
                 archive.addfile(info)
 
 
-def accepted(path: pathlib.Path, expected: bool):
-    result = subprocess.run([sys.executable, str(validator), str(path)], capture_output=True, text=True)
-    if (result.returncode == 0) != expected:
-        raise AssertionError(f"{path.name}: expected accepted={expected}, exit={result.returncode}, stderr={result.stderr}")
+def assert_accepted(path: pathlib.Path, expected: bool, **limits):
+    try:
+        module.validate_archive(path, **limits)
+        accepted = True
+    except (OSError, tarfile.TarError, ValueError):
+        accepted = False
+    if accepted != expected:
+        raise AssertionError(f"{path.name}: expected accepted={expected}, got {accepted}")
 
 
 with tempfile.TemporaryDirectory(prefix="socksdeck-archive-test-") as directory:
     root = pathlib.Path(directory)
     cases = [
-        ("valid.tar.gz", [("package/", "dir", 0), ("package/app.dll", "file", 4)], True),
-        ("traversal.tar.gz", [("../escape", "file", 1)], False),
-        ("absolute.tar.gz", [("/etc/evil", "file", 1)], False),
-        ("symlink.tar.gz", [("package/link", "symlink", 0)], False),
-        ("hardlink.tar.gz", [("package/link", "hardlink", 0)], False),
-        ("duplicate.tar.gz", [("package/file", "file", 1), ("package/file", "file", 1)], False),
-        ("oversized.tar.gz", [("large.bin", "file", 8 * 1024 * 1024 * 1024 + 1)], False),
+        ("valid.tar.gz", [("package/", "dir", 0), ("package/app.dll", "file", 4)], True, {}),
+        ("traversal.tar.gz", [("../escape", "file", 1)], False, {}),
+        ("absolute.tar.gz", [("/etc/evil", "file", 1)], False, {}),
+        ("symlink.tar.gz", [("package/link", "symlink", 0)], False, {}),
+        ("hardlink.tar.gz", [("package/link", "hardlink", 0)], False, {}),
+        ("duplicate.tar.gz", [("package/file", "file", 1), ("package/file", "file", 1)], False, {}),
+        ("oversized.tar.gz", [("large.bin", "file", 5)], False, {"max_uncompressed_bytes": 4}),
+        ("too-many.tar.gz", [("one", "file", 1), ("two", "file", 1)], False, {"max_members": 1}),
     ]
-    for name, entries, expected in cases:
+    for name, entries, expected, limits in cases:
         archive = root / name
         make_archive(archive, entries)
-        accepted(archive, expected)
+        assert_accepted(archive, expected, **limits)
 
 print("SocksDeck release archive validation tests passed.")
