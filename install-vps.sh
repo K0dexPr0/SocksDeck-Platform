@@ -159,8 +159,8 @@ with tarfile.open(sys.argv[1], "r:gz") as archive:
             raise SystemExit(f"Archive file conflicts with an existing child path: {normalized}")
         seen[normalized] = "file" if member.isfile() else "dir"
         total += member.size
-        if member.size < 0 or total > 8 * 1024 * 1024 * 1024:
-            raise SystemExit("Archive expansion limit exceeded")
+        if member.size < 0 or total > 2 * 1024 * 1024 * 1024:
+            raise SystemExit("Archive expansion limit exceeded (2 GiB)")
 PY
 
 mkdir "$TMP/payload"
