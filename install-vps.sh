@@ -120,7 +120,7 @@ printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail
 python3 - "$TMP/$ASSET" <<'PY'
 import pathlib, sys, tarfile
 with tarfile.open(sys.argv[1], "r:gz") as archive:
-    seen=set()
+    seen={}
     total=0
     for index, member in enumerate(archive, start=1):
         path=pathlib.PurePosixPath(member.name)
@@ -129,9 +129,17 @@ with tarfile.open(sys.argv[1], "r:gz") as archive:
         normalized=str(path)
         if member.name == "" or normalized in seen:
             raise SystemExit(f"Duplicate or empty archive path: {member.name}")
-        seen.add(normalized)
         if not (member.isfile() or member.isdir()):
             raise SystemExit(f"Unsupported archive entry type: {member.name}")
+        if normalized in ("", ".") and not member.isdir():
+            raise SystemExit("Archive root entry must be a directory")
+        for parent in path.parents:
+            parent_name=str(parent)
+            if parent_name in seen and seen[parent_name] == "file":
+                raise SystemExit(f"Archive file is used as a parent directory: {parent_name}")
+        if member.isfile() and any(existing.startswith(normalized + "/") for existing in seen):
+            raise SystemExit(f"Archive file conflicts with an existing child path: {normalized}")
+        seen[normalized] = "file" if member.isfile() else "dir"
         total += member.size
         if member.size < 0 or total > 8 * 1024 * 1024 * 1024:
             raise SystemExit("Archive expansion limit exceeded")
