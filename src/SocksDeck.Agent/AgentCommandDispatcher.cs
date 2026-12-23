@@ -285,7 +285,7 @@ public static class AgentCommandDispatcher
         Console.WriteLine("  SocksDeck.Agent status");
         Console.WriteLine("  SocksDeck.Agent run");
         Console.WriteLine();
-        Console.WriteLine("The agent currently performs signed heartbeats only. It does not execute remote commands.");
+        Console.WriteLine("The agent sends signed heartbeats and polls a fixed allowlist of read-only remote operations. It never executes shell, PowerShell or caller-supplied commands.");
     }
 
     private sealed record EnrollmentResponse(Guid NodeId, string Status, string Message);

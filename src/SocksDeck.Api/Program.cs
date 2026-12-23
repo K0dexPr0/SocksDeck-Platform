@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
 using System.Net;
 using SocksDeck.Api.Inventory;
 using SocksDeck.Api.Operations;
@@ -21,12 +23,51 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardLimit = 1;
 });
 builder.Services.AddSingleton<HostInventoryService>();
+builder.Services.AddScoped<AgentCommandService>();
+builder.Services.AddScoped<AgentCommandQueueStore>();
 builder.Services.AddSocksDeckPostgresPersistence(builder.Configuration);
 builder.Services.AddSocksDeckAuthentication(builder.Configuration);
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("SocksDeck");
+var dataProtectionKeysDirectory = builder.Configuration["SocksDeck:DataProtection:KeysDirectory"];
+if (!string.IsNullOrWhiteSpace(dataProtectionKeysDirectory))
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysDirectory));
+}
 builder.Services.AddSocksDeckTenantAuthorization();
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-SocksDeck-CSRF";
+    options.Cookie.Name = "__Host-SocksDeck.AntiForgery";
+    options.Cookie.Path = "/";
+    options.Cookie.Domain = null;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("local-auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.AddPolicy("host-operations", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.AddPolicy("agent-enrollment", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -43,6 +84,17 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 300,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("agent-command", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
@@ -93,6 +145,30 @@ app.UseStaticFiles();
 if (authentication.Configured)
 {
     app.UseAuthentication();
+    app.Use(async (context, next) =>
+    {
+        var method = context.Request.Method;
+        var isUnsafe = HttpMethods.IsPost(method) || HttpMethods.IsPut(method) ||
+            HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+        var hasLocalSessionCookie = context.Request.Cookies.ContainsKey("__Host-SocksDeck.Session");
+        var localAuthExempt = context.Request.Path.StartsWithSegments("/api/v1/local-auth/bootstrap") ||
+            context.Request.Path.StartsWithSegments("/api/v1/local-auth/login");
+        if (isUnsafe && hasLocalSessionCookie && !localAuthExempt)
+        {
+            try
+            {
+                await context.RequestServices.GetRequiredService<IAntiforgery>()
+                    .ValidateRequestAsync(context);
+            }
+            catch (AntiforgeryValidationException)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new { error = "csrf_validation_failed" });
+                return;
+            }
+        }
+        await next();
+    });
     if (persistence.Configured)
         app.UseMiddleware<TenantContextMiddleware>();
     app.UseAuthorization();
@@ -168,6 +244,7 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
     return Results.Ok(new
     {
         oidcConfigured = configured,
+        localAuthEnabled = persistence.Configured,
         authority = configured ? authorityUri!.AbsoluteUri : null,
         clientId = configured ? clientId : null,
         scope = configured ? scope : null,
@@ -179,6 +256,9 @@ app.MapGet("/app-config.json", (IConfiguration configuration, HttpContext httpCo
 
 if (persistence.Configured)
 {
+    app.MapLocalAuthenticationEndpoints();
+    app.MapHostServiceEndpoints();
+
     app.MapPost("/api/v1/agent/telemetry", async (
         AgentTelemetryService telemetry,
         HttpContext httpContext,
@@ -422,10 +502,123 @@ else
         .WithName("AgentHeartbeatUnavailable").WithTags("Agent");
 }
 
+if (persistence.Configured)
+{
+    app.MapGet(AgentCommandService.PollPath, async (
+        AgentCommandService commands,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+        if (httpContext.Request.QueryString.HasValue)
+            return Results.BadRequest(new { error = "agent_command_query_not_allowed" });
+        if (httpContext.Request.ContentLength.GetValueOrDefault() > 0 ||
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers.TransferEncoding))
+            return Results.BadRequest(new { error = "agent_command_poll_body_not_allowed" });
+        var pollBodyProbe = new byte[1];
+        if (await httpContext.Request.Body.ReadAsync(pollBodyProbe.AsMemory(), cancellationToken) != 0)
+            return Results.BadRequest(new { error = "agent_command_poll_body_not_allowed" });
+
+        var headers = new AgentCommandHeaders(
+            httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Nonce"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
+        try
+        {
+            var command = await commands.TryClaimAsync(headers, cancellationToken);
+            return command is null ? Results.NoContent() : Results.Json(command);
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-command")
+    .WithName("PollAgentCommand").WithTags("Agent");
+
+    app.MapPost(AgentCommandService.ResultPath, async (
+        AgentCommandService commands,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        httpContext.Response.Headers["Pragma"] = "no-cache";
+        var mediaType = httpContext.Request.ContentType?.Split(';', 2)[0].Trim();
+        if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(httpContext.Request.Headers["Content-Encoding"]))
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        if (httpContext.Request.ContentLength.GetValueOrDefault() > AgentCommandService.MaximumResultBytes)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        await using var body = new MemoryStream();
+        var buffer = new byte[2048];
+        while (true)
+        {
+            var read = await httpContext.Request.Body.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0) break;
+            if (body.Length + read > AgentCommandService.MaximumResultBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            await body.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        var headers = new AgentCommandHeaders(
+            httpContext.Request.Headers["X-SocksDeck-Node-Id"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Timestamp"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Nonce"].ToString(),
+            httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
+        try
+        {
+            var outcome = await commands.TryRecordResultAsync(headers, body.ToArray(), cancellationToken);
+            if (outcome == AgentCommandResultOutcome.Accepted) return Results.NoContent();
+            if (outcome == AgentCommandResultOutcome.Conflict)
+                return Results.Conflict(new { error = "agent_command_result_conflict" });
+            return Results.Unauthorized();
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_result_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_result_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("agent-command")
+    .WithName("ReportAgentCommandResult").WithTags("Agent");
+}
+else
+{
+    app.MapGet(AgentCommandService.PollPath, () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous().RequireRateLimiting("agent-command")
+        .WithName("PollAgentCommandUnavailable").WithTags("Agent");
+    app.MapPost(AgentCommandService.ResultPath, () =>
+        Results.Json(new { status = "unavailable", reason = "database_not_configured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable))
+        .AllowAnonymous().RequireRateLimiting("agent-command")
+        .WithName("ReportAgentCommandResultUnavailable").WithTags("Agent");
+}
+
 if (authentication.Configured && persistence.Configured)
 {
     var tenantApi = app.MapGroup("/api/v1/tenant")
         .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.ReadPolicyName);
+
+    tenantApi.MapThreeProxyEndpoints();
+    tenantApi.MapProtocolEngineEndpoints();
 
     tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
     {
@@ -435,6 +628,77 @@ if (authentication.Configured && persistence.Configured)
         role = tenant.Membership.Role
     }))
     .WithName("GetCurrentTenantContext").WithTags("Tenant");
+
+    tenantApi.MapGet("/nodes/{nodeId:guid}/commands", async (
+        Guid nodeId,
+        TenantRequestContext tenant,
+        AgentCommandQueueStore commandQueue,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            return Results.Ok(await commandQueue.ListAsync(tenant.DatabaseSession, nodeId, 50, cancellationToken));
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_history_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_history_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .WithName("ListAgentCommands").WithTags("Agent");
+
+    tenantApi.MapPost("/nodes/{nodeId:guid}/commands", async (
+        Guid nodeId,
+        EnqueueAgentCommandRequest request,
+        TenantRequestContext tenant,
+        AgentCommandQueueStore commandQueue,
+        TenantMembershipResolver resolver,
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken) =>
+    {
+        var issuer = principal.FindFirst("iss")?.Value;
+        var subject = principal.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject))
+            return Results.Unauthorized();
+        try
+        {
+            var actorId = await resolver.ResolveIdentityIdAsync(
+                tenant.DatabaseSession, issuer, subject, cancellationToken);
+            var result = await commandQueue.EnqueueAsync(
+                tenant.DatabaseSession, actorId, nodeId, request, cancellationToken);
+            await tenant.DatabaseSession.CommitAsync(cancellationToken);
+            return Results.Ok(result);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound(new { error = "node_not_found" });
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "invalid_agent_command_request" });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Conflict(new { error = "agent_command_conflict" });
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return Results.Json(new { error = "agent_command_queue_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TimeoutException)
+        {
+            return Results.Json(new { error = "agent_command_queue_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    })
+    .RequireAuthorization(TenantAuthorizationServiceCollectionExtensions.OperatePolicyName)
+    .WithName("QueueAgentCommand").WithTags("Agent");
 
     tenantApi.MapGet("/nodes", async (
         TenantRequestContext tenant,
