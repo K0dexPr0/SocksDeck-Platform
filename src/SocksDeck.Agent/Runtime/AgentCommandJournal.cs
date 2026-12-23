@@ -38,9 +38,7 @@ public sealed class AgentCommandJournal
     public void Store(PendingAgentCommandResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        if (result.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(result.PayloadSha256) ||
-            !IsCanonicalSha256(result.PayloadSha256) || string.IsNullOrWhiteSpace(result.ResultPayloadBase64) ||
-            result.ResultPayloadBase64.Length > 12 * 1024)
+        if (!IsValidEntry(result))
             throw new ArgumentException("Command outbox entry is invalid.", nameof(result));
         lock (_gate)
         {
@@ -70,9 +68,7 @@ public sealed class AgentCommandJournal
             var items = JsonSerializer.Deserialize<List<PendingAgentCommandResult>>(bytes, JsonOptions)
                 ?? throw new InvalidDataException("Agent command outbox is invalid.");
             if (items.Count > MaximumPendingResults ||
-                items.Any(item => item.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(item.PayloadSha256) ||
-                    !IsCanonicalSha256(item.PayloadSha256) || string.IsNullOrWhiteSpace(item.ResultPayloadBase64) ||
-                    item.ResultPayloadBase64.Length > 12 * 1024) ||
+                items.Any(item => !IsValidEntry(item)) ||
                 items.Select(item => item.CommandId).Distinct().Count() != items.Count)
                 throw new InvalidDataException("Agent command outbox failed integrity validation.");
             return items;
@@ -84,6 +80,40 @@ public sealed class AgentCommandJournal
         finally
         {
             CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private static bool IsValidEntry(PendingAgentCommandResult? item)
+    {
+        if (item is null || item.CommandId == Guid.Empty || item.CreatedAt == default ||
+            !IsCanonicalSha256(item.PayloadSha256) ||
+            string.IsNullOrWhiteSpace(item.ResultPayloadBase64) || item.ResultPayloadBase64.Length > 12 * 1024)
+            return false;
+
+        byte[]? payload = null;
+        try
+        {
+            payload = Convert.FromBase64String(item.ResultPayloadBase64);
+            if (payload.Length is 0 or > 8 * 1024 ||
+                Convert.ToBase64String(payload) != item.ResultPayloadBase64)
+                return false;
+
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("commandId", out var commandId) &&
+                commandId.ValueKind == JsonValueKind.String &&
+                Guid.TryParseExact(commandId.GetString(), "D", out var parsedId) &&
+                parsedId == item.CommandId &&
+                root.TryGetProperty("payloadSha256", out var payloadHash) &&
+                payloadHash.ValueKind == JsonValueKind.String &&
+                string.Equals(payloadHash.GetString(), item.PayloadSha256, StringComparison.Ordinal);
+        }
+        catch (FormatException) { return false; }
+        catch (JsonException) { return false; }
+        finally
+        {
+            if (payload is not null) CryptographicOperations.ZeroMemory(payload);
         }
     }
 
