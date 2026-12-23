@@ -332,7 +332,30 @@ internal static class PostgresServiceOperationStoreTests
         Check(reader.GetBoolean(2), "command claim is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
         Check(reader.GetBoolean(3), "command result persistence is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
         Check(reader.GetBoolean(4), "runtime role cannot directly update agent command rows");
-        Console.WriteLine("PostgreSQL migration 014 schema, forced-RLS and privilege-boundary checks passed.");
+        await reader.DisposeAsync();
+
+        command.Parameters.Clear();
+        command.CommandText = """
+            SELECT socksdeck_record_agent_command_result(
+                @node_id, decode(repeat('00', 32), 'hex'), @command_id,
+                decode(repeat('11', 32), 'hex'), NULL, 'ok', '{}'::jsonb);
+            """;
+        command.Parameters.AddWithValue("node_id", Guid.NewGuid());
+        command.Parameters.AddWithValue("command_id", Guid.NewGuid());
+        Check(!(bool)(await command.ExecuteScalarAsync() ?? true),
+            "database rejects a null command result status before node lookup");
+
+        command.Parameters.Clear();
+        command.CommandText = """
+            SELECT socksdeck_record_agent_command_result(
+                @node_id, decode(repeat('00', 32), 'hex'), @command_id,
+                decode(repeat('11', 32), 'hex'), 'failed', 'unsafe result code', '{}'::jsonb);
+            """;
+        command.Parameters.AddWithValue("node_id", Guid.NewGuid());
+        command.Parameters.AddWithValue("command_id", Guid.NewGuid());
+        Check(!(bool)(await command.ExecuteScalarAsync() ?? true),
+            "database rejects result codes outside the bounded alphanumeric/underscore/hyphen contract");
+        Console.WriteLine("PostgreSQL migration 014 schema, forced-RLS, privilege-boundary and result-validation checks passed.");
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
