@@ -110,7 +110,7 @@ public sealed class AgentRunner(
             {
                 break;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or CryptographicException or InvalidOperationException or ArgumentException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or CryptographicException or InvalidOperationException or ArgumentException)
             {
                 logger.LogError(exception, "Agent command processing failed safely for node {NodeId}; no arbitrary command was executed.", state.NodeId);
             }
@@ -141,7 +141,7 @@ public sealed class AgentRunner(
 
         var command = await response.Content.ReadFromJsonAsync<AgentCommandEnvelope>(JsonOptions, cancellationToken);
         if (command is null || command.CommandId == Guid.Empty || command.SequenceNumber <= 0 ||
-            command.PayloadSha256.Length != 43 || command.ExpiresAt <= DateTimeOffset.UtcNow)
+            string.IsNullOrWhiteSpace(command.PayloadSha256) || command.PayloadSha256.Length != 43 || command.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             logger.LogWarning("Control plane returned an invalid or expired command envelope for node {NodeId}.", nodeId);
             return true;
