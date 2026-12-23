@@ -5,6 +5,7 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/../../.." && pwd)"
 DOMAIN=""
+PROFILE="lite"
 DRY_RUN=0
 TEMP_DIR=""
 PG_VERSION=""
@@ -21,6 +22,7 @@ Usage:
 
 Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
+  --profile NAME  lite (default, 512 MB) or full (2 GB+ with Xray/sing-box).
   --dry-run       Validate platform, resources and ports without changing the VPS.
   --help          Show this help.
 
@@ -42,6 +44,7 @@ trap cleanup EXIT
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
+    --profile) [[ $# -ge 2 ]] || fail profile_required 64; PROFILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --help|-h) usage; exit 0 ;;
     *) fail "unknown_argument:$1" 64 ;;
@@ -51,6 +54,7 @@ done
 if [[ -z "$DOMAIN" && "$DRY_RUN" -eq 0 && -t 0 ]]; then
   read -r -p "Dominio DNS público para el panel (ej. panel.example.com): " DOMAIN
 fi
+[[ "$PROFILE" == "lite" || "$PROFILE" == "full" ]] || fail "profile_must_be_lite_or_full" 64
 [[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain_or_interactive_prompt" 64
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
@@ -74,7 +78,7 @@ printf '%s\n' "$PLATFORM_OUTPUT" | grep -Eq '^validation_candidate=true$' || fai
 DISTRO="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^distro_id=//p')"
 case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debian_and_ubuntu_only" 2 ;; esac
 
-RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
+RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
 PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128 tcp:8443 tcp:8388 udp:8388)" || fail "required_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
@@ -193,7 +197,9 @@ THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
 dpkg --compare-versions "$THREEPROXY_VERSION" ge "1.0.6" || \
   fail "3proxy_1.0.6_or_newer_required_for_BLAKE2b_password_hashes" 3
 ARCH="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
-bash "$SCRIPT_DIR/install-protocol-engines.sh" "$ARCH"
+if [[ "$PROFILE" == "full" ]]; then
+  bash "$SCRIPT_DIR/install-protocol-engines.sh" "$ARCH"
+fi
 
 THREEPROXY_BIN="$(command -v 3proxy || true)"
 THREEPROXY_CRYPT="$(command -v 3proxy_crypt || true)"
@@ -266,6 +272,23 @@ set_pg_setting ssl_key_file "'$PG_DATA/socksdeck-server.key'" "$PG_CONF"
 set_pg_setting ssl_min_protocol_version "'TLSv1.2'" "$PG_CONF"
 set_pg_setting password_encryption "'scram-sha-256'" "$PG_CONF"
 set_pg_setting listen_addresses "'127.0.0.1,::1'" "$PG_CONF"
+if [[ "$PROFILE" == "lite" ]]; then
+  set_pg_setting shared_buffers "64MB" "$PG_CONF"
+  set_pg_setting effective_cache_size "192MB" "$PG_CONF"
+  set_pg_setting work_mem "2MB" "$PG_CONF"
+  set_pg_setting maintenance_work_mem "16MB" "$PG_CONF"
+  set_pg_setting autovacuum_work_mem "16MB" "$PG_CONF"
+  set_pg_setting max_connections "20" "$PG_CONF"
+  set_pg_setting max_worker_processes "2" "$PG_CONF"
+  set_pg_setting max_parallel_workers "0" "$PG_CONF"
+  set_pg_setting max_parallel_workers_per_gather "0" "$PG_CONF"
+  set_pg_setting max_parallel_maintenance_workers "0" "$PG_CONF"
+  set_pg_setting wal_buffers "4MB" "$PG_CONF"
+  set_pg_setting min_wal_size "80MB" "$PG_CONF"
+  set_pg_setting max_wal_size "256MB" "$PG_CONF"
+  set_pg_setting jit "off" "$PG_CONF"
+  set_pg_setting huge_pages "off" "$PG_CONF"
+fi
 
 if ! grep -q '^# SOCKSDECK LOCAL DATABASE BEGIN$' "$PG_HBA"; then
   {
