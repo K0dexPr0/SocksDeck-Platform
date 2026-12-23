@@ -141,6 +141,8 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
         'docs/operations/stage-2b-host-service-management.md',
         'docs/operations/stage-2c-3proxy-socks-http.md',
         'docs/operations/stage-2d-xray-singbox-engines.md',
+        'docs/operations/adm-self-update.md',
+        'docs/architecture/stage-2e-secure-agent-command-channel.md',
         'docs/security/stage-1w-node-telemetry.md',
         'docs/security/stage-2a-local-auth-bootstrap.md',
         'docs/security/stage-2a-local-auth-service.md',
