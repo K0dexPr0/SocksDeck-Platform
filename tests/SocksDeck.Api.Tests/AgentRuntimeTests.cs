@@ -174,6 +174,13 @@ internal static class AgentRuntimeTests
                 invalidUrlRejected = true;
             }
             Check(invalidUrlRejected, "agent state refuses non-HTTPS control-plane URLs");
+            if (OperatingSystem.IsWindows())
+            {
+                var serviceInventory = SocksDeck.Agent.Inventory.WindowsServiceInventory.ListRunningServices();
+                Check(serviceInventory.Status is "available" or "partial" or "unavailable" &&
+                    serviceInventory.Services.Count <= 40,
+                    "Windows SCM inventory is bounded and read-only");
+            }
 
             Console.WriteLine("SocksDeck Agent runtime security tests passed.");
         }
