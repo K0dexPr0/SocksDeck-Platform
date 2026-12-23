@@ -30,7 +30,7 @@ def validate_archive(
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"unsafe archive path: {member.name!r}")
             normalized = str(path)
-            if normalized in ("", ".") or normalized in seen:
+            if member.name == "" or normalized in seen:
                 raise ValueError(f"empty or duplicate archive path: {member.name!r}")
             seen.add(normalized)
             if not (member.isfile() or member.isdir()):
