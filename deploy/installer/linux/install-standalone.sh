@@ -97,7 +97,7 @@ systemctl is-system-running >/dev/null 2>&1 || {
   [[ "$state" == degraded ]] || fail systemd_not_running 3
 }
 systemctl is-active --quiet postgresql && fail "existing_postgresql_service_active_refusing_to_modify_it" 4
-if dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 'postgresql' 'postgresql-[0-9]*' 'postgresql-common' 2>/dev/null | awk '$1 ~ /^ii/ { found=1 } END { exit !found }'; then
+if dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk '$1 ~ /^ii/ && ($2 == "postgresql" || $2 == "postgresql-common" || $2 ~ /^postgresql-[0-9]+(:.*)?$/) { found=1 } END { exit !found }'; then
   fail "existing_postgresql_packages_detected_refusing_to_reconfigure_them" 4
 fi
 if command -v pg_lsclusters >/dev/null 2>&1; then
