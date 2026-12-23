@@ -38,7 +38,7 @@ printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
-grep -Fq 'set_pg_setting max_connections "20"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "10"' "$STANDALONE"
 grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
 grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
 
