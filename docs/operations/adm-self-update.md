@@ -19,7 +19,7 @@ A stable release is published from a version tag (`vX.Y.Z`) after the local rele
 - `SocksDeck-Agent-win-x64.zip` and `SocksDeck-Agent-win-arm64.zip`
 - `SHA256SUMS.txt` (covers the control-plane and all agent bundles)
 
-The updater chooses the package for the host architecture and verifies its SHA-256 checksum before extracting it. It rejects draft/prerelease releases and incomplete packages.
+The updater chooses the package for the host architecture and verifies its SHA-256 checksum before extracting it. This checksum detects corruption but is not an independent publisher signature: the metadata, package and checksum currently come from the same GitHub release origin. The private repository path is maintainer-only; external beta distribution remains blocked until an independently verifiable signed artifact channel is provisioned. It rejects draft/prerelease releases and incomplete packages.
 
 ## Update transaction
 
@@ -28,12 +28,13 @@ The updater chooses the package for the host architecture and verifies its SHA-2
 3. Verify the release asset checksum.
 4. Validate API binary, panel assets and database migration directory.
 5. Back up the installed application and PostgreSQL database.
-6. Apply only migrations newer than the recorded schema version, in a PostgreSQL transaction.
-7. Stop the API, stage the new package and switch the installation directory.
-8. Restart the API and require `/health/ready` to pass.
-9. If activation or readiness fails, restore the previous application directory and restart it.
+6. Inventory the packaged migrations and reject a missing installed baseline or any gap in the forward migration sequence before changing PostgreSQL.
+7. Apply each newer migration in its own PostgreSQL transaction. After each successful commit, atomically checkpoint the schema version before attempting the next migration, so a later failure cannot cause an already-committed migration to be replayed.
+8. Stop the API, stage the new package in a unique temporary directory and switch the installation directory.
+9. Restart the API and require `/health/ready` to pass.
+10. If activation or readiness fails, restore the previous application directory and restart it.
 
-The updater does not overwrite `/etc/socksdeck/control-plane.env`, PostgreSQL data, Data Protection keys, Caddy configuration, proxy credentials, or node/engine configuration. Database migrations are forward-only; each new migration must be backward-compatible with the immediately preceding application release. A database dump is retained in `/var/backups/socksdeck` for manual recovery.
+The updater does not overwrite `/etc/socksdeck/control-plane.env`, PostgreSQL data, Data Protection keys, Caddy configuration, proxy credentials, or node/engine configuration. Database migrations are forward-only; each new migration must be backward-compatible with the immediately preceding application release. If a later migration fails, earlier committed migrations remain applied and the schema marker records the last successful migration. If application activation/readiness fails, the previous application binary is restored but the database is not downgraded; compatibility of that previous release with the forward-migrated schema is therefore a mandatory release gate. A database dump is retained in `/var/backups/socksdeck` for manual recovery.
 
 ## Version state
 
