@@ -38,5 +38,6 @@ echo "Linux standalone installer dry-run contract tests passed."
 
 grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
 grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
 grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
 grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
