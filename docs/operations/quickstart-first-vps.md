@@ -14,7 +14,7 @@ Este es el camino corto para tener una primera instalación utilizable de SocksD
 - Integración instalada de Xray y sing-box para las funciones de protocolo que expone la versión.
 - CLI ADM para diagnóstico y operaciones locales.
 
-El modo standalone administra la VPS donde está instalado. El control multi-VPS y los agentes Windows/Linux remotos se conectan como siguiente paso; no confundas el primer panel operativo con el producto comercial multiusuario terminado.
+El perfil Lite está diseñado para una VPS pequeña y una carga inicial reducida; no es una promesa de alto rendimiento ni de alta concurrencia. El modo standalone administra la VPS donde está instalado. El control multi-VPS y los agentes Windows/Linux remotos se conectan como siguiente paso; no confundas el primer panel operativo con el producto comercial multiusuario terminado.
 
 ## Requisitos
 
@@ -31,7 +31,8 @@ El modo standalone administra la VPS donde está instalado. El control multi-VPS
 - VPS nueva o limpia, Debian 12/13 o Ubuntu 22.04/24.04/26.04.
 - Arquitectura x86_64 o ARM64.
 - systemd.
-- Como referencia de preflight: 2 vCPU, 2 GiB de RAM disponible y 10 GiB libres.
+- **Perfil Lite:** VPS de 512 MB de RAM, 1 vCPU y 10 GB SSD/NVMe (el preflight exige 480 MiB de RAM total, 256 MiB disponibles y 7 GiB libres en `/`).
+- **Perfil Full:** 2 GiB de RAM disponible, 2 vCPU y 10 GiB libres; incluye Xray y sing-box.
 - Un dominio o subdominio que apunte a la IP pública de la VPS.
 - TCP 80 y 443 permitidos en el firewall del proveedor y en el firewall del sistema.
 
@@ -82,7 +83,7 @@ Comprueba que existen `SocksDeck.Api`, `wwwroot/`, `install.sh`, `database/` y `
 Ejecuta:
 
 ```bash
-sudo bash ./install.sh --domain panel.TU-DOMINIO.com --dry-run
+sudo bash ./install.sh --profile lite --domain panel.TU-DOMINIO.com --dry-run
 ```
 
 Este modo revisa plataforma, recursos, puertos y bundle. No instala paquetes ni modifica servicios.
@@ -94,10 +95,10 @@ Si informa conflictos de puertos, PostgreSQL existente, Caddy existente, 3proxy 
 Solo después de revisar el preflight y confirmar que esta es la VPS destinada a la prueba:
 
 ```bash
-sudo bash ./install.sh --domain panel.TU-DOMINIO.com
+sudo bash ./install.sh --profile lite --domain panel.TU-DOMINIO.com
 ```
 
-El instalador instala y configura los componentes indicados, aplica las migraciones 001–015, configura los servicios y comprueba la disponibilidad del API. No modifica las reglas del firewall ni el DNS.
+El perfil Lite instala y configura el ADM local, PostgreSQL ajustado para poca memoria, Caddy HTTPS y 3proxy (SOCKS5 + HTTP CONNECT); aplica las migraciones 001–015 y comprueba la disponibilidad del API. No instala Xray ni sing-box, no crea swap y no modifica las reglas del firewall ni el DNS. Para solicitar los motores opcionales en una VPS con recursos suficientes, usa `--profile full` (mínimo 2 GiB disponibles y 2 vCPU).
 
 ## Paso 6 — crear el administrador
 
