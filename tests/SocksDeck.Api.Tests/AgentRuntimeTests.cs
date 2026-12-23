@@ -152,8 +152,19 @@ internal static class AgentRuntimeTests
             }
             Check(!capacityJournal.CanAcceptNewCommand && capacityJournal.GetPending().Count == 0,
                 "dead-letter entries count toward the bounded journal capacity even though they are excluded from active delivery");
+            var newCapacityCommandId = Guid.NewGuid();
+            var newCapacityPayload = JsonSerializer.Serialize(new
+            {
+                commandId = newCapacityCommandId.ToString("D"),
+                payloadSha256 = journalPayloadHash,
+                status = "succeeded",
+                resultCode = "ok"
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var newCapacityEntry = new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
+                newCapacityCommandId, journalPayloadHash,
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(newCapacityPayload)), DateTimeOffset.UtcNow);
             var fullJournalRejectedNewEntry = false;
-            try { capacityJournal.Store(journalEntry with { CommandId = Guid.NewGuid() }); }
+            try { capacityJournal.Store(newCapacityEntry); }
             catch (InvalidOperationException) { fullJournalRejectedNewEntry = true; }
             Check(fullJournalRejectedNewEntry,
                 "a full journal containing dead letters refuses new command results instead of dropping quarantined evidence");
