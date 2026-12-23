@@ -7,6 +7,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 export SOCKSDECK_FIXTURE="$TMP"
 export SOCKSDECK_TEST_LOG="$TMP/install.log"
+export SOCKSDECK_SUDO_LOG="$TMP/sudo.log"
 export PATH="$TMP/bin:$PATH"
 
 cat > "$TMP/bin/gh" <<'MOCK_GH'
@@ -55,6 +56,7 @@ MOCK_GH
 cat > "$TMP/bin/sudo" <<'MOCK_SUDO'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+printf "sudo invoked\\n" >> "$SOCKSDECK_SUDO_LOG"
 exec "$@"
 MOCK_SUDO
 chmod 0755 "$TMP/bin/gh" "$TMP/bin/sudo"
@@ -75,12 +77,14 @@ bash "$BOOTSTRAP" --domain panel.example.test --dry-run
 grep -Fxq -- '--domain' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- 'panel.example.test' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- '--dry-run' "$SOCKSDECK_TEST_LOG"
+[[ ! -e "$SOCKSDECK_SUDO_LOG" ]] || { echo "Dry-run unexpectedly invoked sudo." >&2; exit 1; }
 
 # A normal install is delegated through sudo only after checksum verification.
 rm -f "$SOCKSDECK_TEST_LOG"
 bash "$BOOTSTRAP" --domain panel.example.test
 grep -Fxq -- '--domain' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- 'panel.example.test' "$SOCKSDECK_TEST_LOG"
+[[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Expected exactly one sudo invocation for installation." >&2; exit 1; }
 if [[ -e "$SOCKSDECK_TEST_LOG" ]]; then rm -f "$SOCKSDECK_TEST_LOG"; fi
 
 # A tampered package must be rejected before the privileged installer starts.
@@ -93,4 +97,5 @@ fi
   exit 1
 }
 
+[[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Checksum failure reached sudo unexpectedly." >&2; exit 1; }
 echo "SocksDeck VPS bootstrap integration tests passed."
