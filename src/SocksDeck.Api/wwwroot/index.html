@@ -118,6 +118,29 @@
           </div>
         </section>
 
+        <section id="agent-commands-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Comandos remotos</h2>
+              <p id="agent-command-node-label" class="muted">Selecciona un nodo para consultar su historial.</p>
+            </div>
+            <button id="agent-commands-refresh" class="button button-secondary" type="button">Actualizar historial</button>
+          </div>
+          <div id="agent-command-actions" class="row-actions hidden">
+            <button id="agent-command-health" class="button button-secondary" type="button">Salud del equipo</button>
+            <button id="agent-command-services" class="button button-secondary" type="button">Servicios activos</button>
+            <button id="agent-command-version" class="button button-secondary" type="button">Versión del agente</button>
+          </div>
+          <p id="agent-command-note" class="fine-print">Solo se permiten consultas de lectura. No se ejecutan comandos de shell ni PowerShell.</p>
+          <div id="agent-command-history-empty" class="empty-state hidden">Este nodo todavía no tiene comandos registrados.</div>
+          <div class="table-wrap">
+            <table id="agent-command-history-table">
+              <thead><tr><th>Fecha</th><th>Operación</th><th>Estado</th><th>Resultado</th><th>Vencimiento</th></tr></thead>
+              <tbody id="agent-command-history-body"></tbody>
+            </table>
+          </div>
+        </section>
+
         <section id="enrollment-card" class="content-card enrollment-card hidden">
           <div class="section-heading">
             <div>
