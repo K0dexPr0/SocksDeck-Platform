@@ -8,6 +8,7 @@ CONFIG="/etc/socksdeck"
 STATE="/var/lib/socksdeck-updater"
 BACKUPS="/var/backups/socksdeck"
 SERVICE="socksdeck-api.service"
+PINNED_RELEASE_PUBLIC_KEY_SHA256="__PIN_RELEASE_KEY_SHA256__"
 TMP=""
 NEW=""
 log(){ printf '[SocksDeck updater] %s\n' "$*"; }
@@ -52,7 +53,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 [[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
-for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
+[[ "$PINNED_RELEASE_PUBLIC_KEY_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "La clave pública Ed25519 de releases aún no está fijada en este updater; actualización bloqueada por seguridad."
+for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql openssl; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
 mkdir -p "$STATE" "$BACKUPS"
 chmod 0700 "$STATE" "$BACKUPS"
 exec 9>"$STATE/update.lock"
@@ -115,14 +117,18 @@ name=f"SocksDeck-ControlPlane-{rid}.tar.gz"
 assets={a.get("name"):a.get("browser_download_url") for a in r.get("assets",[])}
 url=assets.get(name)
 sums=assets.get("SHA256SUMS.txt")
+signature=assets.get("SHA256SUMS.txt.sig")
+public_key=assets.get("SocksDeck-Release-Public-Key.pub")
 def trusted_asset(value,asset):
     parsed=urlparse(value or "")
     expected=f"/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/{asset}"
     return parsed.scheme=="https" and parsed.netloc=="github.com" and parsed.path==expected
-if not trusted_asset(url,name) or not trusted_asset(sums,"SHA256SUMS.txt"):
+if (not trusted_asset(url,name) or not trusted_asset(sums,"SHA256SUMS.txt") or
+    not trusted_asset(signature,"SHA256SUMS.txt.sig") or
+    not trusted_asset(public_key,"SocksDeck-Release-Public-Key.pub")):
     raise SystemExit(f"Release incompleta o URL de asset no confiable: {name}.")
 with open(sys.argv[2],"w",encoding="utf-8") as f:
-    for k,v in (("TAG",tag),("ASSET",name),("URL",url),("SUMS",sums)):
+    for k,v in (("TAG",tag),("ASSET",name),("URL",url),("SUMS",sums),("SIGNATURE",signature),("PUBLIC_KEY",public_key)):
         f.write(f"{k}={v}\n")
 PY
 source "$TMP/release.env"
@@ -130,7 +136,13 @@ CURRENT="$(cat "$STATE/current-version" 2>/dev/null || printf 'unknown')"
 [[ "$CURRENT" != "$TAG" ]] || { log "Ya está instalada la versión $TAG."; exit 0; }
 log "Descargando $TAG ($ASSET)..."
 curl --fail --silent --show-error --location --retry 3 --max-filesize 1073741824 "$URL" -o "$TMP/$ASSET" || fail "Descarga del paquete fallida."
-curl --fail --silent --show-error --location --retry 3 "$SUMS" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
+curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$SUMS" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
+curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$SIGNATURE" -o "$TMP/SHA256SUMS.txt.sig" || fail "No se pudo descargar la firma Ed25519."
+curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$PUBLIC_KEY" -o "$TMP/SocksDeck-Release-Public-Key.pub" || fail "No se pudo descargar la clave pública Ed25519."
+[[ -s "$TMP/SHA256SUMS.txt" && -s "$TMP/SHA256SUMS.txt.sig" && -s "$TMP/SocksDeck-Release-Public-Key.pub" ]] || fail "Faltan el manifiesto, la firma o la clave pública."
+ACTUAL_KEY_SHA256="$(sha256sum "$TMP/SocksDeck-Release-Public-Key.pub" | awk '{print $1}')"
+[[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || fail "La huella de la clave pública de release no coincide con la clave fijada."
+openssl pkeyutl -verify -rawin -pubin -inkey "$TMP/SocksDeck-Release-Public-Key.pub" -in "$TMP/SHA256SUMS.txt" -sigfile "$TMP/SHA256SUMS.txt.sig" >/dev/null 2>&1 || fail "La firma Ed25519 del manifiesto no es válida; actualización cancelada."
 EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
 [[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
 printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum del paquete no coincide."
