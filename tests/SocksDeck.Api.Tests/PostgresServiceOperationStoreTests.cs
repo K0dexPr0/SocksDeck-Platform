@@ -1012,29 +1012,35 @@ internal static class PostgresServiceOperationStoreTests
 
         var identity = await service.AuthenticateAsync(email.ToUpperInvariant(), password);
         Check(identity is not null, "correct password authenticates after lockout expiry");
-        Check(identity!.AccountId == accountId, "authenticated identity is bound to the local account");
-        Check(identity.Subject == accountId.ToString("D"),
+        var authenticatedIdentity = identity
+            ?? throw new InvalidOperationException("Expected a valid local authenticated identity.");
+        Check(authenticatedIdentity.AccountId == accountId,
+            "authenticated identity is bound to the local account");
+        Check(authenticatedIdentity.Subject == accountId.ToString("D"),
             "authenticated subject is the stable account identifier");
-        Check(identity.Issuer.StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
+        Check(authenticatedIdentity.Issuer.StartsWith("urn:socksdeck:local:", StringComparison.Ordinal),
             "authenticated issuer is installation-scoped");
-        Check(identity.SecurityStamp != Guid.Empty, "authenticated identity carries a security stamp");
+        Check(authenticatedIdentity.SecurityStamp != Guid.Empty,
+            "authenticated identity carries a security stamp");
 
-        Check(await service.ValidateSessionAsync(identity.Issuer, identity.Subject,
-                identity.SecurityStamp.ToString("D")),
+        Check(await service.ValidateSessionAsync(authenticatedIdentity.Issuer,
+                authenticatedIdentity.Subject, authenticatedIdentity.SecurityStamp.ToString("D")),
             "application service validates the current session security stamp");
         Check(!await service.ValidateSessionAsync("urn:socksdeck:other-installation",
-                identity.Subject, identity.SecurityStamp.ToString("D")),
+                authenticatedIdentity.Subject, authenticatedIdentity.SecurityStamp.ToString("D")),
             "application service rejects an issuer from another installation");
 
         await service.RevokeAllSessionsAsync(accountId);
-        Check(!await service.ValidateSessionAsync(identity.Issuer, identity.Subject,
-                identity.SecurityStamp.ToString("D")),
+        Check(!await service.ValidateSessionAsync(authenticatedIdentity.Issuer,
+                authenticatedIdentity.Subject, authenticatedIdentity.SecurityStamp.ToString("D")),
             "logout revokes every existing session by rotating the security stamp");
 
         var reauthenticated = await service.AuthenticateAsync(email, password);
         Check(reauthenticated is not null,
             "successful authentication remains possible after session revocation");
-        Check(reauthenticated!.SecurityStamp != identity.SecurityStamp,
+        var authenticatedAgain = reauthenticated
+            ?? throw new InvalidOperationException("Expected reauthentication after session revocation.");
+        Check(authenticatedAgain.SecurityStamp != authenticatedIdentity.SecurityStamp,
             "new login receives the rotated security stamp");
 
         await using (var disable = await factory.OpenConnectionAsync())
@@ -1051,8 +1057,8 @@ internal static class PostgresServiceOperationStoreTests
 
         Check(await service.AuthenticateAsync(email, password) is null,
             "disabled local accounts cannot authenticate");
-        Check(!await service.ValidateSessionAsync(reauthenticated.Issuer,
-                reauthenticated.Subject, reauthenticated.SecurityStamp.ToString("D")),
+        Check(!await service.ValidateSessionAsync(authenticatedAgain.Issuer,
+                authenticatedAgain.Subject, authenticatedAgain.SecurityStamp.ToString("D")),
             "disabled local accounts cannot retain valid sessions");
     }
 
