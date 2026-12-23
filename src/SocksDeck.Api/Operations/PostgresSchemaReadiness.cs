@@ -44,7 +44,7 @@ public static class PostgresSchemaReadiness
             AND EXISTS (
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_proxy_configurator'
-                   AND rolbypassrls AND NOT rolcanlogin
+                   AND rolbypassrls AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
             )
             AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_proxy_configurator', 'MEMBER')
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER')
