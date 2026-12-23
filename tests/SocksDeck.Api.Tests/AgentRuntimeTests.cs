@@ -136,9 +136,13 @@ internal static class AgentRuntimeTests
             using var emptyArguments = JsonDocument.Parse("{}");
             var executor = new SocksDeck.Agent.Runtime.AgentCommandExecutor(
                 new SocksDeck.Agent.Inventory.AgentTelemetryCollector(), stateStore);
+            var versionCommandId = Guid.NewGuid();
+            const string versionOperation = "agent.version.get";
+            var versionCanonical = $"SocksDeck-Command-v1\\n{versionCommandId:D}\\n{nodeId:D}\\n1\\n{versionOperation}\\n{{}}\\n";
+            var versionPayloadHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(Encoding.UTF8.GetBytes(versionCanonical)));
             var versionCommand = new SocksDeck.Agent.Runtime.AgentCommandEnvelope(
-                Guid.NewGuid(), 1, "agent.version.get", emptyArguments.RootElement.Clone(),
-                new string('A', 43), DateTimeOffset.UtcNow.AddMinutes(1));
+                versionCommandId, 1, versionOperation, emptyArguments.RootElement.Clone(),
+                versionPayloadHash, DateTimeOffset.UtcNow.AddMinutes(1));
             var versionResultBytes = executor.ExecuteAsync(versionCommand, CancellationToken.None).GetAwaiter().GetResult();
             using var versionResult = JsonDocument.Parse(versionResultBytes);
             Check(versionResult.RootElement.GetProperty("status").GetString() == "succeeded" &&
@@ -146,7 +150,25 @@ internal static class AgentRuntimeTests
                 "agent version command executes locally without shell or caller-supplied arguments");
             CryptographicOperations.ZeroMemory(versionResultBytes);
 
-            var unknownCommand = versionCommand with { CommandId = Guid.NewGuid(), Operation = "host.shell.exec" };
+            var tamperedCommandRejected = false;
+            try
+            {
+                _ = executor.ExecuteAsync(versionCommand with { Operation = "host.health.get" }, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+            }
+            catch (InvalidDataException) { tamperedCommandRejected = true; }
+            Check(tamperedCommandRejected,
+                "agent rejects a command whose operation no longer matches the server-issued canonical payload hash");
+
+            var unknownCommandId = Guid.NewGuid();
+            var unknownCanonical = $"SocksDeck-Command-v1\\n{unknownCommandId:D}\\n{nodeId:D}\\n1\\nhost.shell.exec\\n{{}}\\n";
+            var unknownHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(Encoding.UTF8.GetBytes(unknownCanonical)));
+            var unknownCommand = versionCommand with
+            {
+                CommandId = unknownCommandId,
+                Operation = "host.shell.exec",
+                PayloadSha256 = unknownHash
+            };
             var unknownResultBytes = executor.ExecuteAsync(unknownCommand, CancellationToken.None).GetAwaiter().GetResult();
             using var unknownResult = JsonDocument.Parse(unknownResultBytes);
             Check(unknownResult.RootElement.GetProperty("status").GetString() == "rejected",
