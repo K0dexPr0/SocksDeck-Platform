@@ -13,6 +13,11 @@ if (-not $OpenSsl) {
 }
 
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+$RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\\..'))
+$RepoPrefix = $RepoRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+if ($OutputDirectory.StartsWith($RepoPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Store release signing keys outside the repository, preferably on encrypted offline media.'
+}
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 
 $PrivateKeyPath = Join-Path $OutputDirectory 'socksdeck-release-ed25519-private.pem'
