@@ -99,7 +99,7 @@ Solo después de revisar el preflight y confirmar que esta es la VPS destinada a
 sudo bash ./install.sh --profile full --domain panel.TU-DOMINIO.com
 ```
 
-El perfil Full instala todos los componentes disponibles en el bundle: ADM, PostgreSQL, Caddy, 3proxy, Xray y sing-box. Las comprobaciones de hardware son informativas y no imponen un mínimo fijo. Esto no elimina los límites físicos: una VPS con poca RAM puede sufrir OOM, y una con poco almacenamiento puede quedarse sin espacio durante la instalación. No modifica las reglas del firewall ni el DNS.
+El perfil Full instala todos los componentes disponibles en el bundle: ADM, PostgreSQL, Caddy, 3proxy, Xray y sing-box. El bootstrap público acepta `--profile full|lite` y reenvía el perfil al instalador; Lite difiere Xray/sing-box y aplica ajustes conservadores a PostgreSQL y al GC de .NET. Las comprobaciones de hardware son informativas y no imponen un mínimo fijo. Esto no elimina los límites físicos: una VPS con poca RAM puede sufrir OOM, y una con poco almacenamiento puede quedarse sin espacio durante la instalación. No modifica las reglas del firewall ni el DNS.
 
 ## Paso 6 — crear el administrador
 
