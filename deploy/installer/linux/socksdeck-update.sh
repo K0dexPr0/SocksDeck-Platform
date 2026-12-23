@@ -176,8 +176,8 @@ try:
                 raise ValueError(f"archive file conflicts with an existing child path: {normalized}")
             seen[normalized] = "file" if member.isfile() else "dir"
             total += member.size
-            if member.size < 0 or total > 8 * 1024 * 1024 * 1024:
-                raise ValueError("archive exceeds the 8 GiB uncompressed size limit")
+            if member.size < 0 or total > 2 * 1024 * 1024 * 1024:
+                raise ValueError("archive exceeds the 2 GiB uncompressed size limit")
 except (OSError, tarfile.TarError, ValueError) as error:
     raise SystemExit(f"release archive rejected: {error}")
 if not seen:
