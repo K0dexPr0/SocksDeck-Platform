@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** The Stage 1 foundation and the Stage 2A–2D VPS/proxy foundations are implemented in the active development line. Stage 2E is adding the signed remote-agent command channel, durable command results and tenant-scoped dashboard controls. These components remain under validation; the repository does not become production-ready until CI, PostgreSQL integration, clean VPS installation, update/rollback and external client interoperability tests pass. No stable VPS installer release is implied by a development branch. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
+> **Development status:** The Stage 1 foundation and the Stage 2A–2D VPS/proxy foundations are implemented in the active development line. Stage 2E is adding the signed remote-agent command channel, durable command results and tenant-scoped dashboard controls. These components remain under validation; the repository does not become production-ready until local platform test suites, PostgreSQL integration, clean VPS installation, update/rollback and external client interoperability tests pass. No stable VPS installer release is implied by a development branch. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
 
 ## Engineering documentation
 
