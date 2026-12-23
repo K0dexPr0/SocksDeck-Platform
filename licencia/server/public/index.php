@@ -9,6 +9,8 @@ $DB = new PDO('sqlite:' . dirname(__DIR__) . '/db.sqlite');
 $DB->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $DB->exec('PRAGMA journal_mode=WAL');
 
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+
 function out(array $d, int $c = 200): never {
     http_response_code($c);
     header('Content-Type: application/json');

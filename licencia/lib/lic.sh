@@ -4,7 +4,7 @@
 # =============================================================================
 set -Eeuo pipefail
 
-NET_API="${ADM_API:-https://lic.TU-DOMINIO/v1}"
+NET_API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
 
 # Firma de petición: HMAC-SHA256(key, "v1|acción|ip|ts|nonce")
 net_hmac_key() {  # net_hmac_key <acción> <ip> <ts> <nonce>

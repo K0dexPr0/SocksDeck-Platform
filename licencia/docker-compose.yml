@@ -6,5 +6,24 @@ services:
       - ./server:/var/www/html
       - ./db:/db
     environment:
-      - ADM_API=https://lic.TU-DOMINIO/v1
+      - ADM_API=https://api.socksdeck-dlc.online/v1
     command: php-fpm
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - PHP_FASTCGI=api:9000
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./server:/var/www/html:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

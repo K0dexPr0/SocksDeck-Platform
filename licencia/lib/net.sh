@@ -7,7 +7,7 @@
 # =============================================================================
 set -Eeuo pipefail
 
-NET_API="${ADM_API:-https://lic.TU-DOMINIO/v1}"
+NET_API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
 NET_SSL="--tlsv1.2 --proto =https"
 
 # --- IP pública con votación mayoritaria ------------------------------------

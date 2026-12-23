@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-# ADM · ETAPA 1 (bootstrap). Se sirve en /i  (por ejemplo https://lic.TU-DOMINIO/i)
+# ADM · ETAPA 1 (bootstrap). Se sirve en /i  (https://api.socksdeck-dlc.online/i)
 # =============================================================================
 set -Eeuo pipefail
 export LC_ALL=C.UTF-8
 
-ADM_API="${ADM_API:-https://lic.TU-DOMINIO/v1}"
-ADM_SIGNER='adm-release@tu-dominio'
+ADM_API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
+ADM_SIGNER='adm-release@socksdeck-dlc.online'
 ADM_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REEMPLAZAR_PUBLIC_KEY'
 ADM_NS='adm-release'
 KEY="${1:-}"

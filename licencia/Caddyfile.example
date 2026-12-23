@@ -1,0 +1,12 @@
+# Oficina de licencias ADM · api.socksdeck-dlc.online
+# DNS: registro A  api.socksdeck-dlc.online -> 207.246.117.82
+#
+# En Docker Compose: PHP_FASTCGI=api:9000
+# En host (PHP-FPM local): PHP_FASTCGI=unix//run/php/php-fpm.sock
+
+api.socksdeck-dlc.online {
+    encode zstd gzip
+    root * /var/www/html/public
+    php_fastcgi {$PHP_FASTCGI:api:9000}
+    file_server
+}

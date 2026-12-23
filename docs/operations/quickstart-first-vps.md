@@ -84,7 +84,7 @@ Comprueba que existen `SocksDeck.Api`, `wwwroot/`, `install.sh`, `database/` y `
 Ejecuta:
 
 ```bash
-sudo bash ./install.sh --profile full --domain panel.TU-DOMINIO.com --dry-run
+sudo bash ./install.sh --profile full --domain panel.socksdeck-dlc.online --dry-run
 ```
 
 Este modo revisa plataforma, recursos, puertos y bundle. No instala paquetes ni modifica servicios.
@@ -96,7 +96,7 @@ Si informa conflictos de puertos, PostgreSQL existente, Caddy existente, 3proxy 
 Solo después de revisar el preflight y confirmar que esta es la VPS destinada a la prueba:
 
 ```bash
-sudo bash ./install.sh --profile full --domain panel.TU-DOMINIO.com
+sudo bash ./install.sh --profile full --domain panel.socksdeck-dlc.online
 ```
 
 El perfil Full instala todos los componentes disponibles en el bundle: ADM, PostgreSQL, Caddy, 3proxy, Xray y sing-box. El bootstrap público acepta `--profile full|lite` y reenvía el perfil al instalador; Lite difiere Xray/sing-box y aplica ajustes conservadores a PostgreSQL y al GC de .NET. Las comprobaciones de hardware son informativas y no imponen un mínimo fijo. Esto no elimina los límites físicos: una VPS con poca RAM puede sufrir OOM, y una con poco almacenamiento puede quedarse sin espacio durante la instalación. No modifica las reglas del firewall ni el DNS.
@@ -105,7 +105,7 @@ El perfil Full instala todos los componentes disponibles en el bundle: ADM, Post
 
 Abre:
 
-`https://panel.TU-DOMINIO.com`
+`https://panel.socksdeck-dlc.online`
 
 En la primera visita:
 
@@ -131,7 +131,7 @@ Comprobación HTTP local:
 
 ```bash
 curl -fsS http://127.0.0.1:5080/health/live
-curl -fsS https://panel.TU-DOMINIO.com/health/ready
+curl -fsS https://panel.socksdeck-dlc.online/health/ready
 ```
 
 La respuesta de readiness debe indicar que la base de datos y el esquema están preparados. Si falla, consulta:

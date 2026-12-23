@@ -31,8 +31,8 @@ EOF
 # --- keys/allowed_signers -----------------------------------------------
 w "$DEST/keys/allowed_signers" <<'EOF'
 # Pegá acá tu clave PÚBLICA de firma, en una línea:
-# adm-release@tu-dominio ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
-adm-release@tu-dominio ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REEMPLAZAR_PUBLIC_KEY
+# adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
+adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REEMPLAZAR_PUBLIC_KEY
 EOF
 
 # ---------------------------------------------------------------- lib -------
@@ -83,6 +83,8 @@ const TRUSTED = ['173.245.48.0/20','103.21.244.0/22']; // rangos de tu proxy
 $DB = new PDO('sqlite:' . dirname(__DIR__) . '/db.sqlite');
 $DB->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $DB->exec('PRAGMA journal_mode=WAL');
+
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
 
 function out(array $d, int $c = 200): never {
     http_response_code($c);
@@ -204,7 +206,7 @@ w "$DEST/panel/bin/adm" <<'BASHEOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 . /root/adm/lib/net.sh
-ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://lic.TU-DOMINIO/v1")
+ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://api.socksdeck-dlc.online/v1")
 KEY=$(cat /root/.adm/key)
 IP=$(net_ip) || exit 30
 
@@ -234,7 +236,7 @@ services:
       - ./server:/var/www/html
       - ./db:/db
     environment:
-      - ADM_API=https://lic.TU-DOMINIO/v1
+      - ADM_API=https://api.socksdeck-dlc.online/v1
     command: php-fpm
 DOCKER_EOF
 

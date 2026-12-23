@@ -31,7 +31,7 @@ Options:
   --profile NAME  full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
   --dry-run       Validate platform, resources and ports without changing the VPS.
   --adm-key KEY   ADM license key (ADM-XXXX-XXXX-XXXX); activates against the license office before install.
-  --api URL       License office API base URL (default https://lic.example.com/v1).
+  --api URL       License office API base URL (default https://api.socksdeck-dlc.online/v1).
   --help          Show this help.
 
 Supported platform candidates:
@@ -314,7 +314,7 @@ DB_PASSWORD="$(openssl rand -hex 32)"
 
 # ── ADM: puerta de licencia firmada (activación contra la oficina) ──────────
 if [[ -n "$ADM_KEY" ]]; then
-  [[ -n "$ADM_API" ]] || ADM_API="https://lic.example.com/v1"
+  [[ -n "$ADM_API" ]] || ADM_API="https://api.socksdeck-dlc.online/v1"
   [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
   ui_step "Validando licencia ADM contra la oficina de licencias"
   install -d -o root -g root -m 0700 /root/.adm

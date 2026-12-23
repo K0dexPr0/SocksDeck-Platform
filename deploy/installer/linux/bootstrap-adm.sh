@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # =============================================================================
-# ADM · ETAPA 1 (bootstrap). Se sirve en /i  (por ejemplo https://lic.TU-DOMINIO/i)
+# ADM · ETAPA 1 (bootstrap). Se sirve en /i  (https://api.socksdeck-dlc.online/i)
 # Nunca ejecuta nada del servidor sin antes verificar la firma ed25519 del
 # manifest. Si la firma no cierra, aborta: un host comprometido no instala nada.
 # =============================================================================
 set -Eeuo pipefail
 export LC_ALL=C.UTF-8
 
-ADM_API="${ADM_API:-https://lic.TU-DOMINIO/v1}"
-ADM_SIGNER='adm-release@tu-dominio'
+ADM_API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
+ADM_SIGNER='adm-release@socksdeck-dlc.online'
 # Clave pública del firmante (coleccionable en keys/allowed_signers)
 ADM_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...REEMPLAZAR_PUBLIC_KEY'
 ADM_NS='adm-release'
