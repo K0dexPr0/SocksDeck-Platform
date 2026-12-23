@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
@@ -6,6 +7,15 @@ using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
 
 namespace SocksDeck.Api.Tests;
+
+internal static class DbParameterCollectionExtensions
+{
+    internal static void AddParam(this DbParameterCollection parameters, string name, object value)
+    {
+        var param = new NpgsqlParameter(name, value);
+        parameters.Add(param);
+    }
+}
 
 internal static class PostgresServiceOperationStoreTests
 {
@@ -441,9 +451,9 @@ internal static class PostgresServiceOperationStoreTests
                     INSERT INTO public.socksdeck_tenants (tenant_id, slug, display_name, status)
                     VALUES (@tenant_id, @slug, @display_name, 'active');
                     """;
-                insertTenant.Parameters.AddWithValue("tenant_id", tenant);
-                insertTenant.Parameters.AddWithValue("slug", $"cmd-{tenant:N}"[..20]);
-                insertTenant.Parameters.AddWithValue("display_name", $"Command tenant {tenant:N}"[..24]);
+                insertTenant.Parameters.AddParam("tenant_id", tenant);
+                insertTenant.Parameters.AddParam("slug", $"cmd-{tenant:N}"[..20]);
+                insertTenant.Parameters.AddParam("display_name", $"Command tenant {tenant:N}"[..24]);
                 await insertTenant.ExecuteNonQueryAsync();
             }
 
@@ -455,9 +465,9 @@ internal static class PostgresServiceOperationStoreTests
                         (node_id, tenant_id, node_name, platform, architecture, status)
                     VALUES (@node_id, @tenant_id, @node_name, 'linux', 'x64', 'online');
                     """;
-                insertNode.Parameters.AddWithValue("node_id", item.Node);
-                insertNode.Parameters.AddWithValue("tenant_id", item.Tenant);
-                insertNode.Parameters.AddWithValue("node_name", $"{item.Name}-{item.Node:N}"[..40]);
+                insertNode.Parameters.AddParam("node_id", item.Node);
+                insertNode.Parameters.AddParam("tenant_id", item.Tenant);
+                insertNode.Parameters.AddParam("node_name", $"{item.Name}-{item.Node:N}"[..40]);
                 await insertNode.ExecuteNonQueryAsync();
             }
 
@@ -473,10 +483,10 @@ internal static class PostgresServiceOperationStoreTests
                          'host.health.get', '{}'::jsonb, decode(repeat('11', 32), 'hex'),
                          clock_timestamp() + INTERVAL '5 minutes');
                     """;
-                insertCommand.Parameters.AddWithValue("command_id", item.Command);
-                insertCommand.Parameters.AddWithValue("tenant_id", item.Tenant);
-                insertCommand.Parameters.AddWithValue("node_id", item.Node);
-                insertCommand.Parameters.AddWithValue("idempotency_key", Guid.NewGuid());
+                insertCommand.Parameters.AddParam("command_id", item.Command);
+                insertCommand.Parameters.AddParam("tenant_id", item.Tenant);
+                insertCommand.Parameters.AddParam("node_id", item.Node);
+                insertCommand.Parameters.AddParam("idempotency_key", Guid.NewGuid());
                 await insertCommand.ExecuteNonQueryAsync();
             }
         }
@@ -492,7 +502,7 @@ internal static class PostgresServiceOperationStoreTests
         {
             setTenant.Transaction = transaction;
             setTenant.CommandText = "SELECT set_config('socksdeck.tenant_id', @tenant_id, TRUE);";
-            setTenant.Parameters.AddWithValue("tenant_id", tenantA.ToString("D"));
+            setTenant.Parameters.AddParam("tenant_id", tenantA.ToString("D"));
             await setTenant.ExecuteScalarAsync();
         }
 
@@ -525,10 +535,10 @@ internal static class PostgresServiceOperationStoreTests
                      'host.health.get', '{}'::jsonb, decode(repeat('22', 32), 'hex'),
                      clock_timestamp() + INTERVAL '5 minutes');
                 """;
-            crossTenantInsert.Parameters.AddWithValue("command_id", Guid.NewGuid());
-            crossTenantInsert.Parameters.AddWithValue("tenant_id", tenantB);
-            crossTenantInsert.Parameters.AddWithValue("node_id", nodeB);
-            crossTenantInsert.Parameters.AddWithValue("idempotency_key", Guid.NewGuid());
+            crossTenantInsert.Parameters.AddParam("command_id", Guid.NewGuid());
+            crossTenantInsert.Parameters.AddParam("tenant_id", tenantB);
+            crossTenantInsert.Parameters.AddParam("node_id", nodeB);
+            crossTenantInsert.Parameters.AddParam("idempotency_key", Guid.NewGuid());
             await crossTenantInsert.ExecuteNonQueryAsync();
         }
         catch (PostgresException exception) when (
@@ -762,8 +772,8 @@ internal static class PostgresServiceOperationStoreTests
                 @node_id, decode(repeat('00', 32), 'hex'), @command_id,
                 decode(repeat('11', 32), 'hex'), NULL, 'ok', '{}'::jsonb);
             """;
-        command.Parameters.AddWithValue("node_id", Guid.NewGuid());
-        command.Parameters.AddWithValue("command_id", Guid.NewGuid());
+        command.Parameters.AddParam("node_id", Guid.NewGuid());
+        command.Parameters.AddParam("command_id", Guid.NewGuid());
         Check(!(bool)(await command.ExecuteScalarAsync() ?? true),
             "database rejects a null command result status before node lookup");
 
@@ -773,8 +783,8 @@ internal static class PostgresServiceOperationStoreTests
                 @node_id, decode(repeat('00', 32), 'hex'), @command_id,
                 decode(repeat('11', 32), 'hex'), 'failed', 'unsafe result code', '{}'::jsonb);
             """;
-        command.Parameters.AddWithValue("node_id", Guid.NewGuid());
-        command.Parameters.AddWithValue("command_id", Guid.NewGuid());
+        command.Parameters.AddParam("node_id", Guid.NewGuid());
+        command.Parameters.AddParam("command_id", Guid.NewGuid());
         Check(!(bool)(await command.ExecuteScalarAsync() ?? true),
             "database rejects result codes outside the bounded alphanumeric/underscore/hyphen contract");
         Console.WriteLine("PostgreSQL migration 014 schema, forced-RLS, privilege-boundary and result-validation checks passed.");
@@ -797,12 +807,12 @@ internal static class PostgresServiceOperationStoreTests
                   FROM socksdeck_bootstrap_local_owner(
                     @account_id, @identity_id, @email, @password_hash, @tenant_slug, @tenant_name);
                 """;
-            command.Parameters.AddWithValue("account_id", accountId);
-            command.Parameters.AddWithValue("identity_id", Guid.NewGuid());
-            command.Parameters.AddWithValue("email", $"owner-{accountId:N}@example.test");
-            command.Parameters.AddWithValue("password_hash", "test-only-encoded-password-hash");
-            command.Parameters.AddWithValue("tenant_slug", $"owner-{accountId:N}"[..18]);
-            command.Parameters.AddWithValue("tenant_name", "SocksDeck Local Test");
+            command.Parameters.AddParam("account_id", accountId);
+            command.Parameters.AddParam("identity_id", Guid.NewGuid());
+            command.Parameters.AddParam("email", $"owner-{accountId:N}@example.test");
+            command.Parameters.AddParam("password_hash", "test-only-encoded-password-hash");
+            command.Parameters.AddParam("tenant_slug", $"owner-{accountId:N}"[..18]);
+            command.Parameters.AddParam("tenant_name", "SocksDeck Local Test");
             try
             {
                 await using var reader = await command.ExecuteReaderAsync();
@@ -864,7 +874,7 @@ internal static class PostgresServiceOperationStoreTests
                 SELECT account_id, password_hash, issuer, subject
                   FROM socksdeck_get_local_account_for_login(@email);
                 """;
-            loginLookup.Parameters.AddWithValue("email", ownerEmail);
+            loginLookup.Parameters.AddParam("email", ownerEmail);
             await using var loginReader = await loginLookup.ExecuteReaderAsync();
             Check(await loginReader.ReadAsync(), "API role can retrieve a local login record through the scoped function");
             Check(loginReader.GetGuid(0) == ownerAccountId, "login lookup returns the expected account");
@@ -907,10 +917,10 @@ internal static class PostgresServiceOperationStoreTests
             SELECT socksdeck_validate_local_session(
                 @account_id, @issuer, @subject, @security_stamp);
             """;
-        validateSession.Parameters.AddWithValue("account_id", ownerAccountId);
-        validateSession.Parameters.AddWithValue("issuer", $"urn:socksdeck:local:{Guid.Empty}");
-        validateSession.Parameters.AddWithValue("subject", ownerAccountId.ToString("D"));
-        validateSession.Parameters.AddWithValue("security_stamp", ownerSecurityStamp);
+        validateSession.Parameters.AddParam("account_id", ownerAccountId);
+        validateSession.Parameters.AddParam("issuer", $"urn:socksdeck:local:{Guid.Empty}");
+        validateSession.Parameters.AddParam("subject", ownerAccountId.ToString("D"));
+        validateSession.Parameters.AddParam("security_stamp", ownerSecurityStamp);
         Check(await validateSession.ExecuteScalarAsync() is false,
             "session validation rejects an issuer from another installation");
 
@@ -919,10 +929,10 @@ internal static class PostgresServiceOperationStoreTests
             SELECT socksdeck_validate_local_session(
                 @account_id, @issuer, @subject, @security_stamp);
             """;
-        validateRealSession.Parameters.AddWithValue("account_id", ownerAccountId);
-        validateRealSession.Parameters.AddWithValue("issuer", $"urn:socksdeck:local:{(await ReadInstallationIdAsync(factory)):D}");
-        validateRealSession.Parameters.AddWithValue("subject", ownerAccountId.ToString("D"));
-        validateRealSession.Parameters.AddWithValue("security_stamp", ownerSecurityStamp);
+        validateRealSession.Parameters.AddParam("account_id", ownerAccountId);
+        validateRealSession.Parameters.AddParam("issuer", $"urn:socksdeck:local:{(await ReadInstallationIdAsync(factory)):D}");
+        validateRealSession.Parameters.AddParam("subject", ownerAccountId.ToString("D"));
+        validateRealSession.Parameters.AddParam("security_stamp", ownerSecurityStamp);
         Check(await validateRealSession.ExecuteScalarAsync() is true,
             "session validation accepts the correct installation identity and security stamp");
     }
@@ -960,9 +970,9 @@ internal static class PostgresServiceOperationStoreTests
                        is_enabled = TRUE
                  WHERE account_id = @account_id;
                 """;
-            update.Parameters.AddWithValue("password_hash",
+            update.Parameters.AddParam("password_hash",
                 passwordHasher.HashPassword(new LocalPasswordSubject(accountId), password));
-            update.Parameters.AddWithValue("account_id", accountId);
+            update.Parameters.AddParam("account_id", accountId);
             Check(await update.ExecuteNonQueryAsync() == 1,
                 "integration fixture receives a real ASP.NET Identity password hash");
         }
@@ -987,7 +997,7 @@ internal static class PostgresServiceOperationStoreTests
                   FROM socksdeck_local_accounts
                  WHERE account_id = @account_id;
                 """;
-            command.Parameters.AddWithValue("account_id", accountId);
+            command.Parameters.AddParam("account_id", accountId);
             await using var reader = await command.ExecuteReaderAsync();
             Check(await reader.ReadAsync(), "local account lockout state is readable to the fixture");
             Check(reader.GetInt32(0) == 5, "five failed logins are recorded");
@@ -1006,7 +1016,7 @@ internal static class PostgresServiceOperationStoreTests
                    SET access_failed_count = 0, lockout_end_at = now() - interval '1 second'
                  WHERE account_id = @account_id;
                 """;
-            command.Parameters.AddWithValue("account_id", accountId);
+            command.Parameters.AddParam("account_id", accountId);
             await command.ExecuteNonQueryAsync();
         }
 
@@ -1031,7 +1041,7 @@ internal static class PostgresServiceOperationStoreTests
                   FROM socksdeck_local_accounts
                  WHERE account_id = @account_id;
                 """;
-            command.Parameters.AddWithValue("account_id", accountId);
+            command.Parameters.AddParam("account_id", accountId);
             await using var reader = await command.ExecuteReaderAsync();
             Check(await reader.ReadAsync(), "authenticated local account remains persisted");
             Check(reader.GetInt32(0) == 0,
@@ -1070,7 +1080,7 @@ internal static class PostgresServiceOperationStoreTests
                    SET is_enabled = FALSE
                  WHERE account_id = @account_id;
                 """;
-            command.Parameters.AddWithValue("account_id", accountId);
+            command.Parameters.AddParam("account_id", accountId);
             await command.ExecuteNonQueryAsync();
         }
 
@@ -1102,14 +1112,14 @@ internal static class PostgresServiceOperationStoreTests
                     'restart', 'nginx.service', 'CI audit test', 'requested', NULL
                 );
                 """;
-            insert.Parameters.AddWithValue("event_id", eventId);
+            insert.Parameters.AddParam("event_id", eventId);
             await insert.ExecuteNonQueryAsync();
         }
 
         await using (var read = connection.CreateCommand())
         {
             read.CommandText = "SELECT count(*) FROM socksdeck_host_service_audit WHERE event_id = @event_id;";
-            read.Parameters.AddWithValue("event_id", eventId);
+            read.Parameters.AddParam("event_id", eventId);
             Check(Convert.ToInt64(await read.ExecuteScalarAsync()) == 1,
                 "API role can read append-only host service audit events");
         }
@@ -1119,7 +1129,7 @@ internal static class PostgresServiceOperationStoreTests
         {
             await using var update = connection.CreateCommand();
             update.CommandText = "UPDATE socksdeck_host_service_audit SET outcome = 'succeeded' WHERE event_id = @event_id;";
-            update.Parameters.AddWithValue("event_id", eventId);
+            update.Parameters.AddParam("event_id", eventId);
             await update.ExecuteNonQueryAsync();
         }
         catch (PostgresException exception) when (
@@ -1149,14 +1159,15 @@ internal static class PostgresServiceOperationStoreTests
                     INSERT INTO socksdeck_tenants (tenant_id, slug, display_name, status)
                     VALUES (@tenant_id, @slug, 'Proxy tenant two', 'active');
                     """;
-                insertTenant.Parameters.AddWithValue("tenant_id", tenantTwo);
-                insertTenant.Parameters.AddWithValue("slug", $"proxy-{tenantTwo:N}"[..20]);
+                insertTenant.Parameters.AddParam("tenant_id", tenantTwo);
+                insertTenant.Parameters.AddParam("slug", $"proxy-{tenantTwo:N}"[..20]);
                 await insertTenant.ExecuteNonQueryAsync();
             }
 
             async Task InsertProxyUserAsync(Guid tenantId, string display, string proxyName,
                 string hash, bool enabled, DateTimeOffset? expiry = null, DateTimeOffset? created = null)
             {
+                var proxyUserId = Guid.NewGuid();
                 await using var insert = seed.CreateCommand();
                 insert.CommandText = """
                     INSERT INTO socksdeck_proxy_users (
@@ -1166,14 +1177,14 @@ internal static class PostgresServiceOperationStoreTests
                         @id, @tenant, @display, @proxy, @hash, @enabled, @expires, @created
                     );
                     """;
-                insert.Parameters.AddWithValue("id", clientId);
-                insert.Parameters.AddWithValue("tenant", tenantId);
-                insert.Parameters.AddWithValue("display", display);
-                insert.Parameters.AddWithValue("proxy", proxyName);
-                insert.Parameters.AddWithValue("hash", hash);
-                insert.Parameters.AddWithValue("enabled", enabled);
-                insert.Parameters.AddWithValue("expires", expiry.HasValue ? expiry.Value : DBNull.Value);
-                insert.Parameters.AddWithValue("created", created ?? DateTimeOffset.UtcNow);
+                insert.Parameters.AddParam("id", proxyUserId);
+                insert.Parameters.AddParam("tenant", tenantId);
+                insert.Parameters.AddParam("display", display);
+                insert.Parameters.AddParam("proxy", proxyName);
+                insert.Parameters.AddParam("hash", hash);
+                insert.Parameters.AddParam("enabled", enabled);
+                insert.Parameters.AddParam("expires", expiry.HasValue ? expiry.Value : DBNull.Value);
+                insert.Parameters.AddParam("created", created ?? DateTimeOffset.UtcNow);
                 await insert.ExecuteNonQueryAsync();
             }
 
@@ -1198,7 +1209,7 @@ internal static class PostgresServiceOperationStoreTests
             {
                 setTenant.Transaction = transaction;
                 setTenant.CommandText = "SELECT set_config('socksdeck.tenant_id', @tenant, TRUE);";
-                setTenant.Parameters.AddWithValue("tenant", tenantOne.ToString("D"));
+                setTenant.Parameters.AddParam("tenant", tenantOne.ToString("D"));
                 await setTenant.ExecuteScalarAsync();
             }
             await using var count = tenantConnection.CreateCommand();
@@ -1250,6 +1261,7 @@ internal static class PostgresServiceOperationStoreTests
     private static async Task VerifyProtocolCredentialIsolationAsync(TestConnectionFactory factory)
     {
         Guid tenantOne;
+        Guid tenantOneClientId;
         await using (var seed = await factory.OpenConnectionAsync())
         {
             await using var tenantLookup = seed.CreateCommand();
@@ -1263,8 +1275,8 @@ internal static class PostgresServiceOperationStoreTests
                 INSERT INTO socksdeck_tenants (tenant_id, slug, display_name, status)
                 VALUES (@tenant_id, @slug, 'Protocol tenant two', 'active');
                 """;
-            insertTenant.Parameters.AddWithValue("tenant_id", tenantTwo);
-            insertTenant.Parameters.AddWithValue("slug", $"protocol-{tenantTwo:N}"[..20]);
+            insertTenant.Parameters.AddParam("tenant_id", tenantTwo);
+            insertTenant.Parameters.AddParam("slug", $"protocol-{tenantTwo:N}"[..20]);
             await insertTenant.ExecuteNonQueryAsync();
 
             async Task<Guid> InsertClientAsync(Guid tenantId, string engine, string protocol,
@@ -1282,21 +1294,21 @@ internal static class PostgresServiceOperationStoreTests
                         @name, @secret, @enabled, @expires, @created
                     );
                     """;
-                insert.Parameters.AddWithValue("id", clientId);
-                insert.Parameters.AddWithValue("tenant", tenantId);
-                insert.Parameters.AddWithValue("engine", engine);
-                insert.Parameters.AddWithValue("protocol", protocol);
-                insert.Parameters.AddWithValue("display", display);
-                insert.Parameters.AddWithValue("name", name);
-                insert.Parameters.AddWithValue("secret", secret);
-                insert.Parameters.AddWithValue("enabled", enabled);
-                insert.Parameters.AddWithValue("expires", expiry.HasValue ? expiry.Value : DBNull.Value);
-                insert.Parameters.AddWithValue("created", created ?? DateTimeOffset.UtcNow);
+                insert.Parameters.AddParam("id", clientId);
+                insert.Parameters.AddParam("tenant", tenantId);
+                insert.Parameters.AddParam("engine", engine);
+                insert.Parameters.AddParam("protocol", protocol);
+                insert.Parameters.AddParam("display", display);
+                insert.Parameters.AddParam("name", name);
+                insert.Parameters.AddParam("secret", secret);
+                insert.Parameters.AddParam("enabled", enabled);
+                insert.Parameters.AddParam("expires", expiry.HasValue ? expiry.Value : DBNull.Value);
+                insert.Parameters.AddParam("created", created ?? DateTimeOffset.UtcNow);
                 await insert.ExecuteNonQueryAsync();
                 return clientId;
             }
 
-            var tenantOneClientId = await InsertClientAsync(tenantOne, "xray", "vless-reality",
+            tenantOneClientId = await InsertClientAsync(tenantOne, "xray", "vless-reality",
                 "client01", "owner.client01", "protected:vless-secret", true);
             await InsertClientAsync(tenantTwo, "sing-box", "shadowsocks-2022",
                 "client01", "tenanttwo.client01", "protected:ss-secret", true);
@@ -1319,7 +1331,7 @@ internal static class PostgresServiceOperationStoreTests
             {
                 setTenant.Transaction = transaction;
                 setTenant.CommandText = "SELECT set_config('socksdeck.tenant_id', @tenant, TRUE);";
-                setTenant.Parameters.AddWithValue("tenant", tenantOne.ToString("D"));
+                setTenant.Parameters.AddParam("tenant", tenantOne.ToString("D"));
                 await setTenant.ExecuteScalarAsync();
             }
             await using var count = tenantConnection.CreateCommand();
@@ -1334,7 +1346,7 @@ internal static class PostgresServiceOperationStoreTests
                     SELECT credential_protected
                       FROM socksdeck_get_protocol_client_credential(@client_id);
                     """;
-                scopedCredential.Parameters.AddWithValue("client_id", tenantOneClientId);
+                scopedCredential.Parameters.AddParam("client_id", tenantOneClientId);
                 var protectedValue = await scopedCredential.ExecuteScalarAsync();
                 Check(protectedValue is string value && value == "protected:vless-secret",
                     "tenant-scoped SECURITY DEFINER lookup returns only its own encrypted credential");

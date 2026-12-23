@@ -94,7 +94,7 @@ internal static class AgentRuntimeTests
             var journal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
             var journalCommandId = Guid.NewGuid();
             var journalPayloadHash = new string('A', 43);
-            var journalPayloadJson = $"""{"commandId":"{{journalCommandId:D}}","payloadSha256":"{{journalPayloadHash}}","status":"succeeded","resultCode":"ok","result":{"status":"ok"}}""";
+            var journalPayloadJson = "{\"commandId\":\"" + journalCommandId.ToString("D") + "\",\"payloadSha256\":\"" + journalPayloadHash + "\",\"status\":\"succeeded\",\"resultCode\":\"ok\",\"result\":{\"status\":\"ok\"}}";
             var journalPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(journalPayloadJson));
             var journalEntry = new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
                 journalCommandId, journalPayloadHash, journalPayload, DateTimeOffset.UtcNow);
