@@ -141,7 +141,9 @@ for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
             /etc/systemd/system/socksdeck-sing-box.service \
             /usr/local/libexec/socksdeck-hostctl-server.py \
             /usr/local/libexec/socksdeck-proxyctl-server.py \
-            /usr/local/libexec/socksdeck-protocolctl-server.py; do
+            /usr/local/libexec/socksdeck-protocolctl-server.py \
+            /usr/local/sbin/socksdeck-update \
+            /usr/local/sbin/socksdeck-adm; do
   [[ ! -e "$path" ]] || fail "preexisting_proxy_engine_path_refusing_to_modify_it:$path" 4
 done
 
@@ -479,6 +481,11 @@ curl --fail --silent --max-time 5 http://127.0.0.1:5080/health/ready >/dev/null 
 }
 systemctl enable --now caddy
 systemctl reload caddy
+
+# Install the root-owned ADM menu and verified release updater.
+install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbin/socksdeck-update
+install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
+install -d -o root -g root -m 0700 /var/lib/socksdeck-updater /var/backups/socksdeck
 
 printf 'status=installed\n'
 printf 'panel_url=https://%s\n' "$DOMAIN"
