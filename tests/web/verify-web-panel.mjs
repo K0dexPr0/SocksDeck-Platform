@@ -52,6 +52,13 @@ assert.match(html, /id="proxy-users-table"/);
 assert.match(app, /\/api\/v1\/tenant\/proxy\/3proxy\/users/);
 assert.match(app, /loadThreeProxy/);
 assert.match(app, /proxyUsername/);
+assert.match(app, /let hostServices = \[\]/, "host service state must be declared in strict mode");
+const proxyRenderer = app.split("function renderProxyUsers()")[1].split("async function createProxyUser")[0];
+assert.doesNotMatch(proxyRenderer, /client\.expiresAt/, "protocol-client expiry controls must not run in proxy-user rendering");
+const protocolRenderer = app.split("function renderProtocolClients()")[1].split("function showProtocolShareLink")[0];
+assert.match(protocolRenderer, /if \(client\.expiresAt\)/, "protocol client expiry renewal must be rendered in the protocol client list");
+const proxyCreator = app.split("async function createProxyUser")[1].split("async function loadProtocolClients")[0];
+assert.match(proxyCreator, /catch \(error\)[\s\S]*?await loadThreeProxy\(\)/, "proxy creation errors must refresh proxy state");
 
 assert.match(html, /id="protocols-card"/);
 assert.match(html, /id="xray-client-form"/);
