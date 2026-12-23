@@ -13,6 +13,7 @@ NEW=""
 log(){ printf '[SocksDeck updater] %s\n' "$*"; }
 fail(){ log "ERROR: $*"; exit 1; }
 OLD=""
+BACKUP=""
 UPDATE_SUCCEEDED=0
 cleanup(){
   local exit_code=$?
@@ -22,10 +23,16 @@ cleanup(){
   if [[ -n "$OLD" && -d "$OLD" && "$UPDATE_SUCCEEDED" -ne 1 ]]; then
     if [[ -e "$PREFIX" || -L "$PREFIX" ]]; then
       systemctl stop "$SERVICE" >/dev/null 2>&1
-      if [[ ! -e "$BACKUP/control-plane-interrupted" ]]; then
-        mv "$PREFIX" "$BACKUP/control-plane-interrupted"
+      if [[ -n "${BACKUP:-}" && -d "$BACKUP" && ! -e "$BACKUP/control-plane-interrupted" ]]; then
+        mv "$PREFIX" "$BACKUP/control-plane-interrupted" || log "ERROR CRÍTICO: no se pudo preservar el candidato fallido en $BACKUP."
       else
-        rm -rf "$PREFIX"
+        # Startup recovery can fail before a per-update backup exists. Preserve
+        # the candidate separately; never delete it merely because BACKUP is unset.
+        RECOVERY_CANDIDATE="$(mktemp -d "$BACKUPS/interrupted-candidate.XXXXXX")" &&
+          chown root:root "$RECOVERY_CANDIDATE" &&
+          chmod 0700 "$RECOVERY_CANDIDATE" &&
+          mv "$PREFIX" "$RECOVERY_CANDIDATE/control-plane-interrupted" ||
+          log "ERROR CRÍTICO: no se pudo preservar el candidato fallido; inspecciona $PREFIX y $BACKUPS."
       fi
     fi
     if mv "$OLD" "$PREFIX"; then
