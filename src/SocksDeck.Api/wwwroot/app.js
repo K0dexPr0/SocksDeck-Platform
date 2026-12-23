@@ -7,6 +7,7 @@
   let selectedTenantId = null;
   let currentRole = null;
   let nodes = [];
+  let selectedCommandNodeId = null;
   let pendingLifecycle = null;
   let proxyUsers = [];
   let proxyStatus = null;
@@ -644,6 +645,21 @@
           actions.appendChild(makeActionButton("Revocar", { nodeId: node.nodeId, action: "revoke" }, true));
         }
       }
+      if (node.status !== "revoked") {
+        const commandButton = document.createElement("button");
+        commandButton.type = "button";
+        commandButton.className = "button button-small button-secondary";
+        commandButton.textContent = "Comandos";
+        commandButton.addEventListener("click", async () => {
+          selectedCommandNodeId = node.nodeId;
+          setText("agent-command-node-label", node.nodeName + " · " + node.nodeId);
+          show(byId("agent-commands-card"), true);
+          show(byId("agent-command-actions"), currentRole === "owner" || currentRole === "admin" || currentRole === "operator");
+          await loadAgentCommands();
+          byId("agent-commands-card").scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+        actions.appendChild(commandButton);
+      }
       actionsCell.appendChild(actions);
       row.append(nameCell, platformCell, statusCell, seenCell, versionCell, resourcesCell, actionsCell);
       body.appendChild(row);
@@ -652,6 +668,53 @@
     updateStats(nodes);
     show(byId("nodes-empty"), nodes.length === 0);
     show(byId("nodes-table"), nodes.length > 0);
+  }
+
+  async function loadAgentCommands() {
+    if (!selectedCommandNodeId || !selectedTenantId) return;
+    const commands = await api(
+      "/api/v1/tenant/nodes/" + encodeURIComponent(selectedCommandNodeId) + "/commands",
+      {}, selectedTenantId);
+    const body = byId("agent-command-history-body");
+    body.replaceChildren();
+    commands.forEach((command) => {
+      const row = document.createElement("tr");
+      const created = document.createElement("td");
+      created.textContent = formatDate(command.createdAt);
+      const operation = document.createElement("td");
+      operation.textContent = command.operation;
+      const status = document.createElement("td");
+      status.textContent = command.status;
+      const result = document.createElement("td");
+      const resultValue = command.result && command.result.status
+        ? String(command.result.status) : (command.resultCode || "—");
+      result.textContent = resultValue + (command.resultCode ? " · " + command.resultCode : "");
+      const expires = document.createElement("td");
+      expires.textContent = formatDate(command.expiresAt);
+      row.append(created, operation, status, result, expires);
+      body.appendChild(row);
+    });
+    show(byId("agent-command-history-empty"), commands.length === 0);
+    show(byId("agent-command-history-table"), commands.length > 0);
+  }
+
+  async function enqueueAgentCommand(operation) {
+    if (!selectedCommandNodeId) return;
+    try {
+      await api("/api/v1/tenant/nodes/" + encodeURIComponent(selectedCommandNodeId) + "/commands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey: window.crypto.randomUUID(),
+          operation: operation,
+          arguments: {}
+        })
+      }, selectedTenantId);
+      notify("Consulta enviada al agente. El resultado aparecerá cuando el nodo responda.", false);
+      await loadAgentCommands();
+    } catch (error) {
+      notify(error.message || "No se pudo enviar la consulta.", true);
+    }
   }
 
   async function loadNodes() {
@@ -884,6 +947,14 @@
       notify("Selecciona el enlace y cópialo manualmente.", false);
     }
   });
+
+  byId("agent-commands-refresh").addEventListener("click", async () => {
+    try { await loadAgentCommands(); notify("Historial de comandos actualizado.", false); }
+    catch (error) { notify(error.message || "No se pudo actualizar el historial.", true); }
+  });
+  byId("agent-command-health").addEventListener("click", () => enqueueAgentCommand("host.health.get"));
+  byId("agent-command-services").addEventListener("click", () => enqueueAgentCommand("host.services.list"));
+  byId("agent-command-version").addEventListener("click", () => enqueueAgentCommand("agent.version.get"));
 
   byId("refresh-button").addEventListener("click", async () => {
     try { await loadNodes(); notify("Inventario actualizado.", false); }
