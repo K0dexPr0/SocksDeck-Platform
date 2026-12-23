@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+IFS=$'\n\t'
+REPO="K0dexPr0/SocksDeck-Platform"
+API="https://api.github.com/repos/${REPO}"
+PREFIX="/opt/socksdeck-control-plane"
+CONFIG="/etc/socksdeck"
+STATE="/var/lib/socksdeck-updater"
+BACKUPS="/var/backups/socksdeck"
+SERVICE="socksdeck-api.service"
+TMP=""
+log(){ printf '[SocksDeck updater] %s\n' "$*"; }
+fail(){ log "ERROR: $*"; exit 1; }
+cleanup(){ [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"; }
+trap cleanup EXIT
+[[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
+for cmd in curl python3 sha256sum tar systemctl; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
+[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
+systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no está activo; revisa el servicio antes de actualizar."
+mkdir -p -m 0700 "$STATE" "$BACKUPS"
+exec 9>"$STATE/update.lock"
+flock -n 9 || fail "Ya hay otra actualización en curso."
+TMP="$(mktemp -d /var/tmp/socksdeck-update.XXXXXX)"
+chmod 0700 "$TMP"
+log "Consultando la última versión estable publicada en GitHub..."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
+  -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+  "$API/releases/latest" -o "$TMP/release.json" || fail "No se pudo consultar GitHub Releases."
+python3 - "$TMP/release.json" "$TMP/release.env" <<'PY'
+import json,sys
+r=json.load(open(sys.argv[1],encoding="utf-8"))
+if r.get("draft") or r.get("prerelease"): raise SystemExit("La versión más reciente no es estable.")
+tag=r.get("tag_name","")
+if not tag.startswith("v") or len(tag)>64: raise SystemExit("Etiqueta de versión inválida.")
+assets={a.get("name"):a.get("browser_download_url") for a in r.get("assets",[])}
+rid="linux-"+("arm64" if __import__("platform").machine().lower() in ("aarch64","arm64") else "x64")
+name=f"SocksDeck-ControlPlane-{rid}.tar.gz"
+url=assets.get(name)
+sums=assets.get("SHA256SUMS.txt")
+if not url or not sums: raise SystemExit(f"Release incompleta: faltan {name} o SHA256SUMS.txt.")
+with open(sys.argv[2],"w",encoding="utf-8") as f:
+    for k,v in (("TAG",tag),("ASSET",name),("URL",url),("SUMS",sums)):
+        if not v.startswith(("https://","SocksDeck-","v")): raise SystemExit("Metadatos de release inválidos.")
+        f.write(f"{k}={v}\n")
+PY
+source "$TMP/release.env"
+CURRENT="$(cat "$STATE/current-version" 2>/dev/null || printf 'unknown')"
+[[ "$CURRENT" != "$TAG" ]] || { log "Ya está instalada la versión $TAG."; exit 0; }
+log "Descargando $TAG ($ASSET)..."
+curl --fail --silent --show-error --location --retry 3 "$URL" -o "$TMP/$ASSET" || fail "Descarga del paquete fallida."
+curl --fail --silent --show-error --location --retry 3 "$SUMS" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
+EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
+[[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
+printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum del paquete no coincide."
+mkdir "$TMP/payload"
+tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
+[[ -x "$TMP/payload/SocksDeck.Api" && -d "$TMP/payload/wwwroot" ]] || fail "El paquete descargado no contiene API/panel."
+[[ -d "$TMP/payload/database/migrations" ]] || fail "El paquete no incluye migraciones."
+# Keep local secrets, database, Data Protection keys, Caddy and proxy configuration untouched.
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP="$BACKUPS/$STAMP"
+install -d -o root -g root -m 0700 "$BACKUP"
+cp -a "$PREFIX" "$BACKUP/control-plane"
+cp -a "$STATE/current-version" "$BACKUP/" 2>/dev/null || true
+log "Respaldo creado: $BACKUP"
+systemctl stop "$SERVICE"
+NEW="$PREFIX.new.$STAMP"
+OLD="$PREFIX.old.$STAMP"
+install -d -o root -g root -m 0755 "$NEW"
+cp -a "$TMP/payload/." "$NEW/"
+chown -R root:root "$NEW"
+chmod 0755 "$NEW/SocksDeck.Api"
+mv "$PREFIX" "$OLD"
+if ! mv "$NEW" "$PREFIX"; then mv "$OLD" "$PREFIX"; systemctl start "$SERVICE" || true; fail "No se pudo activar el paquete nuevo; restauración aplicada."; fi
+systemctl daemon-reload
+if ! systemctl start "$SERVICE"; then
+  log "La nueva versión no inició. Restaurando la versión anterior..."
+  systemctl stop "$SERVICE" || true
+  rm -rf "$PREFIX"
+  mv "$OLD" "$PREFIX"
+  systemctl daemon-reload
+  systemctl start "$SERVICE" || true
+  fail "Actualización revertida automáticamente. Revisa journalctl -u $SERVICE."
+fi
+READY=0
+for _ in {1..30}; do
+  if curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then READY=1; break; fi
+  sleep 2
+done
+if [[ "$READY" -ne 1 ]]; then
+  log "Health check fallido. Restaurando la versión anterior..."
+  systemctl stop "$SERVICE" || true
+  rm -rf "$PREFIX"
+  mv "$OLD" "$PREFIX"
+  systemctl daemon-reload
+  systemctl start "$SERVICE" || true
+  fail "Actualización revertida: la API no superó /health/ready."
+fi
+printf '%s\n' "$TAG" > "$STATE/current-version.tmp"
+chmod 0644 "$STATE/current-version.tmp"
+mv "$STATE/current-version.tmp" "$STATE/current-version"
+rm -rf "$OLD"
+log "Actualización completada: $CURRENT -> $TAG"
+log "Panel web actualizado. Configuración, secretos, base de datos y claves se conservaron."
