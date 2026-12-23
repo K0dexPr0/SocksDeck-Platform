@@ -55,9 +55,9 @@ flock -n 9 || fail "Ya hay otra actualización en curso."
 shopt -s nullglob
 STALE_OLD=( "$PREFIX".old.* )
 shopt -u nullglob
-if (("${#STALE_OLD[@]}" > 1)); then
+if ((${#STALE_OLD[@]} > 1)); then
   fail "Se encontraron varios directorios rollback antiguos; se requiere recuperación manual: ${STALE_OLD[*]}"
-elif (("${#STALE_OLD[@]}" == 1)); then
+elif ((${#STALE_OLD[@]} == 1)); then
   STALE_OLD_PATH="${STALE_OLD[0]}"
   [[ -x "$STALE_OLD_PATH/SocksDeck.Api" && -d "$STALE_OLD_PATH/wwwroot" ]] || fail "El directorio rollback interrumpido no parece una instalación válida: $STALE_OLD_PATH"
   RECOVERY_DIR="$(mktemp -d "$BACKUPS/interrupted.XXXXXX")"
