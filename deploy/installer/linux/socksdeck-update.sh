@@ -9,9 +9,14 @@ STATE="/var/lib/socksdeck-updater"
 BACKUPS="/var/backups/socksdeck"
 SERVICE="socksdeck-api.service"
 TMP=""
+NEW=""
 log(){ printf '[SocksDeck updater] %s\n' "$*"; }
 fail(){ log "ERROR: $*"; exit 1; }
-cleanup(){ [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"; }
+cleanup(){
+  [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"
+  # A staging directory is safe to remove only while it still has its staging name.
+  [[ -z "$NEW" || ! -d "$NEW" ]] || rm -rf "$NEW"
+}
 trap cleanup EXIT
 [[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
 for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
@@ -98,9 +103,13 @@ printf '%s\n' "$LATEST_MIGRATION" > "$STATE/schema-version.tmp"
 chmod 0644 "$STATE/schema-version.tmp"
 mv "$STATE/schema-version.tmp" "$STATE/schema-version"
 systemctl stop "$SERVICE"
-NEW="$PREFIX.new.$STAMP"
-OLD="$PREFIX.old.$STAMP"
-install -d -o root -g root -m 0755 "$NEW"
+# Use independent random suffixes so stale staging/rollback directories from an
+# interrupted earlier run can never be reused or merged into a later release.
+NEW="$(mktemp -d "$PREFIX.new.XXXXXX")"
+OLD="$PREFIX.old.${NEW##*.new.}"
+[[ ! -e "$OLD" ]] || fail "Rollback staging path already exists; refusing to overwrite it."
+chown root:root "$NEW"
+chmod 0755 "$NEW"
 cp -a "$TMP/payload/." "$NEW/"
 chown -R root:root "$NEW"
 chmod 0755 "$NEW/SocksDeck.Api"
