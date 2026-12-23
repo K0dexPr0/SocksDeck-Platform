@@ -51,8 +51,9 @@ Replace v0.2.0 with the next release version. This command does not contact GitH
 - SocksDeck-Agent-win-x64.zip
 - SocksDeck-Agent-win-arm64.zip
 - SHA256SUMS.txt
+- BUILD-INFO.txt
 
-Output is written to artifacts/releases/<version>/. The script checks required inputs, validates published binaries, creates the packages and verifies every SHA-256 checksum before reporting success. Linux tarballs are checked for executable permissions on their main binaries.
+Output is written to artifacts/releases/<version>/. Each of the six packages also contains its own BUILD-INFO.txt with the product version, source commit, source branch, working-tree dirty indicator and UTC build time. The output directory contains the same provenance record. If Git is available, commit and working-tree state are recorded; if the source was obtained without Git metadata, those fields are explicitly marked unavailable rather than guessed. The script checks required inputs, validates published binaries, creates the packages and verifies every SHA-256 checksum before reporting success. Linux tarballs are checked for executable permissions on their main binaries.
 
 ## Publish a stable GitHub Release
 
