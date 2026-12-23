@@ -215,6 +215,16 @@ internal static class AgentRuntimeTests
             catch (InvalidDataException) { nullOutboxEntryRejected = true; }
             Check(nullOutboxEntryRejected, "agent outbox fails closed on null or malformed persisted entries");
 
+            var oversizedStatePath = Path.Combine(keyStore.RootPath, "oversized-state.bin");
+            var oversizedStateBytes = new byte[4 * 1024 * 1024 + 1];
+            try { keyStore.WriteSecureFile(oversizedStatePath, oversizedStateBytes); }
+            finally { CryptographicOperations.ZeroMemory(oversizedStateBytes); }
+            var oversizedStateRejected = false;
+            try { _ = keyStore.ReadSecureFile(oversizedStatePath); }
+            catch (InvalidDataException) { oversizedStateRejected = true; }
+            Check(oversizedStateRejected,
+                "agent secure state store rejects files larger than the bounded journal/state limit");
+
             var stateStore = new AgentStateStore(keyStore);
             var expectedState = new AgentState(
                 "https://control.example.test/", nodeId, "agent-test-01",
