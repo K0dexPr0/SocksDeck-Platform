@@ -195,6 +195,21 @@ public static class PostgresSchemaReadiness
                         WHERE setting.value = 'search_path=pg_catalog, public, pg_temp'
                    )
             )
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM pg_namespace AS ns
+                  CROSS JOIN LATERAL aclexplode(COALESCE(ns.nspacl, acldefault('n', ns.nspowner))) AS acl
+                 WHERE ns.nspname = 'public'
+                   AND acl.grantee = 0
+                   AND acl.privilege_type = 'CREATE'
+            )
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM pg_roles AS r
+                 WHERE NOT r.rolsuper
+                   AND r.rolname <> 'socksdeck_migrator'
+                   AND has_schema_privilege(r.rolname, 'public', 'CREATE')
+            )
             AND NOT has_schema_privilege('socksdeck_identity_resolver', 'public', 'CREATE')
             AND NOT has_schema_privilege('socksdeck_agent_enroller', 'public', 'CREATE')
             AND NOT has_schema_privilege('socksdeck_runtime', 'public', 'CREATE')
