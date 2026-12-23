@@ -35,6 +35,13 @@ public sealed class AgentCommandJournal
         lock (_gate) return LoadUnsafe().Where(item => !item.IsDeadLetter).ToArray();
     }
 
+    public PendingAgentCommandResult? GetNextDue(DateTimeOffset now)
+    {
+        lock (_gate)
+            return LoadUnsafe().FirstOrDefault(item =>
+                !item.IsDeadLetter && (item.NextAttemptAt is null || item.NextAttemptAt <= now));
+    }
+
     public bool CanAcceptNewCommand
     {
         get
