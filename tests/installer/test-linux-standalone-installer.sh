@@ -27,12 +27,15 @@ printf '%s\n' "$PLAN" | grep -q '^plan=proxy_executor=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=install_3proxy=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=start_socks5_port=1080$'
 printf '%s\n' "$PLAN" | grep -q '^plan=start_http_connect_port=3128$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=yes$'
-printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=yes$'
-printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=yes$'
-printf '%s\n' "$PLAN" | grep -q '^plan=xray_vless_port=8443$'
-printf '%s\n' "$PLAN" | grep -q '^plan=sing_box_shadowsocks_port=8388$'
+printf '%s\n' "$PLAN" | grep -q '^plan=profile=lite$'
+printf '%s\n' "$PLAN" | grep -q '^plan=install_xray_core=no$'
+printf '%s\n' "$PLAN" | grep -q '^plan=install_sing_box=no$'
+printf '%s\n' "$PLAN" | grep -q '^plan=protocol_config_manager=no$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
+grep -Fq 'set_pg_setting shared_buffers "64MB"' "$STANDALONE"
+grep -Fq 'set_pg_setting max_connections "20"' "$STANDALONE"
+grep -Fq 'DOTNET_GCConserveMemory=9' "$STANDALONE"
+grep -Fq 'if [[ "$PROFILE" == "full" ]]; then' "$STANDALONE"
 
 
 grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
