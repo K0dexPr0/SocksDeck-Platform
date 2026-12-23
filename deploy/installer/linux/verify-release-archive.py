@@ -20,7 +20,7 @@ def validate_archive(
     max_members: int = MAX_MEMBERS,
     max_uncompressed_bytes: int = MAX_UNCOMPRESSED_BYTES,
 ) -> None:
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     total_size = 0
     with tarfile.open(archive_path, "r:gz") as archive:
         for index, member in enumerate(archive, start=1):
@@ -32,9 +32,17 @@ def validate_archive(
             normalized = str(path)
             if member.name == "" or normalized in seen:
                 raise ValueError(f"empty or duplicate archive path: {member.name!r}")
-            seen.add(normalized)
             if not (member.isfile() or member.isdir()):
                 raise ValueError(f"unsupported archive entry type: {member.name!r}")
+            if normalized in ("", ".") and not member.isdir():
+                raise ValueError("archive root entry must be a directory")
+            for parent in path.parents:
+                parent_name = str(parent)
+                if parent_name in seen and seen[parent_name] == "file":
+                    raise ValueError(f"archive file is used as a parent directory: {parent_name!r}")
+            if member.isfile() and any(existing.startswith(normalized + "/") for existing in seen):
+                raise ValueError(f"archive file conflicts with an existing child path: {normalized!r}")
+            seen[normalized] = "file" if member.isfile() else "dir"
             if member.size < 0:
                 raise ValueError(f"invalid archive entry size: {member.name!r}")
             total_size += member.size
