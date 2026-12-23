@@ -8,6 +8,7 @@ REPO="K0dexPr0/SocksDeck-Platform"
 API="https://api.github.com/repos/${REPO}/releases/latest"
 TMP=""
 DOMAIN=""
+PROFILE="full"
 DRY_RUN=0
 
 log(){ printf '[SocksDeck installer] %s\n' "$*"; }
@@ -20,7 +21,7 @@ usage(){
 SocksDeck VPS bootstrap
 
 Usage:
-  bash install-vps.sh --domain panel.example.com [--dry-run]
+  bash install-vps.sh --domain panel.example.com [--profile full|lite] [--dry-run]
 
 Requirements:
   curl, python3, tar, sha256sum, awk, uname, and sudo.
@@ -35,12 +36,14 @@ EOF
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail "--domain requiere un valor"; DOMAIN="$2"; shift 2 ;;
+    --profile) [[ $# -ge 2 ]] || fail "--profile requiere un valor"; PROFILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --help|-h) usage; exit 0 ;;
     *) fail "argumento desconocido: $1" ;;
   esac
 done
 
+[[ "$PROFILE" == "full" || "$PROFILE" == "lite" ]] || fail "El perfil debe ser full o lite."
 [[ -n "$DOMAIN" ]] || fail "Indica --domain panel.example.com"
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Dominio FQDN inválido."
@@ -131,8 +134,8 @@ tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-o
 
 log "Paquete $TAG descargado y verificado. Se ejecutará el preflight del instalador."
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  bash "$TMP/payload/install.sh" --domain "$DOMAIN" --dry-run
+  bash "$TMP/payload/install.sh" --profile "$PROFILE" --domain "$DOMAIN" --dry-run
   exit 0
 fi
 
-sudo bash "$TMP/payload/install.sh" --domain "$DOMAIN"
+sudo bash "$TMP/payload/install.sh" --profile "$PROFILE" --domain "$DOMAIN"
