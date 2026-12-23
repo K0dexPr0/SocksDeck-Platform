@@ -34,7 +34,6 @@ printf '%s\n' "$PLAN" | grep -q '^plan=xray_vless_port=8443$'
 printf '%s\n' "$PLAN" | grep -q '^plan=sing_box_shadowsocks_port=8388$'
 printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 
-echo "Linux standalone installer dry-run contract tests passed."
 
 grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
 grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
@@ -44,4 +43,5 @@ grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.
 
 grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
 grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+echo "Linux standalone installer dry-run contract tests passed."
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
