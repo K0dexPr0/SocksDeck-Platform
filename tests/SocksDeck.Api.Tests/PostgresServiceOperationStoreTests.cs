@@ -321,7 +321,9 @@ internal static class PostgresServiceOperationStoreTests
                        JOIN pg_roles r ON r.oid = p.proowner
                         WHERE n.nspname = 'public' AND p.proname = 'socksdeck_record_agent_command_result'
                           AND p.prosecdef AND r.rolname = 'socksdeck_agent_authenticator' AND r.rolbypassrls),
-                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'UPDATE')
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_agent_commands', 'UPDATE'),
+                   position('lease_expires_at > clock_timestamp()' in
+                       pg_get_functiondef('public.socksdeck_claim_agent_command(uuid,bytea)'::regprocedure)) > 0
               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = 'public' AND c.relname = 'socksdeck_agent_commands';
             """;
@@ -332,6 +334,7 @@ internal static class PostgresServiceOperationStoreTests
         Check(reader.GetBoolean(2), "command claim is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
         Check(reader.GetBoolean(3), "command result persistence is SECURITY DEFINER and owned by the dedicated BYPASSRLS authenticator role");
         Check(reader.GetBoolean(4), "runtime role cannot directly update agent command rows");
+        Check(reader.GetBoolean(5), "command claim function enforces one active lease per node before dispatching a later sequence");
         await reader.DisposeAsync();
 
         command.Parameters.Clear();
