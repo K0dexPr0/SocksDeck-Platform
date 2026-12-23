@@ -121,8 +121,8 @@ with tarfile.open(sys.argv[1], "r:gz") as archive:
         path = pathlib.PurePosixPath(member.name)
         if path.is_absolute() or ".." in path.parts:
             raise SystemExit(f"Ruta insegura en el paquete: {member.name}")
-        if member.issym() or member.islnk():
-            raise SystemExit(f"Enlace no permitido en el paquete: {member.name}")
+        if not (member.isfile() or member.isdir()):
+            raise SystemExit(f"Tipo de archivo no permitido en el paquete: {member.name}")
 PY
 
 mkdir "$TMP/payload"
