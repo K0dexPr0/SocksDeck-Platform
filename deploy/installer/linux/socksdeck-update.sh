@@ -27,21 +27,29 @@ curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
   -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
   "$API/releases/latest" -o "$TMP/release.json" || fail "No se pudo consultar GitHub Releases."
 python3 - "$TMP/release.json" "$TMP/release.env" <<'PY'
-import json,sys
+import json,sys,re,platform
+from urllib.parse import urlparse
 r=json.load(open(sys.argv[1],encoding="utf-8"))
 if r.get("draft") or r.get("prerelease"): raise SystemExit("La versión más reciente no es estable.")
 tag=r.get("tag_name","")
-if not tag.startswith("v") or len(tag)>64: raise SystemExit("Etiqueta de versión inválida.")
-assets={a.get("name"):a.get("browser_download_url") for a in r.get("assets",[])}
-rid="linux-"+("arm64" if __import__("platform").machine().lower() in ("aarch64","arm64") else "x64")
+if not re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?",tag): raise SystemExit("Etiqueta de versión inválida.")
+machine=platform.machine().lower()
+if machine in ("aarch64","arm64"): rid="linux-arm64"
+elif machine in ("x86_64","amd64"): rid="linux-x64"
+else: raise SystemExit("Arquitectura no soportada por el paquete.")
 name=f"SocksDeck-ControlPlane-{rid}.tar.gz"
+assets={a.get("name"):a.get("browser_download_url") for a in r.get("assets",[])}
 url=assets.get(name)
 sums=assets.get("SHA256SUMS.txt")
-if not url or not sums: raise SystemExit(f"Release incompleta: faltan {name} o SHA256SUMS.txt.")
+def trusted_asset(value,asset):
+    parsed=urlparse(value or "")
+    expected=f"/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/{asset}"
+    return parsed.scheme=="https" and parsed.netloc=="github.com" and parsed.path==expected
+if not trusted_asset(url,name) or not trusted_asset(sums,"SHA256SUMS.txt"):
+    raise SystemExit(f"Release incompleta o URL de asset no confiable: {name}.")
 with open(sys.argv[2],"w",encoding="utf-8") as f:
     for k,v in (("TAG",tag),("ASSET",name),("URL",url),("SUMS",sums)):
-        if not v.startswith(("https://","SocksDeck-","v")): raise SystemExit("Metadatos de release inválidos.")
-        f.write(f"{k}={v}\n")
+        f.write(f"{k}={v}\\n")
 PY
 source "$TMP/release.env"
 CURRENT="$(cat "$STATE/current-version" 2>/dev/null || printf 'unknown')"
