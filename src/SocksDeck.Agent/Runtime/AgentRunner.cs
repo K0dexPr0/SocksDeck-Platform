@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using SocksDeck.Agent.Inventory;
 using SocksDeck.Agent.Protocol;
@@ -15,13 +16,18 @@ public sealed class AgentRunner(
     AgentKeyStore keyStore,
     AgentStateStore stateStore,
     AgentTelemetryCollector telemetryCollector,
+    AgentCommandJournal commandJournal,
+    AgentCommandExecutor commandExecutor,
     ILogger<AgentRunner> logger)
 {
-    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan TelemetryInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromSeconds(60);
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
@@ -31,7 +37,7 @@ public sealed class AgentRunner(
         var nextTelemetryAt = DateTimeOffset.MinValue;
 
         logger.LogInformation(
-            "SocksDeck Agent started for node {NodeId} against {ControlPlane}. Heartbeat interval: 30 seconds; telemetry interval: 5 minutes.",
+            "SocksDeck Agent started for node {NodeId} against {ControlPlane}. Signed heartbeat and command poll interval: 15 seconds; telemetry interval: 5 minutes.",
             state.NodeId, state.ServerUrl);
 
         while (!cancellationToken.IsCancellationRequested)
@@ -39,69 +45,62 @@ public sealed class AgentRunner(
             try
             {
                 var signed = AgentRequestSigner.CreateHeartbeat(privateKey, state.NodeId);
-                using var request = new HttpRequestMessage(
-                    HttpMethod.Post, AgentRequestSigner.HeartbeatPath);
+                using var request = new HttpRequestMessage(HttpMethod.Post, AgentRequestSigner.HeartbeatPath);
                 AddAuthenticationHeaders(request, state.NodeId, signed.Timestamp, signed.Nonce, signed.Signature);
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
-                using var response = await httpClient.SendAsync(
-                    request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                {
+                    logger.LogError("Agent authentication rejected for node {NodeId}; stopping.", state.NodeId);
+                    return 2;
+                }
 
                 if (response.StatusCode == HttpStatusCode.NoContent)
                 {
                     retryDelay = InitialRetryDelay;
-                    logger.LogDebug("Heartbeat accepted for node {NodeId} at {HeartbeatTime}.",
-                        state.NodeId, DateTimeOffset.UtcNow);
-
                     if (DateTimeOffset.UtcNow >= nextTelemetryAt)
                     {
-                        var telemetryAccepted = await TrySendTelemetryAsync(
-                            privateKey, state.NodeId, cancellationToken);
-                        if (!telemetryAccepted)
+                        if (!await TrySendTelemetryAsync(privateKey, state.NodeId, cancellationToken))
                         {
-                            logger.LogError(
-                                "Telemetry authentication rejected for node {NodeId}. The node may be disabled/revoked or its key is no longer valid. Stopping.",
-                                state.NodeId);
+                            logger.LogError("Telemetry authentication rejected for node {NodeId}; stopping.", state.NodeId);
                             return 2;
                         }
                         nextTelemetryAt = DateTimeOffset.UtcNow.Add(TelemetryInterval);
+                    }
+
+                    if (!await FlushPendingResultsAsync(privateKey, state.NodeId, cancellationToken))
+                    {
+                        logger.LogError("Command result authentication rejected for node {NodeId}; stopping.", state.NodeId);
+                        return 2;
+                    }
+                    if (!await PollAndProcessCommandAsync(privateKey, state.NodeId, cancellationToken))
+                    {
+                        logger.LogError("Command polling authentication rejected for node {NodeId}; stopping.", state.NodeId);
+                        return 2;
                     }
 
                     await Task.Delay(AddJitter(HeartbeatInterval), cancellationToken);
                     continue;
                 }
 
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    logger.LogError(
-                        "Agent authentication rejected for node {NodeId}. The node may be disabled/revoked or its key is no longer valid. Stopping.",
-                        state.NodeId);
-                    return 2;
-                }
-
-                if (response.StatusCode == HttpStatusCode.TooManyRequests ||
-                    response.StatusCode == HttpStatusCode.ServiceUnavailable ||
-                    (int)response.StatusCode >= 500)
+                if (IsTransient(response.StatusCode))
                 {
                     var retryAfter = response.Headers.RetryAfter?.Delta;
-                    var delay = retryAfter is not null && retryAfter > TimeSpan.Zero
-                        ? Clamp(retryAfter.Value)
-                        : retryDelay;
-                    logger.LogWarning(
-                        "Control plane returned HTTP {StatusCode}; retrying node {NodeId} in {DelaySeconds} seconds.",
+                    var delay = retryAfter is not null && retryAfter > TimeSpan.Zero ? Clamp(retryAfter.Value) : retryDelay;
+                    logger.LogWarning("Control plane returned HTTP {StatusCode}; retrying node {NodeId} in {DelaySeconds} seconds.",
                         (int)response.StatusCode, state.NodeId, delay.TotalSeconds);
                     await Task.Delay(delay, cancellationToken);
                     retryDelay = NextRetryDelay(retryDelay);
                     continue;
                 }
 
-                logger.LogError(
-                    "Heartbeat for node {NodeId} failed with non-retryable HTTP status {StatusCode}. Stopping.",
+                logger.LogError("Heartbeat for node {NodeId} failed with non-retryable HTTP status {StatusCode}.",
                     state.NodeId, (int)response.StatusCode);
                 return 3;
             }
             catch (HttpRequestException exception)
             {
-                logger.LogWarning(exception, "Network error while sending heartbeat for node {NodeId}.", state.NodeId);
+                logger.LogWarning(exception, "Network error while communicating with the control plane for node {NodeId}.", state.NodeId);
             }
             catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -111,15 +110,13 @@ public sealed class AgentRunner(
             {
                 break;
             }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or CryptographicException or InvalidOperationException or ArgumentException)
+            {
+                logger.LogError(exception, "Agent command processing failed safely for node {NodeId}; no arbitrary command was executed.", state.NodeId);
+            }
 
-            try
-            {
-                await Task.Delay(retryDelay, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
+            try { await Task.Delay(retryDelay, cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
             retryDelay = NextRetryDelay(retryDelay);
         }
 
@@ -127,8 +124,109 @@ public sealed class AgentRunner(
         return 0;
     }
 
-    private async Task<bool> TrySendTelemetryAsync(
-        ECDsa privateKey, Guid nodeId, CancellationToken cancellationToken)
+    private async Task<bool> PollAndProcessCommandAsync(ECDsa privateKey, Guid nodeId, CancellationToken cancellationToken)
+    {
+        var signed = AgentRequestSigner.CreateCommandPoll(privateKey, nodeId);
+        using var request = new HttpRequestMessage(HttpMethod.Get, AgentRequestSigner.CommandPollPath);
+        AddAuthenticationHeaders(request, nodeId, signed.Timestamp, signed.Nonce, signed.Signature);
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return false;
+        if (response.StatusCode == HttpStatusCode.NoContent) return true;
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            logger.LogWarning("Command poll for node {NodeId} returned HTTP {StatusCode}.", nodeId, (int)response.StatusCode);
+            return true;
+        }
+
+        var command = await response.Content.ReadFromJsonAsync<AgentCommandEnvelope>(JsonOptions, cancellationToken);
+        if (command is null || command.CommandId == Guid.Empty || command.SequenceNumber <= 0 ||
+            command.PayloadSha256.Length != 43 || command.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            logger.LogWarning("Control plane returned an invalid or expired command envelope for node {NodeId}.", nodeId);
+            return true;
+        }
+
+        var existing = commandJournal.Find(command.CommandId);
+        if (existing is not null)
+        {
+            if (!string.Equals(existing.PayloadSha256, command.PayloadSha256, StringComparison.Ordinal))
+                throw new InvalidDataException("A command ID was redelivered with a different payload hash; refusing execution.");
+            return await PostPendingResultAsync(privateKey, nodeId, existing, cancellationToken);
+        }
+
+        byte[] resultPayload;
+        try
+        {
+            resultPayload = await commandExecutor.ExecuteAsync(command, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or JsonException)
+        {
+            logger.LogWarning(exception, "Read-only operation {Operation} failed for command {CommandId}.", command.Operation, command.CommandId);
+            var result = JsonSerializer.SerializeToElement(new { status = "failed", errorCode = "execution_failed" }, JsonOptions);
+            resultPayload = JsonSerializer.SerializeToUtf8Bytes(
+                new AgentCommandResultRequest(command.CommandId, command.PayloadSha256, "failed", "execution_failed", result), JsonOptions);
+        }
+
+        try
+        {
+            var pending = new PendingAgentCommandResult(command.CommandId, command.PayloadSha256,
+                Convert.ToBase64String(resultPayload), DateTimeOffset.UtcNow);
+            commandJournal.Store(pending);
+            return await PostPendingResultAsync(privateKey, nodeId, pending, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(resultPayload);
+        }
+    }
+
+    private async Task<bool> FlushPendingResultsAsync(ECDsa privateKey, Guid nodeId, CancellationToken cancellationToken)
+    {
+        foreach (var pending in commandJournal.GetPending())
+        {
+            if (!await PostPendingResultAsync(privateKey, nodeId, pending, cancellationToken))
+                return false;
+        }
+        return true;
+    }
+
+    private async Task<bool> PostPendingResultAsync(
+        ECDsa privateKey, Guid nodeId, PendingAgentCommandResult pending, CancellationToken cancellationToken)
+    {
+        var payload = Convert.FromBase64String(pending.ResultPayloadBase64);
+        try
+        {
+            var signed = AgentRequestSigner.CreateCommandResult(privateKey, nodeId, payload);
+            using var request = new HttpRequestMessage(HttpMethod.Post, AgentRequestSigner.CommandResultPath)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            AddAuthenticationHeaders(request, nodeId, signed.Timestamp, signed.Nonce, signed.Signature);
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+            if (response.StatusCode == HttpStatusCode.NoContent)
+            {
+                commandJournal.Remove(pending.CommandId);
+                logger.LogDebug("Command result {CommandId} acknowledged by control plane.", pending.CommandId);
+                return true;
+            }
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return false;
+
+            logger.LogWarning("Command result {CommandId} remains in durable outbox (HTTP {StatusCode}).",
+                pending.CommandId, (int)response.StatusCode);
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(payload);
+        }
+    }
+
+    private async Task<bool> TrySendTelemetryAsync(ECDsa privateKey, Guid nodeId, CancellationToken cancellationToken)
     {
         byte[] payload = [];
         try
@@ -136,55 +234,41 @@ public sealed class AgentRunner(
             var snapshot = await telemetryCollector.CollectAsync(cancellationToken);
             payload = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions);
             var signed = AgentRequestSigner.CreateTelemetry(privateKey, nodeId, payload);
-            using var request = new HttpRequestMessage(
-                HttpMethod.Post, AgentRequestSigner.TelemetryPath)
+            using var request = new HttpRequestMessage(HttpMethod.Post, AgentRequestSigner.TelemetryPath)
             {
                 Content = new ByteArrayContent(payload)
             };
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             AddAuthenticationHeaders(request, nodeId, signed.Timestamp, signed.Nonce, signed.Signature);
-
-            using var response = await httpClient.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-
-            if (response.StatusCode == HttpStatusCode.NoContent)
-            {
-                logger.LogDebug("Host telemetry accepted for node {NodeId}.", nodeId);
-                return true;
-            }
-
-            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return false;
-
-            logger.LogWarning(
-                "Host telemetry for node {NodeId} was not accepted (HTTP {StatusCode}); heartbeat will continue.",
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NoContent) return true;
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return false;
+            logger.LogWarning("Host telemetry for node {NodeId} was not accepted (HTTP {StatusCode}).",
                 nodeId, (int)response.StatusCode);
             return true;
         }
         catch (HttpRequestException exception)
         {
-            logger.LogWarning(exception, "Network error while sending host telemetry for node {NodeId}; heartbeat will continue.", nodeId);
+            logger.LogWarning(exception, "Network error while sending telemetry for node {NodeId}.", nodeId);
             return true;
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning("Host telemetry request timed out for node {NodeId}; heartbeat will continue.", nodeId);
+            logger.LogWarning("Telemetry request timed out for node {NodeId}.", nodeId);
             return true;
         }
         catch (Exception exception) when (exception is ArgumentException or JsonException or CryptographicException or IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(exception, "Host telemetry collection or signing failed for node {NodeId}; heartbeat will continue.", nodeId);
+            logger.LogWarning(exception, "Telemetry collection or signing failed for node {NodeId}.", nodeId);
             return true;
         }
         finally
         {
-            if (payload.Length > 0)
-                CryptographicOperations.ZeroMemory(payload);
+            if (payload.Length > 0) CryptographicOperations.ZeroMemory(payload);
         }
     }
 
-    private static void AddAuthenticationHeaders(
-        HttpRequestMessage request, Guid nodeId, string timestamp, string nonce, string signature)
+    private static void AddAuthenticationHeaders(HttpRequestMessage request, Guid nodeId, string timestamp, string nonce, string signature)
     {
         request.Headers.TryAddWithoutValidation("X-SocksDeck-Node-Id", nodeId.ToString("D"));
         request.Headers.TryAddWithoutValidation("X-SocksDeck-Timestamp", timestamp);
@@ -192,12 +276,13 @@ public sealed class AgentRunner(
         request.Headers.TryAddWithoutValidation("X-SocksDeck-Signature", signature);
     }
 
+    private static bool IsTransient(HttpStatusCode status) =>
+        status == HttpStatusCode.TooManyRequests || status == HttpStatusCode.ServiceUnavailable || (int)status >= 500;
+
     private static TimeSpan NextRetryDelay(TimeSpan current) =>
         TimeSpan.FromSeconds(Math.Min(MaximumRetryDelay.TotalSeconds, current.TotalSeconds * 2));
 
-    private static TimeSpan Clamp(TimeSpan requested) =>
-        requested > MaximumRetryDelay ? MaximumRetryDelay : requested;
+    private static TimeSpan Clamp(TimeSpan requested) => requested > MaximumRetryDelay ? MaximumRetryDelay : requested;
 
-    private static TimeSpan AddJitter(TimeSpan interval) =>
-        interval + TimeSpan.FromSeconds(Random.Shared.Next(-3, 4));
+    private static TimeSpan AddJitter(TimeSpan interval) => interval + TimeSpan.FromSeconds(Random.Shared.Next(-3, 4));
 }
