@@ -2,17 +2,17 @@
 
 **Status:** Design proposal; not provisioned or enabled.  
 **Applies to:** SocksDeck VPS bootstrap, ADM updater, Linux/Windows agent packages.  
-**Source repository:** K0dexPr0/SocksDeck-Platform remains private.
+**Source repository:** K0dexPr0/SocksDeck-Platform is publicly readable. GitHub Releases are the current planned artifact origin; no stable release is published yet.
 
 ## Problem
 
-The current bootstrap authenticates to the private source repository with GitHub CLI, while the updater downloads GitHub Releases anonymously. Neither path is suitable for external beta customers while the source repository is private. A SHA-256 file downloaded from the same release origin detects accidental corruption but does not independently authenticate the publisher.
+The VPS bootstrap has been updated on the development branch to download public GitHub Releases anonymously; it no longer requires GitHub CLI or customer credentials. The ADM updater also downloads public releases anonymously. However, neither path currently verifies an independent publisher signature. A SHA-256 file downloaded from the same release origin detects accidental corruption but does not independently authenticate the publisher.
 
-Do not distribute a maintainer PAT, GitHub session, SSH key or shared account to beta testers. Do not make the source repository public as a shortcut.
+Do not distribute a maintainer PAT, GitHub session, SSH key or shared account to beta testers. Public source visibility does not remove the need for signed release metadata, clean installation rehearsals or compatibility controls.
 
 ## Recommended beta architecture
 
-Use a **separate public artifact-only GitHub repository** (proposed name: SocksDeck-Releases) for customer-facing release assets. Keep all source, issues, development branches and internal CI details in the existing private repository.
+Use signed GitHub Releases as the customer artifact channel. The existing public source repository can host those releases; a separate public artifact-only repository (proposed name: SocksDeck-Releases) remains an optional separation-of-concerns choice, not a confidentiality requirement. Keep signing keys outside either repository.
 
 The public repository contains only:
 - Six versioned platform packages (Linux control plane x64/ARM64, Linux agent x64/ARM64, Windows agent x64/ARM64).
@@ -20,9 +20,9 @@ The public repository contains only:
 - A detached Ed25519 signature for the exact manifest bytes.
 - Human-readable release notes and compatibility notices.
 
-This is the lowest-operations beta option: anonymous HTTPS downloads work without customer credentials, GitHub provides asset hosting, and the source repository remains private. A dedicated object-storage/CDN origin remains a later option if rate limits, regional availability, retention or commercial delivery requirements justify it.
+This is the lowest-operations beta option: anonymous HTTPS downloads work without customer credentials and GitHub provides asset hosting. A dedicated object-storage/CDN origin remains a later option if rate limits, regional availability, retention or commercial delivery requirements justify it.
 
-**No repository has been created, made public or provisioned.** The proposed name is not a confirmed resource.
+The source repository is already public. No separate SocksDeck-Releases repository has been created or provisioned; its name remains a proposal.
 
 ## Signed manifest contract
 
@@ -76,11 +76,11 @@ Upload the signature last. A client must never infer that a release is complete 
 
 ### Bootstrap
 
-Replace the private-repository gh auth requirement with anonymous HTTPS retrieval from the configured public artifact origin. The bootstrap must pin the Ed25519 public key, verify the manifest signature, select the matching control-plane package, verify size/hash, validate archive contents and only then invoke the privileged installer.
+The development-branch bootstrap now uses anonymous HTTPS retrieval from the public GitHub Releases API and assets, validates the release metadata and URLs, verifies SHA-256 and archive paths, and only then invokes the privileged installer. Before external beta, it must also pin the Ed25519 public key and verify the signed manifest before trusting the artifact hash.
 
 ### ADM updater
 
-Use the same signed manifest and trust key as the bootstrap. Do not call the private source repository or accept a checksum file as publisher authentication. Preserve the existing exclusive lock, exact PostgreSQL-cluster selection, database backup, transactional migration ledger, unique staging directory, interrupted-swap recovery and readiness rollback.
+Use the same signed manifest and trust key as the bootstrap. The updater currently uses public GitHub Releases and SHA-256 only; implement signature verification before treating a downloaded package as publisher-authenticated. Preserve the existing exclusive lock, exact PostgreSQL-cluster selection, database backup, transactional migration ledger, unique staging directory, interrupted-swap recovery and readiness rollback.
 
 ### Agent updates
 
@@ -92,7 +92,7 @@ The same manifest can later identify signed agent packages and minimum/maximum c
 |---|---|---|---|
 | Separate public GitHub Releases repository | Fastest beta path; anonymous downloads; source stays private; familiar release workflow | GitHub hosting/rate limits; separate repo governance | **Recommended for beta** |
 | Private object storage/CDN with signed URLs | Full control over retention, access, regions and billing | Requires provisioning, credentials, monitoring and operational ownership | Better when distribution scale justifies it |
-| Make the source repository public | Simplifies downloads | Exposes source/history/issues and changes the project's privacy posture | Rejected |
+| Public source repository with unsigned releases | Simplifies anonymous downloads | A same-origin checksum does not authenticate the publisher | Current interim state; not sufficient for external beta |
 | Share maintainer PAT or GitHub CLI login | No implementation work | Credential leakage, account coupling and unacceptable customer access | Rejected |
 
 ## Release gate
@@ -105,4 +105,4 @@ External beta distribution remains **blocked** until all of the following are tr
 - Install, update, migration failure, application rollback and interrupted-swap recovery pass on disposable supported VPS images.
 - The six packages pass native OS/architecture checks.
 
-Until then, the existing private-repository bootstrap is maintainer-only. No customer should be asked to authenticate to the source repository.
+Until then, public source access and anonymous downloads are available, but external beta distribution remains blocked. No customer should be asked to authenticate to GitHub or receive maintainer credentials.
