@@ -275,38 +275,15 @@ Write-Host 'Build provenance:'
 Get-Content -LiteralPath $BuildInfoPath
 
 if ($CreateGitHubRelease) {
-    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'GitHub CLI (gh) is required to publish a release.' }
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git is required to verify the release source.' }
-    & gh auth status --hostname github.com
-    Assert-ExitCode 'gh auth status'
-    $Branch = (& git -C $RepoRoot branch --show-current).Trim()
-    Assert-ExitCode 'git branch'
-    if ($Branch -ne 'main') { throw "Release publication is allowed only from main; current branch is $Branch." }
-    $Dirty = (& git -C $RepoRoot status --porcelain | Out-String).Trim()
-    Assert-ExitCode 'git status'
-    if (-not [string]::IsNullOrWhiteSpace($Dirty)) { throw 'Release publication requires a clean working tree.' }
-    & git -C $RepoRoot fetch --quiet origin main
-    Assert-ExitCode 'git fetch origin main'
-    $HeadCommit = (& git -C $RepoRoot rev-parse HEAD).Trim()
-    Assert-ExitCode 'git rev-parse HEAD'
-    $RemoteMainCommit = (& git -C $RepoRoot rev-parse refs/remotes/origin/main).Trim()
-    Assert-ExitCode 'git rev-parse origin/main'
-    if ($HeadCommit -ne $RemoteMainCommit) {
-        throw 'Release publication requires local main to match the latest fetched origin/main commit.'
-    }
-    $ExistingTag = (& git -C $RepoRoot tag --list $Version).Trim()
-    if (-not [string]::IsNullOrWhiteSpace($ExistingTag)) {
-        $TagCommit = (& git -C $RepoRoot rev-list -n 1 $Version).Trim()
-        Assert-ExitCode "git rev-list $Version"
-        if ($TagCommit -ne $HeadCommit) {
-            throw "Existing tag $Version points to a different commit; refusing to publish mismatched source."
-        }
-    }
-    $ExistingRelease = & gh release view $Version --repo 'K0dexPr0/SocksDeck-Platform' 2>$null
-    if ($LASTEXITCODE -eq 0) { throw "GitHub release $Version already exists." }
+    throw @'
+Stable GitHub Release publication is intentionally blocked.
 
-    $ReleaseAssets = @($Artifacts) + @($ManifestPath)
-    & gh release create $Version @ReleaseAssets --repo 'K0dexPr0/SocksDeck-Platform' --title "SocksDeck VPS ADM $Version" --generate-notes
-    Assert-ExitCode "gh release create $Version"
-    Write-Host "Published GitHub release $Version."
+The current release builder produces package checksums, but the customer bootstrap
+and ADM updater do not yet verify an independently authenticated Ed25519 manifest
+against a pinned public key. Publishing these assets as a stable release would
+create a checksum-only trust chain. Do not bypass this gate or publish unsigned
+customer artifacts. Re-enable publication only after manifest generation,
+detached signing, pinned-key verification in both clients, and negative tests
+have been implemented and reviewed.
+'@
 }
