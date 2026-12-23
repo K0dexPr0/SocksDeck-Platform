@@ -80,6 +80,13 @@ public sealed class AgentRunner(
                         await Task.Delay(AddJitter(HeartbeatInterval), cancellationToken);
                         continue;
                     }
+                    if (!commandJournal.CanAcceptNewCommand)
+                    {
+                        logger.LogError("Agent command outbox is full, including quarantined dead letters; refusing to poll or execute additional commands for node {NodeId}.", state.NodeId);
+                        await Task.Delay(AddJitter(HeartbeatInterval), cancellationToken);
+                        continue;
+                    }
+
                     if (!await PollAndProcessCommandAsync(privateKey, state.NodeId, cancellationToken))
                     {
                         logger.LogError("Command polling authentication rejected for node {NodeId}; stopping.", state.NodeId);
