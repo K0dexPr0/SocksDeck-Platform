@@ -281,38 +281,6 @@
         });
         actions.appendChild(toggle);
 
-        if (client.expiresAt) {
-          const renew = document.createElement("button");
-          renew.type = "button";
-          renew.className = "button button-small button-secondary";
-          renew.textContent = "Extender 30 días";
-          renew.addEventListener("click", async () => {
-            const now = Date.now();
-            const currentExpiry = new Date(client.expiresAt).getTime();
-            const nextExpiry = Math.min(
-              Math.max(now, currentExpiry) + 30 * 24 * 60 * 60 * 1000,
-              now + 730 * 24 * 60 * 60 * 1000
-            );
-            try {
-              const result = await api("/api/v1/tenant/protocols/clients/" +
-                encodeURIComponent(client.protocolClientId) + "/renew", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ expiresAt: new Date(nextExpiry).toISOString() })
-                }, selectedTenantId);
-              notify(result && result.configuration === "pending_reconciliation"
-                ? "Vencimiento actualizado; sincronización pendiente."
-                : "Vencimiento actualizado.",
-                Boolean(result && result.configuration === "pending_reconciliation"));
-              await loadProtocolClients();
-            } catch (error) {
-              notify(error.message, true);
-              await loadProtocolClients();
-            }
-          });
-          actions.appendChild(renew);
-        }
-
         const rotate = document.createElement("button");
         rotate.type = "button";
         rotate.className = "button button-small button-secondary";
@@ -368,7 +336,7 @@
       await loadThreeProxy();
     } catch (error) {
       notify(error.message, true);
-      await loadProtocolClients();
+      await loadThreeProxy();
     } finally {
       button.disabled = false;
     }
@@ -427,6 +395,38 @@
       const actions = document.createElement("div");
       actions.className = "row-actions";
       if (currentRole === "owner" || currentRole === "admin") {
+        if (client.expiresAt) {
+          const renew = document.createElement("button");
+          renew.type = "button";
+          renew.className = "button button-small button-secondary";
+          renew.textContent = "Extender 30 días";
+          renew.addEventListener("click", async () => {
+            const now = Date.now();
+            const currentExpiry = new Date(client.expiresAt).getTime();
+            const nextExpiry = Math.min(
+              Math.max(now, currentExpiry) + 30 * 24 * 60 * 60 * 1000,
+              now + 730 * 24 * 60 * 60 * 1000
+            );
+            try {
+              const result = await api("/api/v1/tenant/protocols/clients/" +
+                encodeURIComponent(client.protocolClientId) + "/renew", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ expiresAt: new Date(nextExpiry).toISOString() })
+                }, selectedTenantId);
+              notify(result && result.configuration === "pending_reconciliation"
+                ? "Vencimiento actualizado; sincronización pendiente."
+                : "Vencimiento actualizado.",
+                Boolean(result && result.configuration === "pending_reconciliation"));
+              await loadProtocolClients();
+            } catch (error) {
+              notify(error.message, true);
+              await loadProtocolClients();
+            }
+          });
+          actions.appendChild(renew);
+        }
+
         const share = document.createElement("button");
         share.type = "button";
         share.className = "button button-small button-secondary";
