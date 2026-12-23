@@ -355,17 +355,17 @@ public static class PostgresSchemaReadiness
                 to_regclass('public.socksdeck_agent_commands'), 'INSERT')
             AND NOT has_table_privilege('socksdeck_agent_authenticator',
                 to_regclass('public.socksdeck_agent_commands'), 'DELETE')
-            AND NOT has_table_privilege('socksdeck_runtime',
+            AND has_table_privilege('socksdeck_runtime',
                 to_regclass('public.socksdeck_agent_commands'), 'SELECT')
-            AND NOT has_table_privilege('socksdeck_runtime',
+            AND has_table_privilege('socksdeck_runtime',
                 to_regclass('public.socksdeck_agent_commands'), 'INSERT')
             AND NOT has_table_privilege('socksdeck_runtime',
                 to_regclass('public.socksdeck_agent_commands'), 'UPDATE')
             AND NOT has_table_privilege('socksdeck_runtime',
                 to_regclass('public.socksdeck_agent_commands'), 'DELETE')
-            AND NOT has_table_privilege('socksdeck_api',
+            AND has_table_privilege('socksdeck_api',
                 to_regclass('public.socksdeck_agent_commands'), 'SELECT')
-            AND NOT has_table_privilege('socksdeck_api',
+            AND has_table_privilege('socksdeck_api',
                 to_regclass('public.socksdeck_agent_commands'), 'INSERT')
             AND NOT has_table_privilege('socksdeck_api',
                 to_regclass('public.socksdeck_agent_commands'), 'UPDATE')
