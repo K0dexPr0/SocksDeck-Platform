@@ -134,11 +134,38 @@ curl --fail --silent --show-error --location --retry 3 "$SUMS" -o "$TMP/SHA256SU
 EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
 [[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
 printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum del paquete no coincide."
+# Validate the complete archive before extraction. Never let tar create links,
+# special files, duplicate paths, traversal paths or unbounded expansion.
+python3 - "$TMP/$ASSET" <<'PY'
+import pathlib, sys, tarfile
+seen=set()
+total=0
+try:
+    with tarfile.open(sys.argv[1], "r:gz") as archive:
+        for index, member in enumerate(archive, start=1):
+            path=pathlib.PurePosixPath(member.name)
+            if index > 100000 or path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"unsafe archive path: {member.name}")
+            normalized=str(path)
+            if normalized in ("", ".") or normalized in seen:
+                raise ValueError(f"duplicate or empty archive path: {member.name}")
+            seen.add(normalized)
+            if not (member.isfile() or member.isdir()):
+                raise ValueError(f"unsupported archive entry type: {member.name}")
+            total += member.size
+            if member.size < 0 or total > 8 * 1024 * 1024 * 1024:
+                raise ValueError("archive exceeds the 8 GiB uncompressed size limit")
+except (OSError, tarfile.TarError, ValueError) as error:
+    raise SystemExit(f"release archive rejected: {error}")
+if not seen:
+    raise SystemExit("release archive rejected: archive is empty")
+PY
 mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
 [[ -x "$TMP/payload/SocksDeck.Api" && -d "$TMP/payload/wwwroot" ]] || fail "El paquete descargado no contiene API/panel."
 [[ -d "$TMP/payload/database/migrations" ]] || fail "El paquete no incluye migraciones."
-[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
+[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" && -f "$TMP/payload/deploy/installer/linux/verify-release-archive.py" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
+python3 "$TMP/payload/deploy/installer/linux/verify-release-archive.py" "$TMP/$ASSET" || fail "La validación independiente del archivo de release falló."
 # Keep local secrets, database, Data Protection keys, Caddy and proxy configuration untouched.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 # mktemp guarantees a unique backup directory even if two updates start
