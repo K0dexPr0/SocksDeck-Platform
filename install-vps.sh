@@ -77,7 +77,7 @@ if release.get("draft") or release.get("prerelease"):
     raise SystemExit("La versión más reciente no es estable.")
 
 tag = release.get("tag_name", "")
-if not re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", tag):
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", tag):
     raise SystemExit("Etiqueta de release inválida.")
 
 asset = f"SocksDeck-ControlPlane-{rid}.tar.gz"
