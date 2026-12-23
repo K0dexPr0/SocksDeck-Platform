@@ -110,6 +110,35 @@ internal static class AgentRuntimeTests
                 retryEntry.DeliveryAttempts == 1 && retryEntry.LastHttpStatus == 503 &&
                 retryEntry.NextAttemptAt.HasValue && retryEntry.NextAttemptAt.Value > DateTimeOffset.UtcNow,
                 "transient result delivery failures persist a bounded retry schedule across restarts");
+
+            var dueJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(
+                new AgentKeyStore(Path.Combine(root, "due-results")));
+            var delayedResultId = Guid.NewGuid();
+            var delayedResultJson = JsonSerializer.Serialize(new
+            {
+                commandId = delayedResultId.ToString("D"),
+                payloadSha256 = journalPayloadHash,
+                status = "succeeded",
+                resultCode = "ok"
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            dueJournal.Store(new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
+                delayedResultId, journalPayloadHash,
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(delayedResultJson)),
+                DateTimeOffset.UtcNow, NextAttemptAt: DateTimeOffset.UtcNow.AddMinutes(3)));
+            var readyResultId = Guid.NewGuid();
+            var readyResultJson = JsonSerializer.Serialize(new
+            {
+                commandId = readyResultId.ToString("D"),
+                payloadSha256 = journalPayloadHash,
+                status = "succeeded",
+                resultCode = "ok"
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            dueJournal.Store(new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
+                readyResultId, journalPayloadHash,
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(readyResultJson)),
+                DateTimeOffset.UtcNow));
+            Check(dueJournal.GetNextDue(DateTimeOffset.UtcNow)?.CommandId == readyResultId,
+                "a delayed retry at the outbox head does not block a later result that is due");
             recoveredJournal.MarkDeadLetter(journalCommandId, 422);
             var deadLetter = recoveredJournal.Find(journalCommandId);
             Check(recoveredJournal.GetPending().Count == 0 && deadLetter is { IsDeadLetter: true, LastHttpStatus: 422, DeadLetteredAt: not null },
