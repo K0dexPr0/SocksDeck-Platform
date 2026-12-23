@@ -127,7 +127,7 @@ with tarfile.open(sys.argv[1], "r:gz") as archive:
         if index > 100000 or path.is_absolute() or ".." in path.parts:
             raise SystemExit(f"Unsafe archive entry: {member.name}")
         normalized=str(path)
-        if normalized in ("", ".") or normalized in seen:
+        if member.name == "" or normalized in seen:
             raise SystemExit(f"Duplicate or empty archive path: {member.name}")
         seen.add(normalized)
         if not (member.isfile() or member.isdir()):
