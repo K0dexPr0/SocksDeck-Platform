@@ -50,7 +50,7 @@ Client validation order:
 
 The detached signature must cover the manifest containing the artifact hashes. A separately downloaded checksum file is not a substitute for this signature.
 
-The bootstrap and ADM updater also validate the complete tar member list before extraction. They reject absolute/traversal paths, duplicate or empty entries, symbolic/hard links, special files, more than 100,000 entries, and more than 8 GiB of declared uncompressed content. The repository includes a separately testable Python validator for regression coverage, but it is not shipped or executed from the downloaded package. Bootstrap and updater perform their own inline pre-extraction checks in the trusted installer code; no release-supplied script is executed during archive validation. These checks constrain extraction but do not authenticate the publisher.
+The bootstrap and ADM updater also validate the complete tar member list before extraction. They reject absolute/traversal paths, duplicate or empty entries, symbolic/hard links, special files, more than 100,000 entries, and more than 1 GiB compressed download or more than 8 GiB of declared uncompressed content. The repository includes a separately testable Python validator for regression coverage, but it is not shipped or executed from the downloaded package. Bootstrap and updater perform their own inline pre-extraction checks in the trusted installer code; no release-supplied script is executed during archive validation. These checks constrain extraction but do not authenticate the publisher.
 
 ## Key custody and rotation
 
