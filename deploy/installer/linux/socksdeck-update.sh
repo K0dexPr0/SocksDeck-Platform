@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 r=json.load(open(sys.argv[1],encoding="utf-8"))
 if r.get("draft") or r.get("prerelease"): raise SystemExit("La versión más reciente no es estable.")
 tag=r.get("tag_name","")
-if not re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?",tag): raise SystemExit("Etiqueta de versión inválida.")
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?",tag): raise SystemExit("Etiqueta de versión inválida.")
 machine=platform.machine().lower()
 if machine in ("aarch64","arm64"): rid="linux-arm64"
 elif machine in ("x86_64","amd64"): rid="linux-x64"
