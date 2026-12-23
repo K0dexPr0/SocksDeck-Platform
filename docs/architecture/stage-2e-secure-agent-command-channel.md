@@ -83,6 +83,7 @@ The current branch adds the first end-to-end read-only agent command slice:
 - Migration 014 creates a tenant-scoped command queue with a composite tenant/node foreign key, forced RLS, per-node idempotency keys, bounded typed operations, command expiry and leases.
 - `POST /api/v1/tenant/nodes/{nodeId}/commands` queues allowlisted read-only operations for tenant members with Operate permission; the server assigns the command ID, sequence, payload hash and five-minute expiry, and writes an audit event.
 - Atomic node-bound claim uses the existing enrolled P-256 key identity, the shared replay-protected nonce store, a single-node lock and `SKIP LOCKED` queue selection.
+- Claim is single-flight per node: while any earlier command has an unexpired lease in `leased`, `accepted` or `running`, later sequence numbers are not dispatched. A lost poll response therefore cannot cause the agent to skip an active command and execute a later one; the original lease is reclaimable after expiry.
 - Expired leases can be reclaimed before command expiry; expired commands become terminal and cannot be claimed.
 - Result transitions are constrained to forward-only states and bound to node ID, command ID and the stored command payload hash.
 - `GET /api/v1/agent/commands/next` and `POST /api/v1/agent/commands/result` require canonical P-256 signatures, 60-second clock skew, unique nonces and strict body binding.
