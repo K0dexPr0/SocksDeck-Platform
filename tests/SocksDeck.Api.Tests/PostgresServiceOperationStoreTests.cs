@@ -437,6 +437,15 @@ internal static class PostgresServiceOperationStoreTests
                    NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER'),
                    NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER'),
                    NOT pg_has_role('socksdeck_api', 'socksdeck_protocol_configurator', 'MEMBER'),
+                   has_schema_privilege('socksdeck_migrator', 'public', 'CREATE'),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_namespace AS ns
+                         CROSS JOIN LATERAL aclexplode(COALESCE(ns.nspacl, acldefault('n', ns.nspowner))) AS acl
+                        WHERE ns.nspname = 'public'
+                          AND acl.grantee = 0
+                          AND acl.privilege_type = 'CREATE'
+                   ),
                    NOT EXISTS (
                        SELECT 1
                          FROM pg_class AS c
@@ -453,7 +462,7 @@ internal static class PostgresServiceOperationStoreTests
             """;
         await using var reader = await command.ExecuteReaderAsync();
         Check(await reader.ReadAsync(), "PostgreSQL defines dedicated API and runtime roles");
-        for (var index = 0; index < 11; index++)
+        for (var index = 0; index < 13; index++)
             Check(reader.GetBoolean(index), $"API/runtime role isolation boundary {index + 1}");
         Check(!await reader.ReadAsync(), "PostgreSQL has one API/runtime role pair");
     }
