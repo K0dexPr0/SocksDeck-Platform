@@ -62,7 +62,7 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyProxyCredentialIsolationAsync(factory);
         await VerifyProtocolCredentialIsolationAsync(factory);
 
-        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, updater migration ledger isolation, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
+        Console.WriteLine("PostgreSQL integration tests passed (operation approval/audit, tenant RLS, API/runtime role isolation, SECURITY DEFINER search_path hardening, updater migration ledger isolation, node inventory, enrollment, telemetry and one-time local owner bootstrap).");
     }
 
     private static async Task ResetDatabaseAsync(TestConnectionFactory factory)
