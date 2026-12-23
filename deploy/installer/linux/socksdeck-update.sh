@@ -14,10 +14,11 @@ fail(){ log "ERROR: $*"; exit 1; }
 cleanup(){ [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"; }
 trap cleanup EXIT
 [[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
-for cmd in curl python3 sha256sum tar systemctl; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
+for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
 [[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
 systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no está activo; revisa el servicio antes de actualizar."
-mkdir -p -m 0700 "$STATE" "$BACKUPS"
+mkdir -p "$STATE" "$BACKUPS"
+chmod 0700 "$STATE" "$BACKUPS"
 exec 9>"$STATE/update.lock"
 flock -n 9 || fail "Ya hay otra actualización en curso."
 TMP="$(mktemp -d /var/tmp/socksdeck-update.XXXXXX)"
