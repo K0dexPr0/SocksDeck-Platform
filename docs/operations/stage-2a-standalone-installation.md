@@ -82,6 +82,6 @@ The existing control-plane uninstaller removes the API service and binaries. Its
 
 PostgreSQL, the SocksDeck database, Caddy, certificates and DNS are not automatically removed by the control-plane uninstaller. This is deliberate to prevent accidental data loss; database destruction must be an explicit separate operation.
 
-## Important functional boundary
+## Functional scope of the current standalone installer
 
-This release installs the standalone control plane, database, first-owner authentication and web panel. It is **not yet the completed VPS ADM**. Host service control, the privileged allowlisted executor, SOCKS5/HTTP proxy creation and protocol lifecycle management are subsequent development gates. Do not interpret a successful panel installation as evidence those proxy features are already available.
+The current standalone installer is intended to provision the first usable single-VPS ADM: local owner authentication, the web panel, PostgreSQL, host-service administration through the restricted privileged executor, 3proxy SOCKS5/HTTP CONNECT account management, and the integrated Xray/sing-box engine setup. These functions still require a clean-install rehearsal and end-to-end functional validation before production use. The standalone installation does not by itself certify remote multi-VPS management, Windows agent interoperability, commercial multi-tenancy, usage accounting or every advertised protocol. Follow the [first-VPS quickstart](quickstart-first-vps.md) and use a disposable VPS for beta testing.
