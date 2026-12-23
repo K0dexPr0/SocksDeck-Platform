@@ -11,7 +11,7 @@ The ADM menu includes status, update, logs and restart operations. Updating the 
 
 ## Release contract
 
-A stable release is published from a version tag (`vX.Y.Z`) after the control-plane packaging workflow completes. It must contain:
+A stable release is published from a version tag (`vX.Y.Z`) after the local release builder has packaged the control plane and agents and the release acceptance checks have passed. It must contain:
 
 - `SocksDeck-ControlPlane-linux-x64.tar.gz`
 - `SocksDeck-ControlPlane-linux-arm64.tar.gz`
@@ -54,4 +54,4 @@ Before promoting a tag:
 - Test failed download, invalid checksum, failed migration, failed service start and failed health-check rollback.
 - Confirm the panel static assets and API report the same release version.
 
-Do not publish a stable tag until the release workflow and a clean installation have passed. The updater intentionally has no "update from arbitrary branch/commit" mode; production servers consume stable, checksummed releases only.
+Do not publish a stable tag until the local package build, platform test suites, a clean installation and an update/rollback rehearsal have passed. The updater intentionally has no "update from arbitrary branch/commit" mode; production servers consume stable, checksummed releases only.
