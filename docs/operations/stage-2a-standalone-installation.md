@@ -4,6 +4,9 @@
 
 - Full installation is the default and includes all bundled proxy engines.
 - RAM, CPU and free disk are inspected and reported as recommendations; these figures do not block installation.
+- Lite recommendations: 480 MiB total RAM, 256 MiB currently available RAM, 1 CPU and 7 GiB free root disk.
+- Full recommendations: 2 GiB total RAM, 2 GiB currently available RAM, 2 CPUs and 10 GiB free root disk.
+- Agent recommendations: 512 MiB total and available RAM, 1 CPU and 2 GiB free root disk.
 - Hardware limits remain physical: low-memory VPS instances may trigger OOM kills, and low-disk systems may run out of space. A successful preflight is not a capacity or stability guarantee.
 
 ## Current installer scope
@@ -16,7 +19,7 @@ Supported release candidates:
 - Ubuntu 22.04 or 24.04
 - x86_64 or ARM64
 - systemd
-- No hard-coded minimum RAM, CPU or disk quota; the preflight reports observed values and recommended values.
+- No hard blocking RAM, CPU or disk quota; the preflight reports observed values against the advisory thresholds above.
 
 The installer is intentionally not advertised as supporting Rocky Linux, Alpine, containers, non-systemd hosts or unvalidated releases.
 
@@ -55,7 +58,7 @@ The installer:
 - Installs the API and web panel under a non-login service account.
 - Configures Caddy as the HTTPS reverse proxy for the supplied domain.
 - Starts the API and Caddy services and checks API readiness.
-- Installs 3proxy for SOCKS5 and HTTP CONNECT. Full installs Xray and sing-box. Resource recommendations do not block the installation; actual runtime capacity depends on available RAM, CPU and disk.
+- Installs 3proxy for SOCKS5 and HTTP CONNECT. Full installs Xray and sing-box. Resource recommendations do not block installation; actual runtime capacity depends on available RAM, CPU and disk.
 
 The installer does not create a default administrator password. It does not modify host firewall rules, SSH configuration, DNS records, existing active PostgreSQL services or unrelated services.
 
@@ -91,4 +94,4 @@ PostgreSQL, the SocksDeck database, Caddy, certificates and DNS are not automati
 
 ## Functional scope of the current standalone installer
 
-The current standalone installer is intended to provision the first usable single-VPS ADM: local owner authentication, the web panel, PostgreSQL, host-service administration through the restricted privileged executor, 3proxy SOCKS5/HTTP CONNECT account management, and optional Xray/sing-box engine setup in Full profile. Lite defers these engines to preserve the 512 MB memory budget. These functions still require a clean-install rehearsal and end-to-end functional validation before production use. The standalone installation does not by itself certify remote multi-VPS management, Windows agent interoperability, commercial multi-tenancy, usage accounting or every advertised protocol. Follow the [first-VPS quickstart](quickstart-first-vps.md) and use a disposable VPS for beta testing.
+The current standalone installer is intended to provision the first usable single-VPS ADM: local owner authentication, the web panel, PostgreSQL, host-service administration through the restricted privileged executor, 3proxy SOCKS5/HTTP CONNECT account management, and optional Xray/sing-box engine setup in Full profile. Lite defers these engines and uses a lower advisory resource profile (480 MiB total RAM, 256 MiB available RAM and 7 GiB free disk); this is not a guarantee that every 512 MB VPS can run it reliably. These functions still require a clean-install rehearsal and end-to-end functional validation before production use. The standalone installation does not by itself certify remote multi-VPS management, Windows agent interoperability, commercial multi-tenancy, usage accounting or every advertised protocol. Follow the [first-VPS quickstart](quickstart-first-vps.md) and use a disposable VPS for beta testing.
