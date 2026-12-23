@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Project status:</strong> Active implementation · Stages 2A/2B in review · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
+  <strong>Project status:</strong> Active implementation · Stage 2E secure agent channel in progress · <strong>Deployment:</strong> Linux VPS + Windows nodes · <strong>Repository:</strong> Private
 </p>
 
 ---
@@ -24,7 +24,7 @@ The platform is designed around a strict separation between the **control plane*
 
 The existing **SocksDeck BAT** remains a compatibility requirement. Its current workflows must be preserved while functionality is migrated behind a safer, testable architecture.
 
-> **Development status:** The Stage 1 foundation is in the repository. Stage 2A standalone authentication/installation and Stage 2B allowlisted host service administration are in review. Stage 2C adds the first 3proxy SOCKS5/HTTP CONNECT engine. Stage 2D adds checksum-pinned Xray-core and sing-box, VLESS/REALITY and Shadowsocks 2022 tenant clients, encrypted credentials and share links. These stages are not production-ready until CI, PostgreSQL integration tests, release packaging and external client interoperability tests pass. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
+> **Development status:** The Stage 1 foundation and the Stage 2A–2D VPS/proxy foundations are implemented in the active development line. Stage 2E is adding the signed remote-agent command channel, durable command results and tenant-scoped dashboard controls. These components remain under validation; the repository does not become production-ready until CI, PostgreSQL integration, clean VPS installation, update/rollback and external client interoperability tests pass. No stable VPS installer release is implied by a development branch. VMess, Trojan, Hysteria2, TUIC and advanced accounting remain subsequent stages.
 
 ## Engineering documentation
 
