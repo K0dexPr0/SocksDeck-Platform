@@ -34,6 +34,8 @@ public static class AgentHost
         builder.Services.AddSingleton(_ => new AgentKeyStore());
         builder.Services.AddSingleton<AgentStateStore>();
         builder.Services.AddSingleton<AgentTelemetryCollector>();
+        builder.Services.AddSingleton<AgentCommandJournal>();
+        builder.Services.AddSingleton<AgentCommandExecutor>();
         builder.Services.AddSingleton<HttpClient>(services =>
         {
             var state = services.GetRequiredService<AgentStateStore>().Load();

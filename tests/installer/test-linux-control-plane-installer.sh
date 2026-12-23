@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 INSTALLER="$ROOT/deploy/installer/linux/install-control-plane.sh"
 UNINSTALLER="$ROOT/deploy/installer/linux/uninstall-control-plane.sh"
