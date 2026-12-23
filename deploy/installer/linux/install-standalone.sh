@@ -127,7 +127,9 @@ for binary in caddy 3proxy 3proxy_crypt; do
 done
 [[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_refusing_to_overwrite_manual_recovery_required" 4
 [[ ! -e /etc/socksdeck-proxy ]] || fail "preexisting_socksdeck_proxy_configuration_refusing_to_modify_it" 4
-for account in socksdeck-proxy socksdeck-xray socksdeck-sing-box; do
+ACCOUNTS=(socksdeck-proxy)
+if [[ "$PROFILE" == "full" ]]; then ACCOUNTS+=(socksdeck-xray socksdeck-sing-box); fi
+for account in "${ACCOUNTS[@]}"; do
   if getent passwd "$account" >/dev/null 2>&1; then
     fail "preexisting_service_account_refusing_to_reuse_it:$account" 4
   fi
@@ -387,14 +389,12 @@ sed "s|/usr/bin/3proxy|$THREEPROXY_BIN|" \
   > /etc/systemd/system/socksdeck-3proxy.service
 chown root:root /etc/systemd/system/socksdeck-3proxy.service
 chmod 0644 /etc/systemd/system/socksdeck-3proxy.service
-install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" \
-  /etc/systemd/system/socksdeck-xray.service
-install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" \
-  /etc/systemd/system/socksdeck-sing-box.service
-install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" \
-  /etc/systemd/system/socksdeck-protocolctl.socket
-install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" \
-  /etc/systemd/system/socksdeck-protocolctl@.service
+if [[ "$PROFILE" == "full" ]]; then
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" /etc/systemd/system/socksdeck-xray.service
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" /etc/systemd/system/socksdeck-sing-box.service
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" /etc/systemd/system/socksdeck-protocolctl.socket
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" /etc/systemd/system/socksdeck-protocolctl@.service
+fi
 
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" \
   /usr/local/libexec/socksdeck-proxyctl-server.py
@@ -402,8 +402,9 @@ install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.soc
   /etc/systemd/system/socksdeck-proxyctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" \
   /etc/systemd/system/socksdeck-proxyctl@.service
-install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" \
-  /usr/local/libexec/socksdeck-protocolctl-server.py
+if [[ "$PROFILE" == "full" ]]; then
+  install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" /usr/local/libexec/socksdeck-protocolctl-server.py
+fi
 
 # Add a separate Caddy site file and preserve the existing main configuration.
 install -d -o root -g caddy -m 0750 /etc/caddy
@@ -437,9 +438,9 @@ while IFS= read -r unit; do
     printf '%s\n' "$unit" >> "$ALLOWLIST_TMP"
   fi
 done < "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
-for required_unit in socksdeck-api.service socksdeck-3proxy.service \
-                     socksdeck-xray.service socksdeck-sing-box.service \
-                     caddy.service postgresql.service; do
+REQUIRED_UNITS=(socksdeck-api.service socksdeck-3proxy.service caddy.service postgresql.service)
+if [[ "$PROFILE" == "full" ]]; then REQUIRED_UNITS+=(socksdeck-xray.service socksdeck-sing-box.service); fi
+for required_unit in "${REQUIRED_UNITS[@]}"; do
   grep -qx "$required_unit" "$ALLOWLIST_TMP" ||
     fail "required_managed_service_unit_missing:$required_unit" 3
 done
@@ -448,7 +449,7 @@ rm -f "$ALLOWLIST_TMP"
 
 systemctl enable --now socksdeck-hostctl.socket
 systemctl enable --now socksdeck-proxyctl.socket
-systemctl enable --now socksdeck-protocolctl.socket
+if [[ "$PROFILE" == "full" ]]; then systemctl enable --now socksdeck-protocolctl.socket; fi
 
 # Create initial protocol configurations with no tenant credentials.
 python3 - <<'PY'
