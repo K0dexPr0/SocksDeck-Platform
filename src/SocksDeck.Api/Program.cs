@@ -577,9 +577,13 @@ if (persistence.Configured)
             httpContext.Request.Headers["X-SocksDeck-Signature"].ToString());
         try
         {
-            if (!await commands.TryRecordResultAsync(headers, body.ToArray(), cancellationToken))
-                return Results.Unauthorized();
-            return Results.NoContent();
+            var outcome = await commands.TryRecordResultAsync(headers, body.ToArray(), cancellationToken);
+            return outcome switch
+            {
+                AgentCommandResultOutcome.Accepted => Results.NoContent(),
+                AgentCommandResultOutcome.Conflict => Results.Conflict(new { error = "agent_command_result_conflict" }),
+                _ => Results.Unauthorized()
+            };
         }
         catch (System.Data.Common.DbException)
         {
