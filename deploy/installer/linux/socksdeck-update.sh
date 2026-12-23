@@ -93,7 +93,6 @@ SCHEMA_VERSION="$(cat "$STATE/schema-version" 2>/dev/null || printf '013')"
 mapfile -t MIGRATIONS < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | sort)
 (("${#MIGRATIONS[@]}" > 0)) || fail "El paquete no contiene migraciones SQL."
 EXPECTED_NEXT=$((10#$SCHEMA_VERSION + 1))
-PACKAGE_LATEST="${MIGRATIONS[MIGRATIONS[@]]}"
 for migration in "${MIGRATIONS[@]}"; do
   number="${migration%%_*}"
   [[ "$number" =~ ^[0-9]{3}$ ]] || fail "Nombre de migración inválido: $migration"
