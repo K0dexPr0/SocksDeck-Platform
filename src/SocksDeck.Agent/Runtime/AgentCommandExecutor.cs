@@ -104,8 +104,8 @@ public sealed class AgentCommandExecutor(AgentTelemetryCollector telemetryCollec
         }
         catch (FormatException) { return false; }
 
-        var canonical = $"SocksDeck-Command-v1\\n{command.CommandId:D}\\n{nodeId:D}\\n" +
-            $"{command.SequenceNumber.ToString(CultureInfo.InvariantCulture)}\\n{command.Operation}\\n{{}}\\n";
+        var canonical = $"SocksDeck-Command-v1\n{command.CommandId:D}\n{nodeId:D}\n" +
+            $"{command.SequenceNumber.ToString(CultureInfo.InvariantCulture)}\n{command.Operation}\n{{}}\n";
         var expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         try { return CryptographicOperations.FixedTimeEquals(expectedHash, suppliedHash); }
         finally
