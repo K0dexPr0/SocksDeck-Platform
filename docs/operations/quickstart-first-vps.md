@@ -94,7 +94,7 @@ Si informa conflictos de puertos, PostgreSQL existente, Caddy existente, 3proxy 
 Solo después de revisar el preflight y confirmar que esta es la VPS destinada a la prueba:
 
 ```bash
-sudo bash ./install.sh --profile lite --domain panel.TU-DOMINIO.com
+sudo bash ./install.sh --profile full --domain panel.TU-DOMINIO.com
 ```
 
 El perfil Full instala todos los componentes disponibles en el bundle: ADM, PostgreSQL, Caddy, 3proxy, Xray y sing-box. Las comprobaciones de hardware son informativas y no imponen un mínimo fijo. Esto no elimina los límites físicos: una VPS con poca RAM puede sufrir OOM, y una con poco almacenamiento puede quedarse sin espacio durante la instalación. No modifica las reglas del firewall ni el DNS.
