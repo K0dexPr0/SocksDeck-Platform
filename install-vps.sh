@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# SocksDeck VPS bootstrap: download a stable, checksummed release before invoking
-# the privileged installer. Run this script as a normal user, not through sudo.
+# Public-release bootstrap. Run as a normal user; sudo is invoked only after
+# the release asset has been downloaded and its SHA-256 has been verified.
 set -Eeuo pipefail
 IFS=$'\n\t'
+
 REPO="K0dexPr0/SocksDeck-Platform"
+API="https://api.github.com/repos/${REPO}/releases/latest"
 TMP=""
 DOMAIN=""
 DRY_RUN=0
+
 log(){ printf '[SocksDeck installer] %s\n' "$*"; }
 fail(){ log "ERROR: $*"; exit 1; }
 cleanup(){ [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"; }
 trap cleanup EXIT
+
 usage(){
   cat <<'EOF'
 SocksDeck VPS bootstrap
@@ -19,14 +23,15 @@ Usage:
   bash install-vps.sh --domain panel.example.com [--dry-run]
 
 Requirements:
-  GitHub CLI (gh), authenticated to a GitHub account that can read the
-  private SocksDeck-Platform repository; tar, sha256sum, awk, uname, and sudo.
+  curl, python3, tar, sha256sum, awk, uname, and sudo.
 
-This script downloads the latest stable release, verifies its SHA-256
-manifest, extracts it to a private temporary directory, then invokes
-the packaged standalone installer with sudo.
+The repository and its stable GitHub Releases are public. No GitHub CLI,
+GitHub account, access token, or private credential is required.
+This bootstrap downloads the latest stable release, verifies the package
+against the release's SHA-256SUMS.txt, and only then invokes the installer.
 EOF
 }
+
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail "--domain requiere un valor"; DOMAIN="$2"; shift 2 ;;
@@ -35,38 +40,99 @@ while (($#)); do
     *) fail "argumento desconocido: $1" ;;
   esac
 done
+
 [[ -n "$DOMAIN" ]] || fail "Indica --domain panel.example.com"
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Dominio FQDN inválido."
 [[ "$EUID" -ne 0 ]] || fail "Ejecuta este bootstrap como usuario normal; el instalador solicitará sudo al final."
-for cmd in gh tar sha256sum awk uname sudo; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
-gh auth status --hostname github.com >/dev/null 2>&1 || fail "Autentica primero gh con una cuenta que tenga acceso al repositorio privado: gh auth login"
-machine="$(uname -m)"
-case "$machine" in
-  x86_64|amd64) rid="linux-x64" ;;
-  aarch64|arm64) rid="linux-arm64" ;;
-  *) fail "Arquitectura no soportada: $machine" ;;
+
+for cmd in curl python3 tar sha256sum awk uname sudo; do
+  command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"
+done
+
+case "$(uname -m)" in
+  x86_64|amd64) RID="linux-x64" ;;
+  aarch64|arm64) RID="linux-arm64" ;;
+  *) fail "Arquitectura no soportada: $(uname -m)" ;;
 esac
+
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/socksdeck-install.XXXXXX")"
 chmod 0700 "$TMP"
-log "Consultando la última versión estable..."
-release="$(gh api "repos/$REPO/releases/latest" --jq '[.tag_name, (.draft|tostring), (.prerelease|tostring)] | @tsv')" || fail "No se pudo consultar GitHub Releases."
-IFS=$'\t' read -r tag draft prerelease <<< "$release"
-[[ "$draft" == false && "$prerelease" == false ]] || fail "La release más reciente no es estable."
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.-]+)?$ ]] || fail "Etiqueta de release inválida."
-asset="SocksDeck-ControlPlane-$rid.tar.gz"
-log "Descargando $tag ($asset)..."
-gh release download "$tag" --repo "$REPO" --pattern "$asset" --pattern SHA256SUMS.txt --dir "$TMP" || fail "No se pudieron descargar los assets de la release."
-[[ -s "$TMP/$asset" && -s "$TMP/SHA256SUMS.txt" ]] || fail "Faltan el paquete o el manifiesto SHA-256."
-expected="$(awk -v n="$asset" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
-[[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $asset."
-printf '%s  %s\n' "$expected" "$TMP/$asset" | sha256sum --check --status || fail "El checksum no coincide; paquete rechazado."
+
+log "Consultando la última versión estable pública..."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
+  -H 'Accept: application/vnd.github+json' \
+  -H 'X-GitHub-Api-Version: 2022-11-28' \
+  "$API" -o "$TMP/release.json" || fail "No se pudo consultar GitHub Releases."
+
+python3 - "$TMP/release.json" "$RID" "$TMP/release.env" <<'PY'
+import json, re, sys
+from urllib.parse import urlparse
+
+release_path, rid, output_path = sys.argv[1:]
+with open(release_path, encoding="utf-8") as stream:
+    release = json.load(stream)
+
+if release.get("draft") or release.get("prerelease"):
+    raise SystemExit("La versión más reciente no es estable.")
+
+tag = release.get("tag_name", "")
+if not re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", tag):
+    raise SystemExit("Etiqueta de release inválida.")
+
+asset = f"SocksDeck-ControlPlane-{rid}.tar.gz"
+assets = {item.get("name"): item.get("browser_download_url") for item in release.get("assets", [])}
+package_url = assets.get(asset)
+sums_url = assets.get("SHA256SUMS.txt")
+
+def valid_asset_url(value, name):
+    parsed = urlparse(value or "")
+    expected = f"/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/{name}"
+    return parsed.scheme == "https" and parsed.netloc == "github.com" and parsed.path == expected
+
+if not valid_asset_url(package_url, asset) or not valid_asset_url(sums_url, "SHA256SUMS.txt"):
+    raise SystemExit(f"Release incompleta o URL de asset no confiable: {asset}.")
+
+with open(output_path, "w", encoding="ascii") as stream:
+    stream.write(f"{tag}\n{asset}\n{package_url}\n{sums_url}\n")
+PY
+[[ -s "$TMP/release.env" ]] || fail "La release no contiene los assets esperados."
+mapfile -t RELEASE < "$TMP/release.env"
+[[ "${#RELEASE[@]}" -eq 4 ]] || fail "No se pudo interpretar la metadata de la release."
+TAG="${RELEASE[0]}"
+ASSET="${RELEASE[1]}"
+PACKAGE_URL="${RELEASE[2]}"
+SUMS_URL="${RELEASE[3]}"
+
+log "Descargando $TAG ($ASSET)..."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 "$PACKAGE_URL" -o "$TMP/$ASSET" || fail "No se pudo descargar el paquete."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 "$SUMS_URL" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
+
+[[ -s "$TMP/$ASSET" && -s "$TMP/SHA256SUMS.txt" ]] || fail "Faltan el paquete o el manifiesto SHA-256."
+EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
+[[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
+printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum no coincide; paquete rechazado."
+
+# Reject unsafe archive paths and links before extraction.
+python3 - "$TMP/$ASSET" <<'PY'
+import pathlib, sys, tarfile
+with tarfile.open(sys.argv[1], "r:gz") as archive:
+    for member in archive.getmembers():
+        path = pathlib.PurePosixPath(member.name)
+        if path.is_absolute() or ".." in path.parts:
+            raise SystemExit(f"Ruta insegura en el paquete: {member.name}")
+        if member.issym() or member.islnk():
+            raise SystemExit(f"Enlace no permitido en el paquete: {member.name}")
+PY
+
 mkdir "$TMP/payload"
-tar --extract --gzip --file "$TMP/$asset" --directory "$TMP/payload" --no-same-owner --no-same-permissions
+tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
 [[ -f "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" ]] || fail "El paquete no contiene el instalador standalone esperado."
-log "Paquete verificado. Se ejecutará el preflight del instalador."
+
+log "Paquete $TAG descargado y verificado. Se ejecutará el preflight del instalador."
 if [[ "$DRY_RUN" -eq 1 ]]; then
   bash "$TMP/payload/install.sh" --domain "$DOMAIN" --dry-run
   exit 0
 fi
+
 sudo bash "$TMP/payload/install.sh" --domain "$DOMAIN"
