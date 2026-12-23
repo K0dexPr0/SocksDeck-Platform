@@ -159,6 +159,12 @@ public sealed class AgentRunner(
         {
             if (!string.Equals(existing.PayloadSha256, command.PayloadSha256, StringComparison.Ordinal))
                 throw new InvalidDataException("A command ID was redelivered with a different payload hash; refusing execution.");
+            if (existing.IsDeadLetter)
+            {
+                logger.LogError("Command {CommandId} is quarantined in the local dead-letter journal after permanent HTTP {StatusCode}; refusing duplicate execution.",
+                    command.CommandId, existing.LastHttpStatus);
+                return true;
+            }
             return await PostPendingResultAsync(privateKey, nodeId, existing, cancellationToken);
         }
 
@@ -220,14 +226,18 @@ public sealed class AgentRunner(
             }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return false;
-            if (response.StatusCode == HttpStatusCode.Conflict)
+            if (IsTransientResultStatus(response.StatusCode))
             {
-                commandJournal.Remove(pending.CommandId);
-                logger.LogWarning("Command result {CommandId} was rejected because its lease or command state expired; the read-only result was discarded.", pending.CommandId);
+                logger.LogWarning("Command result {CommandId} remains in durable outbox for retry (HTTP {StatusCode}).",
+                    pending.CommandId, (int)response.StatusCode);
                 return true;
             }
 
-            logger.LogWarning("Command result {CommandId} remains in durable outbox (HTTP {StatusCode}).",
+            // Preserve permanent rejections (including stale-lease 409) in the same
+            // bounded journal, but remove them from the active delivery head. This
+            // prevents head-of-line blocking without silently deleting evidence.
+            commandJournal.MarkDeadLetter(pending.CommandId, (int)response.StatusCode);
+            logger.LogError("Command result {CommandId} was quarantined after permanent HTTP {StatusCode}; payload retained in the local dead-letter journal.",
                 pending.CommandId, (int)response.StatusCode);
             return true;
         }
@@ -303,6 +313,10 @@ public sealed class AgentRunner(
 
     private static bool IsTransient(HttpStatusCode status) =>
         status == HttpStatusCode.TooManyRequests || status == HttpStatusCode.ServiceUnavailable || (int)status >= 500;
+
+    private static bool IsTransientResultStatus(HttpStatusCode status) =>
+        status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooEarly or HttpStatusCode.TooManyRequests ||
+        (int)status >= 500;
 
     private static TimeSpan NextRetryDelay(TimeSpan current) =>
         TimeSpan.FromSeconds(Math.Min(MaximumRetryDelay.TotalSeconds, current.TotalSeconds * 2));
