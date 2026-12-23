@@ -122,7 +122,8 @@ public_key=assets.get("SocksDeck-Release-Public-Key.pub")
 def trusted_asset(value,asset):
     parsed=urlparse(value or "")
     expected=f"/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/{asset}"
-    return parsed.scheme=="https" and parsed.netloc=="github.com" and parsed.path==expected
+    return (parsed.scheme=="https" and parsed.netloc=="github.com" and
+            parsed.path==expected and not parsed.query and not parsed.fragment)
 if (not trusted_asset(url,name) or not trusted_asset(sums,"SHA256SUMS.txt") or
     not trusted_asset(signature,"SHA256SUMS.txt.sig") or
     not trusted_asset(public_key,"SocksDeck-Release-Public-Key.pub")):
