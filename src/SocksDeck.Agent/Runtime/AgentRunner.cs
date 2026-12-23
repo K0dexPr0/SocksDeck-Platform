@@ -334,8 +334,7 @@ public sealed class AgentRunner(
         status == HttpStatusCode.TooManyRequests || status == HttpStatusCode.ServiceUnavailable || (int)status >= 500;
 
     private static bool IsTransientResultStatus(HttpStatusCode status) =>
-        status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooEarly or HttpStatusCode.TooManyRequests ||
-        (int)status >= 500;
+        (int)status is 408 or 425 or 429 || (int)status >= 500;
 
     private static TimeSpan NextRetryDelay(TimeSpan current) =>
         TimeSpan.FromSeconds(Math.Min(MaximumRetryDelay.TotalSeconds, current.TotalSeconds * 2));
