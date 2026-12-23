@@ -68,8 +68,11 @@ tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-o
 [[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
 # Keep local secrets, database, Data Protection keys, Caddy and proxy configuration untouched.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-BACKUP="$BACKUPS/$STAMP"
-install -d -o root -g root -m 0700 "$BACKUP"
+# mktemp guarantees a unique backup directory even if two updates start
+# within the same second (the update lock still serializes active runs).
+BACKUP="$(mktemp -d "$BACKUPS/${STAMP}.XXXXXX")"
+chown root:root "$BACKUP"
+chmod 0700 "$BACKUP"
 cp -a "$PREFIX" "$BACKUP/control-plane"
 cp -a "$STATE/current-version" "$BACKUP/" 2>/dev/null || true
 log "Respaldando PostgreSQL antes de comprobar migraciones..."
