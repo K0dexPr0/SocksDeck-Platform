@@ -64,7 +64,7 @@ gh auth status
 .\tools\release\Build-Release.ps1 -Version v0.2.0 -CreateGitHubRelease
 ```
 
-The publication switch is explicit. The script refuses to publish from a branch other than main, refuses a dirty working tree, checks GitHub CLI authentication, and refuses to overwrite an existing release. It uploads the six packages and the consolidated checksum manifest.
+The publication switch is explicit. The script refuses to publish from a branch other than main, refuses a dirty working tree, fetches origin/main and requires the local main commit to match it exactly, checks GitHub CLI authentication, and refuses to overwrite an existing release. It uploads the six packages and the consolidated checksum manifest.
 
 ## Required release acceptance
 
