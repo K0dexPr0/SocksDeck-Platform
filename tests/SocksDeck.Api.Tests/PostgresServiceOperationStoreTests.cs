@@ -20,6 +20,7 @@ internal static class PostgresServiceOperationStoreTests
         await ResetDatabaseAsync(factory);
         await VerifyAgentCommandSchemaAsync(factory);
         await VerifyUpdaterMigrationLedgerAsync(factory);
+        await VerifyRuntimeRoleBoundaryAsync(factory);
         await using (var readinessConnection = await factory.OpenConnectionAsync())
         {
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
@@ -307,6 +308,42 @@ internal static class PostgresServiceOperationStoreTests
             agentCommandsCommand.CommandText = commandText;
             await agentCommandsCommand.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task VerifyRuntimeRoleBoundaryAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT api.rolcanlogin AND NOT api.rolsuper AND NOT api.rolbypassrls,
+                   NOT runtime.rolcanlogin AND NOT runtime.rolsuper AND NOT runtime.rolbypassrls,
+                   pg_has_role('socksdeck_api', 'socksdeck_runtime', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_migrator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_agent_enroller', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_agent_authenticator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER'),
+                   NOT pg_has_role('socksdeck_api', 'socksdeck_protocol_configurator', 'MEMBER'),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_class AS c
+                         JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                         JOIN pg_roles AS r ON r.oid = c.relowner
+                        WHERE n.nspname = 'public'
+                          AND r.rolname IN ('socksdeck_api', 'socksdeck_runtime')
+                          AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+                   )
+              FROM pg_roles AS api
+              CROSS JOIN pg_roles AS runtime
+             WHERE api.rolname = 'socksdeck_api'
+               AND runtime.rolname = 'socksdeck_runtime'
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Check(await reader.ReadAsync(), "PostgreSQL defines dedicated API and runtime roles");
+        for (var index = 0; index < 11; index++)
+            Check(reader.GetBoolean(index), $"API/runtime role isolation boundary {index + 1}");
+        Check(!await reader.ReadAsync(), "PostgreSQL has one API/runtime role pair");
     }
 
     private static async Task VerifyUpdaterMigrationLedgerAsync(TestConnectionFactory factory)
