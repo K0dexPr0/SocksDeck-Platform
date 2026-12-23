@@ -15,15 +15,18 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
     }
 }
 
-foreach ($Tool in @('node','dotnet')) {
-    if (-not (Get-Command $Tool -ErrorAction SilentlyContinue)) {
-        throw "Required tool not found: $Tool"
-    }
+if (-not (Get-Command 'node' -ErrorAction SilentlyContinue)) {
+    throw 'Required tool not found: node'
 }
 
-$SdkVersion = (& dotnet --version).Trim()
-if ($LASTEXITCODE -ne 0 -or $SdkVersion -notmatch '^10\.') {
-    throw ".NET SDK 10 is required; detected $SdkVersion."
+if (-not $SkipDotNet) {
+    if (-not (Get-Command 'dotnet' -ErrorAction SilentlyContinue)) {
+        throw 'Required tool not found: dotnet'
+    }
+    $SdkVersion = (& dotnet --version).Trim()
+    if ($LASTEXITCODE -ne 0 -or $SdkVersion -notmatch '^10\.') {
+        throw ".NET SDK 10 is required; detected $SdkVersion."
+    }
 }
 
 Write-Host '[1/4] Parse Windows installer PowerShell files'
