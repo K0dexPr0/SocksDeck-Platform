@@ -1,3 +1,9 @@
+## Resource profiles
+
+- **Lite (default):** 512 MB RAM / 1 vCPU / 10 GB SSD or NVMe. Runs the standalone ADM, PostgreSQL, Caddy and 3proxy SOCKS5/HTTP CONNECT. Xray and sing-box are deferred.
+- **Full:** requires at least 2 GiB available RAM, 2 vCPU and 10 GiB free disk; includes Xray and sing-box.
+- A successful preflight is not a capacity benchmark. Lite is intended for low-concurrency use and must be load-tested on the target VPS before production.
+
 # SocksDeck Standalone VPS Installation
 
 ## Current installer scope
