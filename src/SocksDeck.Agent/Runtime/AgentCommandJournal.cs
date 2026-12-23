@@ -70,7 +70,8 @@ public sealed class AgentCommandJournal
             var items = JsonSerializer.Deserialize<List<PendingAgentCommandResult>>(bytes, JsonOptions)
                 ?? throw new InvalidDataException("Agent command outbox is invalid.");
             if (items.Count > MaximumPendingResults ||
-                items.Any(item => item.CommandId == Guid.Empty || item.PayloadSha256.Length != 43 ||
+                items.Any(item => item.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(item.PayloadSha256) ||
+                    item.PayloadSha256.Length != 43 || string.IsNullOrWhiteSpace(item.ResultPayloadBase64) ||
                     item.ResultPayloadBase64.Length > 12 * 1024) ||
                 items.Select(item => item.CommandId).Distinct().Count() != items.Count)
                 throw new InvalidDataException("Agent command outbox failed integrity validation.");
