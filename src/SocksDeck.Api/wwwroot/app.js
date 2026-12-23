@@ -658,7 +658,8 @@
           show(byId("agent-commands-card"), true);
           show(byId("agent-command-actions"), node.status !== "disabled" &&
             (currentRole === "owner" || currentRole === "admin" || currentRole === "operator"));
-          await loadAgentCommands();
+          try { await loadAgentCommands(); }
+          catch (error) { notify(error.message || "No se pudo consultar el historial de comandos.", true); }
           byId("agent-commands-card").scrollIntoView({ behavior: "smooth", block: "start" });
         });
         actions.appendChild(commandButton);
