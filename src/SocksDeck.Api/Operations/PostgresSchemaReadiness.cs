@@ -241,6 +241,13 @@ public static class PostgresSchemaReadiness
                  WHERE rolname = 'socksdeck_runtime'
                    AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
             )
+            AND has_schema_privilege('socksdeck_migrator', 'public', 'CREATE')
+            AND pg_has_role('socksdeck_migrator', 'socksdeck_identity_resolver', 'MEMBER')
+            AND pg_has_role('socksdeck_migrator', 'socksdeck_agent_enroller', 'MEMBER')
+            AND pg_has_role('socksdeck_migrator', 'socksdeck_agent_authenticator', 'MEMBER')
+            AND pg_has_role('socksdeck_migrator', 'socksdeck_local_authenticator', 'MEMBER')
+            AND pg_has_role('socksdeck_migrator', 'socksdeck_proxy_configurator', 'MEMBER')
+            AND pg_has_role('socksdeck_migrator', 'socksdeck_protocol_configurator', 'MEMBER')
             AND NOT EXISTS (
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_runtime' AND rolbypassrls
