@@ -247,6 +247,16 @@ if ($CreateGitHubRelease) {
     $Dirty = (& git -C $RepoRoot status --porcelain | Out-String).Trim()
     Assert-ExitCode 'git status'
     if (-not [string]::IsNullOrWhiteSpace($Dirty)) { throw 'Release publication requires a clean working tree.' }
+    $HeadCommit = (& git -C $RepoRoot rev-parse HEAD).Trim()
+    Assert-ExitCode 'git rev-parse HEAD'
+    $ExistingTag = (& git -C $RepoRoot tag --list $Version).Trim()
+    if (-not [string]::IsNullOrWhiteSpace($ExistingTag)) {
+        $TagCommit = (& git -C $RepoRoot rev-list -n 1 $Version).Trim()
+        Assert-ExitCode "git rev-list $Version"
+        if ($TagCommit -ne $HeadCommit) {
+            throw "Existing tag $Version points to a different commit; refusing to publish mismatched source."
+        }
+    }
     $ExistingRelease = & gh release view $Version --repo 'K0dexPr0/SocksDeck-Platform' 2>$null
     if ($LASTEXITCODE -eq 0) { throw "GitHub release $Version already exists." }
 
