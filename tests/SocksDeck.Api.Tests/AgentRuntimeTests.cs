@@ -123,6 +123,41 @@ internal static class AgentRuntimeTests
             Check(recoveredDeadLetterJournal.Find(journalCommandId) is null,
                 "explicit journal removal clears an acknowledged or operator-resolved result");
 
+            var capacityKeyStore = new AgentKeyStore(Path.Combine(root, "capacity"));
+            var capacityJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(capacityKeyStore);
+            var capacityEntries = Enumerable.Range(0, 256).Select(_ =>
+            {
+                var commandId = Guid.NewGuid();
+                var payloadJson = JsonSerializer.Serialize(new
+                {
+                    commandId = commandId.ToString("D"),
+                    payloadSha256 = journalPayloadHash,
+                    status = "failed",
+                    errorCode = "execution_failed"
+                }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                return new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
+                    commandId, journalPayloadHash, Convert.ToBase64String(Encoding.UTF8.GetBytes(payloadJson)),
+                    DateTimeOffset.UtcNow, IsDeadLetter: true, LastHttpStatus: 422, DeadLetteredAt: DateTimeOffset.UtcNow);
+            }).ToArray();
+            var capacityBytes = JsonSerializer.SerializeToUtf8Bytes(
+                capacityEntries, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            try
+            {
+                capacityKeyStore.WriteSecureFile(
+                    Path.Combine(capacityKeyStore.RootPath, "command-outbox.json"), capacityBytes, serviceWritable: true);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(capacityBytes);
+            }
+            Check(!capacityJournal.CanAcceptNewCommand && capacityJournal.GetPending().Count == 0,
+                "dead-letter entries count toward the bounded journal capacity even though they are excluded from active delivery");
+            var fullJournalRejectedNewEntry = false;
+            try { capacityJournal.Store(journalEntry with { CommandId = Guid.NewGuid() }); }
+            catch (InvalidOperationException) { fullJournalRejectedNewEntry = true; }
+            Check(fullJournalRejectedNewEntry,
+                "a full journal containing dead letters refuses new command results instead of dropping quarantined evidence");
+
             var invalidOutboxEntryRejected = false;
             try
             {
