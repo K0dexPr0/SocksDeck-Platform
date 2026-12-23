@@ -6,6 +6,8 @@ param(
 
     [string]$OutputDirectory,
 
+    [string]$SigningKeyPath,
+
     [switch]$CreateGitHubRelease
 )
 
@@ -257,6 +259,34 @@ $ManifestLines = foreach ($Artifact in ($Artifacts | Sort-Object)) {
 }
 $ManifestLines | Set-Content -LiteralPath $ManifestPath -Encoding ASCII
 
+if (-not [string]::IsNullOrWhiteSpace($SigningKeyPath)) {
+    $SigningKeyPath = (Resolve-Path -LiteralPath $SigningKeyPath -ErrorAction Stop).Path
+    $RepoPrefix = $RepoRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+    if ($SigningKeyPath.StartsWith($RepoPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The release signing private key must be stored outside the repository.'
+    }
+    if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
+        throw 'OpenSSL is required to sign release manifests.'
+    }
+
+    $PublicKeyPath = Join-Path $OutputDirectory 'SocksDeck-Release-Public-Key.pub'
+    $SignaturePath = Join-Path $OutputDirectory 'SHA256SUMS.txt.sig'
+    $FingerprintPath = Join-Path $OutputDirectory 'SocksDeck-Release-Public-Key.sha256'
+
+    & openssl pkey -in $SigningKeyPath -pubout -out $PublicKeyPath
+    Assert-ExitCode 'Export Ed25519 release public key'
+    & openssl pkeyutl -sign -rawin -inkey $SigningKeyPath -in $ManifestPath -out $SignaturePath
+    Assert-ExitCode 'Sign SHA256SUMS.txt with Ed25519'
+    & openssl pkeyutl -verify -rawin -pubin -inkey $PublicKeyPath -in $ManifestPath -sigfile $SignaturePath
+    Assert-ExitCode 'Verify generated Ed25519 release signature'
+
+    $Fingerprint = (Get-FileHash -LiteralPath $PublicKeyPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath $FingerprintPath -Value $Fingerprint -Encoding ASCII
+    Write-Host "Ed25519 manifest signature created. Public-key SHA-256 fingerprint: $Fingerprint"
+} else {
+    Write-Warning 'This is an unsigned local build. It is not eligible for beta distribution or stable publication.'
+}
+
 $BuildInfoPath = Join-Path $OutputDirectory 'BUILD-INFO.txt'
 Write-BuildProvenance $OutputDirectory $BuildProvenance
 
@@ -278,9 +308,10 @@ if ($CreateGitHubRelease) {
     throw @'
 Stable GitHub Release publication is intentionally blocked.
 
-The current release builder produces package checksums, but the customer bootstrap
-and ADM updater do not yet verify an independently authenticated Ed25519 manifest
-against a pinned public key. Publishing these assets as a stable release would
+The release builder can optionally sign SHA256SUMS.txt with an encrypted Ed25519
+private key and locally verify the resulting detached signature. The customer
+bootstrap and ADM updater do not yet verify that signature against a pinned public
+key. Publishing these assets as a stable release would
 create a checksum-only trust chain. Do not bypass this gate or publish unsigned
 customer artifacts. Re-enable publication only after manifest generation,
 detached signing, pinned-key verification in both clients, and negative tests
