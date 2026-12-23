@@ -427,8 +427,8 @@ internal static class PostgresServiceOperationStoreTests
         await using var connection = await factory.OpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT api.rolcanlogin AND NOT api.rolsuper AND NOT api.rolbypassrls,
-                   NOT runtime.rolcanlogin AND NOT runtime.rolsuper AND NOT runtime.rolbypassrls,
+            SELECT api.rolcanlogin AND NOT api.rolsuper AND NOT api.rolbypassrls AND NOT api.rolcreatedb AND NOT api.rolcreaterole AND NOT api.rolreplication,
+                   NOT runtime.rolcanlogin AND NOT runtime.rolsuper AND NOT runtime.rolbypassrls AND NOT runtime.rolcreatedb AND NOT runtime.rolcreaterole AND NOT runtime.rolreplication,
                    pg_has_role('socksdeck_api', 'socksdeck_runtime', 'MEMBER'),
                    NOT pg_has_role('socksdeck_api', 'socksdeck_migrator', 'MEMBER'),
                    NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER'),
@@ -437,6 +437,17 @@ internal static class PostgresServiceOperationStoreTests
                    NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER'),
                    NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER'),
                    NOT pg_has_role('socksdeck_api', 'socksdeck_protocol_configurator', 'MEMBER'),
+                   NOT EXISTS (
+                       SELECT 1
+                         FROM pg_roles AS r
+                        WHERE r.rolname IN (
+                            'pg_read_all_data', 'pg_write_all_data', 'pg_read_server_files',
+                            'pg_write_server_files', 'pg_execute_server_program', 'pg_signal_backend',
+                            'pg_monitor', 'pg_checkpoint', 'pg_create_subscription',
+                            'pg_database_owner', 'pg_use_reserved_connections', 'pg_maintain'
+                        )
+                          AND pg_has_role('socksdeck_api', r.rolname, 'MEMBER')
+                   ),
                    has_schema_privilege('socksdeck_migrator', 'public', 'CREATE'),
                    NOT EXISTS (
                        SELECT 1
@@ -462,7 +473,7 @@ internal static class PostgresServiceOperationStoreTests
             """;
         await using var reader = await command.ExecuteReaderAsync();
         Check(await reader.ReadAsync(), "PostgreSQL defines dedicated API and runtime roles");
-        for (var index = 0; index < 13; index++)
+        for (var index = 0; index < 14; index++)
             Check(reader.GetBoolean(index), $"API/runtime role isolation boundary {index + 1}");
         Check(!await reader.ReadAsync(), "PostgreSQL has one API/runtime role pair");
     }
