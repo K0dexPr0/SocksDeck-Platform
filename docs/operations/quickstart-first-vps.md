@@ -11,7 +11,7 @@ Este es el camino corto para tener una primera instalación utilizable de SocksD
 - PostgreSQL local con las migraciones de SocksDeck.
 - Administración local de servicios del host mediante el ejecutor privilegiado restringido.
 - Gestión de cuentas 3proxy para SOCKS5 y HTTP CONNECT.
-- Integración instalada de Xray y sing-box para las funciones de protocolo que expone la versión.
+- En perfil Full, instalación de Xray y sing-box para las funciones de protocolo que expone la versión. El perfil Lite mantiene esos motores diferidos para proteger RAM y almacenamiento.
 - CLI ADM para diagnóstico y operaciones locales.
 
 El perfil Lite está diseñado para una VPS pequeña y una carga inicial reducida; no es una promesa de alto rendimiento ni de alta concurrencia. El modo standalone administra la VPS donde está instalado. El control multi-VPS y los agentes Windows/Linux remotos se conectan como siguiente paso; no confundas el primer panel operativo con el producto comercial multiusuario terminado.
