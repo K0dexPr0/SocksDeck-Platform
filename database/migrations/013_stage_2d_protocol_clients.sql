@@ -71,7 +71,7 @@ RETURNS TABLE (
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT p.engine, p.protocol, p.client_name, p.credential_protected
       FROM public.socksdeck_protocol_clients AS p
@@ -113,7 +113,7 @@ RETURNS TABLE (
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT p.engine, p.protocol, p.display_name, p.client_name,
            p.credential_protected, p.is_enabled, p.expires_at,
