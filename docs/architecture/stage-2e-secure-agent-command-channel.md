@@ -117,3 +117,10 @@ Permanent result-delivery rejections are quarantined in the same bounded journal
 ## Compatibility
 
 The existing SocksDeck BAT remains untouched. This stage manages registered agents through the new typed protocol; BAT migration or bridging is a separate compatibility task with regression tests.
+
+
+## PostgreSQL API/runtime role boundary
+
+The API login must remain a normal LOGIN role with neither SUPERUSER nor BYPASSRLS. It inherits only the NOLOGIN `socksdeck_runtime` role. The runtime role must also remain NOLOGIN, non-superuser and non-BYPASSRLS. Neither role may own public-schema tables, views, materialized views, foreign tables or sequences. The API login must never be a member of the migration owner or any BYPASSRLS helper role (identity resolver, agent enroller/authenticator, local authenticator, proxy configurator or protocol configurator).
+
+The database readiness query now fails closed if any of those boundaries drift. PostgreSQL integration coverage checks the role attributes, memberships and ownership; it also temporarily applies BYPASSRLS and an authenticator-role membership to the API login and verifies readiness rejects each escalation before restoring the intended role configuration. These integration checks are committed but still require execution against a real PostgreSQL instance.
