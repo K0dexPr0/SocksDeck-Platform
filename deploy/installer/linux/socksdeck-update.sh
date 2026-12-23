@@ -88,8 +88,8 @@ while IFS= read -r migration; do
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
     -c 'SET ROLE socksdeck_migrator' -f "$TMP/payload/database/migrations/$migration" || fail "Falló $migration. La versión de la aplicación no se ha sustituido; respaldo DB: $BACKUP/socksdeck-before-update.dump"
   LATEST_MIGRATION="$number"
-done < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\\n' | sort)
-printf '%s\\n' "$LATEST_MIGRATION" > "$STATE/schema-version.tmp"
+done < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | sort)
+printf '%s\n' "$LATEST_MIGRATION" > "$STATE/schema-version.tmp"
 chmod 0644 "$STATE/schema-version.tmp"
 mv "$STATE/schema-version.tmp" "$STATE/schema-version"
 systemctl stop "$SERVICE"
