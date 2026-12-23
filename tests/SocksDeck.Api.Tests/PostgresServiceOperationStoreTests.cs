@@ -18,6 +18,7 @@ internal static class PostgresServiceOperationStoreTests
 
         var factory = new TestConnectionFactory(connectionString);
         await ResetDatabaseAsync(factory);
+        await VerifyAgentCommandSchemaAsync(factory);
         await using (var readinessConnection = await factory.OpenConnectionAsync())
         {
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
@@ -279,6 +280,49 @@ internal static class PostgresServiceOperationStoreTests
         protocolMigration.CommandText = await File.ReadAllTextAsync(protocolMigrationPath);
         Console.WriteLine("Applying PostgreSQL migration 013 (protocol clients)...");
         await protocolMigration.ExecuteNonQueryAsync();
+
+        var agentCommandsMigrationPath = Path.Combine(Directory.GetCurrentDirectory(),
+            "database", "migrations", "014_stage_2e_agent_commands.sql");
+        if (!File.Exists(agentCommandsMigrationPath))
+            throw new FileNotFoundException("Agent command migration file was not found.", agentCommandsMigrationPath);
+        var agentCommandsSql = await File.ReadAllTextAsync(agentCommandsMigrationPath);
+        var agentCommandsStatements = agentCommandsSql.Split(
+            "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
+        var agentCommandsStatementNumber = 0;
+        foreach (var statement in agentCommandsStatements)
+        {
+            var commandText = statement.Trim();
+            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                continue;
+
+            agentCommandsStatementNumber++;
+            Console.WriteLine($"Applying PostgreSQL migration 014 statement {agentCommandsStatementNumber}...");
+            await using var agentCommandsCommand = connection.CreateCommand();
+            agentCommandsCommand.CommandText = commandText;
+            await agentCommandsCommand.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static async Task VerifyAgentCommandSchemaAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.relrowsecurity, c.relforcerowsecurity,
+                   EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                            WHERE n.nspname = 'public' AND p.proname = 'socksdeck_claim_agent_command'),
+                   EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                            WHERE n.nspname = 'public' AND p.proname = 'socksdeck_record_agent_command_result')
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'socksdeck_agent_commands';
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Check(await reader.ReadAsync(), "Stage 2E agent command table exists after migration 014");
+        Check(reader.GetBoolean(0), "agent command table has row-level security enabled");
+        Check(reader.GetBoolean(1), "agent command table forces row-level security");
+        Check(reader.GetBoolean(2), "atomic signed agent command claim function exists");
+        Check(reader.GetBoolean(3), "signed agent command result function exists");
+        Console.WriteLine("PostgreSQL migration 014 schema and forced-RLS checks passed.");
     }
 
     private static async Task VerifyLocalOwnerBootstrapAsync(TestConnectionFactory factory)
