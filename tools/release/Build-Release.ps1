@@ -309,12 +309,12 @@ if ($CreateGitHubRelease) {
 Stable GitHub Release publication is intentionally blocked.
 
 The release builder can optionally sign SHA256SUMS.txt with an encrypted Ed25519
-private key and locally verify the resulting detached signature. The customer
-bootstrap and ADM updater do not yet verify that signature against a pinned public
-key. Publishing these assets as a stable release would
-create a checksum-only trust chain. Do not bypass this gate or publish unsigned
-customer artifacts. Re-enable publication only after manifest generation,
-detached signing, pinned-key verification in both clients, and negative tests
-have been implemented and reviewed.
+private key and locally verify the resulting detached signature. The bootstrap
+and ADM updater contain signature verification, but their production public-key
+fingerprint is still an explicit placeholder and both clients fail closed.
+Publishing assets now would create a release that customers cannot install.
+Do not bypass this gate. Re-enable publication only after the maintainer's
+production key fingerprint is pinned in both clients, negative signature tests
+pass, and clean install/update/rollback rehearsals are complete.
 '@
 }
