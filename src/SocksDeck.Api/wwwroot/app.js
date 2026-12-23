@@ -104,6 +104,8 @@
 
   async function loadSelectedTenant() {
     if (!selectedTenantId) return;
+    selectedCommandNodeId = null;
+    show(byId("agent-commands-card"), false);
     show(byId("token-result"), false);
     setText("enrollment-token", "");
     setText("token-expires", "");
@@ -923,6 +925,12 @@
   });
 
   byId("logout-button").addEventListener("click", () => window.SocksDeckAuth.logout());
+
+  window.setInterval(() => {
+    if (selectedCommandNodeId && !document.hidden) {
+      loadAgentCommands().catch(() => {});
+    }
+  }, 10000);
 
   byId("tenant-select").addEventListener("change", async (event) => {
     selectedTenantId = event.target.value;
