@@ -193,10 +193,36 @@ public static class PostgresSchemaReadiness
                    AND rolbypassrls
                    AND NOT rolcanlogin
             )
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_api'
+                   AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_roles
+                 WHERE rolname = 'socksdeck_runtime'
+                   AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+            )
             AND NOT EXISTS (
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_runtime' AND rolbypassrls
             )
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM pg_class AS c
+                  JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                  JOIN pg_roles AS r ON r.oid = c.relowner
+                 WHERE n.nspname = 'public'
+                   AND r.rolname IN ('socksdeck_api', 'socksdeck_runtime')
+                   AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+            )
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_migrator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_agent_enroller', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_agent_authenticator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER')
+            AND NOT pg_has_role('socksdeck_api', 'socksdeck_protocol_configurator', 'MEMBER')
             AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_identity_resolver', 'MEMBER')
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_external_identities'), 'SELECT')
