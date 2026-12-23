@@ -283,7 +283,7 @@ The project license will be chosen after reviewing the licensing terms of the le
 
 ## Install SocksDeck on a new VPS
 
-> **Release gate:** The installer consumes the latest **stable GitHub Release** only. It does not install from a development branch. Until a stable `vX.Y.Z` release is published and the clean-install checks pass, do not run this procedure on a production VPS.
+> **Release gate:** Run this procedure only after the bootstrap has been merged into `main`, a stable `vX.Y.Z` GitHub Release has been published, and the clean-install checks have passed. The installer consumes stable releases only; it does not install from a development branch. The commands below deliberately fetch the bootstrap from `main`, not from this feature branch.
 
 ### What the installer deploys
 
@@ -309,7 +309,7 @@ The standalone VPS installation provisions the SocksDeck API and web panel, Post
 Replace the example domain with the DNS name configured for your VPS. First run the non-destructive preflight:
 
 ```bash
-gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=stage-2e-secure-agent-command-channel' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
+gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=main' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
 ```
 
 If the preflight output is correct, run the installation:
@@ -321,7 +321,7 @@ bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
 For a single copy/paste install invocation after GitHub CLI authentication, the download and execution can also be combined:
 
 ```bash
-gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=stage-2e-secure-agent-command-channel' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
+gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=main' --jq .content > /tmp/socksdeck-install-vps.b64 && base64 -d /tmp/socksdeck-install-vps.b64 > /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
 ```
 
 The bootstrap runs as your normal user, downloads the latest stable release through your authenticated GitHub CLI session, verifies the control-plane package against `SHA256SUMS.txt`, extracts it to a private temporary directory, and only then invokes the installer with `sudo`. It automatically selects the x64 or ARM64 package. The installer prompts/validates prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
