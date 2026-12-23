@@ -5,7 +5,7 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/../../.." && pwd)"
 DOMAIN=""
-PROFILE="lite"
+PROFILE="full"
 DRY_RUN=0
 TEMP_DIR=""
 PG_VERSION=""
@@ -18,11 +18,11 @@ usage() {
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install.sh [--profile lite|full] [--domain panel.example.com]
+  sudo bash install.sh [--profile full|lite] [--domain panel.example.com]
 
 Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
-  --profile NAME  lite (default, 512 MB) or full (2 GB+ with Xray/sing-box).
+  --profile NAME  full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
   --dry-run       Validate platform, resources and ports without changing the VPS.
   --help          Show this help.
 
