@@ -20,9 +20,11 @@ public sealed class AgentKeyStore
     private const uint SddlRevision1 = 1;
 
     private const string DirectorySddl =
-        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;LS)";
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)";
     private const string FileSddl =
         "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;LS)";
+    private const string ServiceWritableFileSddl =
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x12019f;;;LS)";
 
     public AgentKeyStore(string? rootPath = null)
     {
@@ -96,7 +98,7 @@ public sealed class AgentKeyStore
         }
     }
 
-    public void WriteSecureFile(string path, byte[] bytes)
+    public void WriteSecureFile(string path, byte[] bytes, bool serviceWritable = false)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
@@ -125,9 +127,9 @@ public sealed class AgentKeyStore
                 stream.Flush(flushToDisk: true);
             }
 
-            ApplyFileProtection(temporaryPath);
+            ApplyFileProtection(temporaryPath, serviceWritable);
             File.Move(temporaryPath, fullPath, overwrite: true);
-            ApplyFileProtection(fullPath);
+            ApplyFileProtection(fullPath, serviceWritable);
         }
         finally
         {
@@ -181,10 +183,10 @@ public sealed class AgentKeyStore
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
-    private static void ApplyFileProtection(string path)
+    private static void ApplyFileProtection(string path, bool serviceWritable)
     {
         if (OperatingSystem.IsWindows())
-            ApplyWindowsDacl(path, FileSddl);
+            ApplyWindowsDacl(path, serviceWritable ? ServiceWritableFileSddl : FileSddl);
         else
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
