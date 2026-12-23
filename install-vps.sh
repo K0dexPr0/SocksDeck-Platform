@@ -139,6 +139,8 @@ PY
 
 mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
+python3 "$TMP/payload/deploy/installer/linux/verify-release-archive.py" "$TMP/$ASSET" ||
+  fail "La validación independiente del archivo de release falló."
 [[ -f "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" && -f "$TMP/payload/deploy/installer/linux/verify-release-archive.py" ]] || fail "El paquete no contiene los componentes esperados del instalador."
 
 log "Paquete $TAG descargado y verificado. Se ejecutará el preflight del instalador."
