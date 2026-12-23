@@ -66,6 +66,8 @@ grep -Fq 'verify-release-archive.py' "$UPDATER"
 grep -Fq '8 GiB uncompressed size limit' "$UPDATER"
 grep -Fq 'verify-release-archive.py' "$ROOT/install-vps.sh"
 grep -Fq "'verify-release-archive.py'" "$RELEASE_BUILDER"
+grep -Fq 'Stable GitHub Release publication is intentionally blocked' "$RELEASE_BUILDER"
+grep -Fq 'pinned public key' "$RELEASE_BUILDER"
 python3 "$ROOT/tests/installer/test-release-archive.py"
 
 grep -Fq '015_stage_2e_security_definer_search_path.sql' "$INSTALLER"
