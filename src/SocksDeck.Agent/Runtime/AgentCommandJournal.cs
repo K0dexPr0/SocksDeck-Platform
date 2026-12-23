@@ -35,6 +35,14 @@ public sealed class AgentCommandJournal
         lock (_gate) return LoadUnsafe().Where(item => !item.IsDeadLetter).ToArray();
     }
 
+    public bool CanAcceptNewCommand
+    {
+        get
+        {
+            lock (_gate) return LoadUnsafe().Count < MaximumPendingResults;
+        }
+    }
+
     public PendingAgentCommandResult? Find(Guid commandId)
     {
         lock (_gate) return LoadUnsafe().FirstOrDefault(item => item.CommandId == commandId);
