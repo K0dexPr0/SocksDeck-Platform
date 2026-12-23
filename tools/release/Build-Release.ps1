@@ -59,8 +59,8 @@ function Get-BuildProvenance {
     }
 }
 
-function Write-BuildProvenance([string]$Destination) {
-    $Lines = (Get-BuildProvenance).GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
+function Write-BuildProvenance([string]$Destination, [System.Collections.IDictionary]$Provenance) {
+    $Lines = $Provenance.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
     $Lines | Set-Content -LiteralPath (Join-Path $Destination 'BUILD-INFO.txt') -Encoding ASCII
 }
 
@@ -201,6 +201,7 @@ if ($PythonVersion -notmatch '^Python 3\.') {
     throw "Python 3 is required; detected: $PythonVersion"
 }
 
+$BuildProvenance = Get-BuildProvenance
 New-Item -ItemType Directory -Path $OutputDirectory,$WorkRoot -Force | Out-Null
 $ManifestPath = Join-Path $OutputDirectory 'SHA256SUMS.txt'
 $ExistingPackages = @(Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'SocksDeck-*' -ErrorAction SilentlyContinue)
@@ -217,7 +218,7 @@ foreach ($Runtime in @('linux-x64','linux-arm64')) {
         throw "Published Linux agent binary is missing for $Runtime."
     }
     Copy-AgentLinuxSupport $AgentRoot
-    Write-BuildProvenance $AgentRoot
+    Write-BuildProvenance $AgentRoot $BuildProvenance
     $Name = "SocksDeck-Agent-$Runtime.tar.gz"
     New-LinuxArchive $AgentRoot $Name @('SocksDeck.Agent')
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
@@ -244,7 +245,7 @@ foreach ($Runtime in @('linux-x64','linux-arm64')) {
         throw "Published control-plane payload is incomplete for $Runtime."
     }
     Copy-ControlPlaneSupport $ApiRoot
-    Write-BuildProvenance $ApiRoot
+    Write-BuildProvenance $ApiRoot $BuildProvenance
     $Name = "SocksDeck-ControlPlane-$Runtime.tar.gz"
     New-LinuxArchive $ApiRoot $Name @('SocksDeck.Api')
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
@@ -257,7 +258,7 @@ $ManifestLines = foreach ($Artifact in ($Artifacts | Sort-Object)) {
 $ManifestLines | Set-Content -LiteralPath $ManifestPath -Encoding ASCII
 
 $BuildInfoPath = Join-Path $OutputDirectory 'BUILD-INFO.txt'
-Write-BuildProvenance $OutputDirectory
+Write-BuildProvenance $OutputDirectory $BuildProvenance
 
 foreach ($Line in Get-Content -LiteralPath $ManifestPath) {
     $Parts = $Line -split '\s+', 2
