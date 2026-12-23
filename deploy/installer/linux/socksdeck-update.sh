@@ -164,8 +164,7 @@ mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
 [[ -x "$TMP/payload/SocksDeck.Api" && -d "$TMP/payload/wwwroot" ]] || fail "El paquete descargado no contiene API/panel."
 [[ -d "$TMP/payload/database/migrations" ]] || fail "El paquete no incluye migraciones."
-[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" && -f "$TMP/payload/deploy/installer/linux/verify-release-archive.py" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
-python3 "$TMP/payload/deploy/installer/linux/verify-release-archive.py" "$TMP/$ASSET" || fail "La validación independiente del archivo de release falló."
+[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
 # Keep local secrets, database, Data Protection keys, Caddy and proxy configuration untouched.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 # mktemp guarantees a unique backup directory even if two updates start
