@@ -1,0 +1,3 @@
+# Pegá acá tu clave PÚBLICA de firma, en una línea:
+# adm-release@tu-dominio ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
+adm-release@tu-dominio ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REEMPLAZAR_PUBLIC_KEY

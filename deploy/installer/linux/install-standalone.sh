@@ -12,18 +12,26 @@ PG_VERSION=""
 PG_CLUSTER=""
 PG_PORT="5432"
 DB_PASSWORD=""
+ADM_KEY=""
+ADM_API=""
+UI_MODE="${ADM_MODE:-auto}"
+UI_W=80
+UI_N=0
+UI_COLOR=0
 
 usage() {
   cat <<'EOF'
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install.sh [--profile full|lite] [--domain panel.example.com]
+  sudo bash install.sh [--profile full|lite] [--domain panel.example.com] [--adm-key KEY] [--api URL]
 
 Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
   --profile NAME  full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
   --dry-run       Validate platform, resources and ports without changing the VPS.
+  --adm-key KEY   ADM license key (ADM-XXXX-XXXX-XXXX); activates against the license office before install.
+  --api URL       License office API base URL (default https://lic.example.com/v1).
   --help          Show this help.
 
 Supported platform candidates:
@@ -41,12 +49,125 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# ── UI multi‑modo (frame/line/plain/json) ──────────────────────────────────────
+# Detecta capacidades del terminal; nunca asume 78 columnas ni color.
+# ADM_MODE=json|plain|line|frame fuerza un modo (útil para bots/Telegram).
+ui_detect() {
+  local tty=0 c
+  [ -t 1 ] && tty=1
+  case "$UI_MODE" in json|plain|line|frame) return 0 ;; esac
+  if [ "$tty" -eq 0 ] || [ "${TERM:-dumb}" = dumb ] || [ -n "${ADM_PLAIN:-}" ]; then
+    UI_MODE=plain
+    return 0
+  fi
+  c="$(tput cols 2>/dev/null </dev/tty || printf '80')"
+  [[ "$c" =~ ^[0-9]+$ ]] && UI_W="$c"
+  if (( UI_W >= 76 )); then UI_MODE=frame; else UI_MODE=line; fi
+}
+
+ui_init() {
+  ui_detect
+  if [ -z "${NO_COLOR:-}" ] && [ "$UI_MODE" = frame ] && [ -t 1 ] \
+     && [ "$(tput colors 2>/dev/null </dev/tty || printf '0')" -ge 16 ]; then
+    UI_COLOR=1
+  fi
+  case "$UI_MODE" in
+    json) printf '{"ev":"init","mode":"json"}\n' ;;
+    frame) printf '\n\033[1mSocksDeck ADM · instalador standalone\033[0m\n\n' ;;
+    *) printf 'SocksDeck ADM · instalador standalone\n' ;;
+  esac
+}
+
+ui_step() {
+  UI_N=$((UI_N+1))
+  case "$UI_MODE" in
+    json) printf '{"ev":"step","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
+    frame)
+      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[1m▸ %s\033[0m\n' "$1"
+      else printf '▸ %s\n' "$1"; fi ;;
+    line) printf '>> %s\n' "$1" ;;
+    *) printf '==> %s\n' "$1" ;;
+  esac
+}
+
+ui_ok() {
+  case "$UI_MODE" in
+    json) printf '{"ev":"ok","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
+    frame)
+      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[38;2;63;224;168m✔ %s\033[0m\n' "$1"
+      else printf 'OK  %s\n' "$1"; fi ;;
+    line) printf 'OK  %s\n' "$1" ;;
+    *) printf 'OK  %s\n' "$1" ;;
+  esac
+}
+
+ui_warn() {
+  case "$UI_MODE" in
+    json) printf '{"ev":"warn","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
+    frame)
+      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[38;2;255;194;71m! %s\033[0m\n' "$1"
+      else printf '!!  %s\n' "$1"; fi ;;
+    line) printf '!!  %s\n' "$1" ;;
+    *) printf 'WARN %s\n' "$1" ;;
+  esac
+}
+
+ui_note() {
+  case "$UI_MODE" in
+    json) printf '{"ev":"note","s":"%s"}\n' "${1//\"/\\\"}" ;;
+    frame)
+      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[38;2;111;125;156m· %s\033[0m\n' "$1"
+      else printf '    %s\n' "$1"; fi ;;
+    *) printf '  %s\n' "$1" ;;
+  esac
+}
+
+# ── ADM: helpers de licencia (HMAC‑SHA256 sobre v1|accion|ip|ts|nonce) ─────────
+adm_hmac() {  # adm_hmac <accion> <ip> <ts> <nonce>  ->  firma en stdout
+  printf 'v1|%s|%s|%s|%s' "$1" "$2" "$3" "$4" \
+    | openssl dgst -sha256 -hmac "$ADM_KEY" | awk '{print $NF}'
+}
+
+adm_net_ip() {  # IP pública por votación mayoritaria (ipify · ifconfig.me · icanhazip)
+  local -a hits=()
+  local u best="" bc=0 c j i
+  for u in https://api.ipify.org https://ifconfig.me https://icanhazip.com; do
+    hits+=("$(curl -4 -fsS --max-time 8 "$u" 2>/dev/null | tr -d '[:space:]' || true)")
+  done
+  for i in "${hits[@]}"; do
+    [ -z "$i" ] && continue
+    c=0
+    for j in "${hits[@]}"; do [ "$i" = "$j" ] && c=$((c+1)); done
+    if (( c > bc )); then best="$i"; bc="$c"; fi
+  done
+  [ -n "$best" ] || return 1
+  printf '%s' "$best"
+}
+
+adm_license_call() {  # adm_license_call <accion> <salida.json>
+  local act="$1" out="$2" ts nonce
+  ADM_IP="$(adm_net_ip)" || fail adm_public_ip_detection_failed 3
+  ts="$(date +%s)"
+  nonce="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+  ADM_SIG="$(adm_hmac "$act" "$ADM_IP" "$ts" "$nonce")"
+  curl -4 -fsS --max-time 30 -o "$out" \
+    --data-urlencode "key=$ADM_KEY" \
+    --data-urlencode "ip=$ADM_IP" \
+    --data-urlencode "ts=$ts" \
+    --data-urlencode "nonce=$nonce" \
+    --data-urlencode "sig=$ADM_SIG" \
+    "$ADM_API/$act" || fail "adm_license_api_unreachable:$act" 3
+  grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$out" || fail "adm_license_rejected:$act" 3
+}
+
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
     --profile) [[ $# -ge 2 ]] || fail profile_required 64; PROFILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --help|-h) usage; exit 0 ;;
+    --adm-key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
+    --api) [[ $# -ge 2 ]] || fail api_required 64; ADM_API="$2"; shift 2 ;;
     *) fail "unknown_argument:$1" 64 ;;
   esac
 done
@@ -60,6 +181,8 @@ DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
 [[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
 
+ui_init
+
 for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql" \
   "$ROOT_DIR/database/migrations/002_runtime_role_grants.sql" \
   "$ROOT_DIR/database/migrations/003_stage_1e_tenant_identity_isolation.sql" \
@@ -72,18 +195,24 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
+ui_step "Detectando plataforma y arquitectura"
 PLATFORM_OUTPUT="$(sh "$SCRIPT_DIR/detect-platform.sh")" || fail "unsupported_linux_platform_or_architecture" 2
 printf '%s\n' "$PLATFORM_OUTPUT"
 printf '%s\n' "$PLATFORM_OUTPUT" | grep -Eq '^validation_candidate=true$' || fail "platform_not_validated_for_install" 2
 DISTRO="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^distro_id=//p')"
 case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debian_and_ubuntu_only" 2 ;; esac
+ui_ok "Plataforma validada: $DISTRO"
 
+ui_step "Verificando recursos del host"
 RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
+ui_ok "Recursos del host verificados"
+ui_step "Verificando disponibilidad de puertos"
 PORTS=(tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)
 if [[ "$PROFILE" == "full" ]]; then PORTS+=(tcp:8443 tcp:8388 udp:8388); fi
 PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || fail "required_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
+ui_ok "Puertos disponibles"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=profile=%s\nplan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-015\n' "$PROFILE"
@@ -175,12 +304,33 @@ for unit in 3proxy.service socksdeck-3proxy.service; do
     fail "existing_vendor_3proxy_service_enabled_refusing_to_modify_it" 4
   fi
 done
+ui_step "Actualizando repositorios APT"
 apt-get update
 apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
+ui_step "Instalando dependencias base (PostgreSQL, curl, openssl)"
+ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
 
+# ── ADM: puerta de licencia firmada (activación contra la oficina) ──────────
+if [[ -n "$ADM_KEY" ]]; then
+  [[ -n "$ADM_API" ]] || ADM_API="https://lic.example.com/v1"
+  [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
+  ui_step "Validando licencia ADM contra la oficina de licencias"
+  install -d -o root -g root -m 0700 /root/.adm
+  ADM_ACTIVATE_OUT="$TEMP_DIR/adm-activate.json"
+  adm_license_call activate "$ADM_ACTIVATE_OUT"
+  umask 077
+  printf '%s\n' "$ADM_KEY" > /root/.adm/key
+  printf '{"api":"%s","key":"%s","ip":"%s","activada":"%s"}\n' \
+    "$ADM_API" "$ADM_KEY" "$ADM_IP" "$(date -u +%FT%TZ)" > /root/.adm/estado.json
+  date -u +%FT%TZ > /root/.adm/ultimo-hb
+  umask 022
+  ui_ok "Licencia ADM activada para $ADM_IP"
+fi
+
 # Install Caddy from its maintained upstream Debian repository.
+ui_step "Instalando Caddy (HTTPS)"
 apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' |
   gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
@@ -188,8 +338,10 @@ curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' |
   tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
 apt-get update
 apt-get install -y caddy
+ui_ok "Caddy instalado"
 
-# Install 3proxy from its signed upstream APT repository. The current channel
+ui_step "Instalando 3proxy (BLAKE2b-crypt)"
+# Install 3proxy from the signed upstream APT repository. The current channel
 # is required for the BLAKE2b-crypt ($3$) password format used by SocksDeck.
 curl -fsSL https://3proxy.org/repo/3proxy-release-key.asc \
   -o /usr/share/keyrings/3proxy.asc
@@ -209,6 +361,7 @@ ARCH="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
 if [[ "$PROFILE" == "full" ]]; then
   bash "$SCRIPT_DIR/install-protocol-engines.sh" "$ARCH"
 fi
+ui_ok "3proxy instalado"
 
 THREEPROXY_BIN="$(command -v 3proxy || true)"
 THREEPROXY_CRYPT="$(command -v 3proxy_crypt || true)"
@@ -223,6 +376,7 @@ if systemctl list-unit-files --no-legend 2>/dev/null | awk '{print $1}' | grep -
 fi
 
 # Locate the package-created PostgreSQL cluster. Existing active clusters are refused above.
+ui_step "Configurando PostgreSQL local con TLS"
 systemctl enable --now postgresql
 command -v pg_lsclusters >/dev/null 2>&1 || fail pg_lsclusters_missing 3
 read -r PG_VERSION PG_CLUSTER PG_PORT PG_DATA < <(pg_lsclusters --no-header | awk '$4 == "online" { print $1, $2, $3, $6; exit }')
@@ -359,6 +513,7 @@ MIGRATIONS=(
   014_stage_2e_agent_commands.sql
   015_stage_2e_security_definer_search_path.sql
 )
+ui_step "Aplicando migraciones 001-015"
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
   [[ -f "$migration_path" ]] || fail "missing_migration:$migration" 2
@@ -366,6 +521,7 @@ for migration in "${MIGRATIONS[@]}"; do
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
     -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
 done
+ui_ok "Migraciones aplicadas"
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater
 printf '015\n' > /var/lib/socksdeck-updater/schema-version
 chmod 0644 /var/lib/socksdeck-updater/schema-version
@@ -378,10 +534,12 @@ SocksDeck__PublicHost="$DOMAIN"
 EOF
 chmod 0600 "$TEMP_DIR/control-plane.env"
 
+ui_step "Desplegando API/panel (despliegue atómico)"
 bash "$SCRIPT_DIR/install-control-plane.sh" \
   --payload "$ROOT_DIR" \
   --env-file "$TEMP_DIR/control-plane.env" \
   --postgres-root-cert "$TEMP_DIR/postgres-ca.crt"
+ui_ok "API/panel desplegado"
 if [[ "$PROFILE" == "lite" ]]; then
   install -d -o root -g root -m 0755 /etc/systemd/system/socksdeck-api.service.d
   cat > /etc/systemd/system/socksdeck-api.service.d/10-lite-memory.conf <<'EOF'
@@ -564,3 +722,8 @@ printf 'proxy_executor=socksdeck-proxyctl.socket\n'
 printf 'firewall=unchanged\n'
 printf 'adm_menu=socksdeck-adm\n'
 printf 'adm_update=socksdeck-update\n'
+
+if [[ -n "$ADM_KEY" ]]; then
+  printf 'adm_license=activated\n'
+  printf 'adm_license_state=/root/.adm/estado.json\n'
+fi

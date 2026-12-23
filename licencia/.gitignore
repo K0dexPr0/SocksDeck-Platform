@@ -1,0 +1,5 @@
+server/db.sqlite
+server/db.sqlite-*
+server/config.php
+*.tar.gz
+panel/db/*.json

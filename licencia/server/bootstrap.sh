@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# =============================================================================
+# ADM · ETAPA 1 (bootstrap). Se sirve en /i  (por ejemplo https://lic.TU-DOMINIO/i)
+# =============================================================================
+set -Eeuo pipefail
+export LC_ALL=C.UTF-8
+
+ADM_API="${ADM_API:-https://lic.TU-DOMINIO/v1}"
+ADM_SIGNER='adm-release@tu-dominio'
+ADM_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REEMPLAZAR_PUBLIC_KEY'
+ADM_NS='adm-release'
+KEY="${1:-}"
+
+die() { printf '\n\e[1;31m✖ %s\e[0m\n\n' "$2"; exit "$1"; }
+
+for d in curl ssh-keygen sha256sum tar; do
+  command -v "$d" >/dev/null 2>&1 || die 10 "Falta '$d' en el sistema."
+done
+[ "$(id -u)" -eq 0 ] || die 20 "Corré como root: sudo bash <(curl -fsSL $ADM_API/../i) $KEY"
+
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+printf 'signer %s %s\n' "$ADM_SIGNER" "$ADM_PUBKEY" > "$T/allowed"
+
+printf '\n  \e[38;2;45;212;232mADM\e[0m · verificando origen…\n'
+
+curl -4 -fsS --max-time 20 "$ADM_API/manifest"     -o "$T/m.json"     || die 30 "No se pudo leer el manifest."
+curl -4 -fsS --max-time 20 "$ADM_API/manifest.sig" -o "$T/m.sig"    || die 30 "No se pudo leer la firma."
+
+ssh-keygen -Y verify -f "$T/allowed" -I "$ADM_SIGNER" -n "$ADM_NS" -s "$T/m.sig" \
+  < "$T/m.json" >/dev/null 2>&1 \
+  || die 32 "La firma del manifest NO es válida. No se instala nada."
+
+SHA=$(sed -n 's/.*"installer"[^}]*"sha256":"\([0-9a-f]\{64\}\)".*/\1/p' "$T/m.json")
+[ -n "$SHA" ] || die 32 "Manifest sin hash de instalador."
+
+curl -4 -fsS --max-time 60 "$ADM_API/blob/installer.tgz" -o "$T/installer.tgz" || die 30 "No se pudo bajar el instalador."
+printf '%s  %s\n' "$SHA" "$T/installer.tgz" | sha256sum -c --status || die 33 "El instalador no coincide con el hash firmado."
+
+STAGE="$(mktemp -d)"
+tar -xzf "$T/installer.tgz" -C "$STAGE" install.sh || die 40 "Paquete corrupto."
+chmod +x "$STAGE/install.sh"
+
+exec bash "$STAGE/install.sh" --key "$KEY" --api "$ADM_API"

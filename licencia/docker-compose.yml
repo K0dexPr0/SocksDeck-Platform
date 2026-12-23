@@ -1,0 +1,10 @@
+version: '3.8'
+services:
+  api:
+    image: php:8.2-fpm-alpine
+    volumes:
+      - ./server:/var/www/html
+      - ./db:/db
+    environment:
+      - ADM_API=https://lic.TU-DOMINIO/v1
+    command: php-fpm
