@@ -141,7 +141,7 @@ public sealed class AgentRunner(
 
         var command = await response.Content.ReadFromJsonAsync<AgentCommandEnvelope>(JsonOptions, cancellationToken);
         if (command is null || command.CommandId == Guid.Empty || command.SequenceNumber <= 0 ||
-            string.IsNullOrWhiteSpace(command.PayloadSha256) || command.PayloadSha256.Length != 43 || command.ExpiresAt <= DateTimeOffset.UtcNow)
+            !IsCanonicalSha256(command.PayloadSha256) || command.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             logger.LogWarning("Control plane returned an invalid or expired command envelope for node {NodeId}.", nodeId);
             return true;
@@ -274,6 +274,20 @@ public sealed class AgentRunner(
         request.Headers.TryAddWithoutValidation("X-SocksDeck-Timestamp", timestamp);
         request.Headers.TryAddWithoutValidation("X-SocksDeck-Nonce", nonce);
         request.Headers.TryAddWithoutValidation("X-SocksDeck-Signature", signature);
+    }
+
+    private static bool IsCanonicalSha256(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length != 43 ||
+            value.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
+            return false;
+        try
+        {
+            var base64 = value.Replace('-', '+').Replace('_', '/') + "=";
+            var bytes = Convert.FromBase64String(base64);
+            return bytes.Length == 32 && AgentRequestSigner.EncodeBase64Url(bytes) == value;
+        }
+        catch (FormatException) { return false; }
     }
 
     private static bool IsTransient(HttpStatusCode status) =>
