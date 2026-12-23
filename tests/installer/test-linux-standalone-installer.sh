@@ -20,7 +20,7 @@ fi
 
 PLAN="$(bash "$INSTALL" --domain panel.example.test --dry-run)"
 printf '%s\n' "$PLAN" | grep -q '^plan=install_postgresql=yes$'
-printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-013$'
+printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-014$'
 printf '%s\n' "$PLAN" | grep -q '^plan=authentication=local_cookie_session$'
 printf '%s\n' "$PLAN" | grep -q '^plan=host_service_executor=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=proxy_executor=yes$'
@@ -36,7 +36,7 @@ printf '%s\n' "$PLAN" | grep -q '^plan=change_firewall=no$'
 
 echo "Linux standalone installer dry-run contract tests passed."
 
-grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT_DIR/deploy/installer/linux/install-standalone.sh"
-grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT_DIR/deploy/installer/linux/install-standalone.sh"
-grep -Fq 'socksdeck-xray.service' "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
-grep -Fq 'socksdeck-sing-box.service' "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'systemctl show --no-pager --property=LoadState' "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-standalone.sh"
+grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
