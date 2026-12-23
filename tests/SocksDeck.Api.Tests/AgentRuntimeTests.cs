@@ -106,9 +106,9 @@ internal static class AgentRuntimeTests
                 "unacknowledged command result survives journal reconstruction");
             recoveredJournal.ScheduleRetry(journalCommandId, 503);
             var retryEntry = recoveredJournal.Find(journalCommandId);
-            Check(recoveredJournal.GetPending().Count == 1 &&
-                retryEntry is { DeliveryAttempts: 1, LastHttpStatus: 503, NextAttemptAt: not null } &&
-                retryEntry.NextAttemptAt > DateTimeOffset.UtcNow,
+            Check(recoveredJournal.GetPending().Count == 1 && retryEntry is not null &&
+                retryEntry.DeliveryAttempts == 1 && retryEntry.LastHttpStatus == 503 &&
+                retryEntry.NextAttemptAt.HasValue && retryEntry.NextAttemptAt.Value > DateTimeOffset.UtcNow,
                 "transient result delivery failures persist a bounded retry schedule across restarts");
             recoveredJournal.MarkDeadLetter(journalCommandId, 422);
             var deadLetter = recoveredJournal.Find(journalCommandId);
