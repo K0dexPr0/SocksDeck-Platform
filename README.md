@@ -279,3 +279,72 @@ The existing domain's DNS and nameserver configuration must not be changed as pa
 **License: not yet selected.**
 
 The project license will be chosen after reviewing the licensing terms of the legacy projects and all planned dependencies. Until then, this repository should be treated as private and all rights reserved by their respective owners.
+
+
+## Install SocksDeck on a new VPS
+
+> **Release gate:** The installer consumes the latest **stable GitHub Release** only. It does not install from a development branch. Until a stable `vX.Y.Z` release is published and the clean-install checks pass, do not run this procedure on a production VPS.
+
+### What the installer deploys
+
+The standalone VPS installation provisions the SocksDeck API and web panel, PostgreSQL, Caddy HTTPS ingress, 3proxy (SOCKS5 and HTTP CONNECT), Xray-core and sing-box, local authentication, the host/proxy management services, and the ADM updater/menu. It supports Debian 12/13 and Ubuntu 22.04/24.04/26.04 on x86_64 and ARM64 **as installer candidates**; each OS/architecture combination remains subject to release validation. It requires systemd, at least 2 available CPU cores, 2 GB available RAM and 10 GB available root-disk space. The installer refuses to overwrite detected existing SocksDeck, PostgreSQL, Caddy, or 3proxy installations and does not change firewall rules.
+
+### 1. Prepare the VPS
+
+1. Create a fresh Debian/Ubuntu VPS and take a provider snapshot.
+2. Point a dedicated DNS name (for example, `panel.example.com`) to the VPS public IP. Do not change your domain's nameservers.
+3. Confirm TCP ports 80 and 443 are reachable for HTTPS certificate issuance. The installer also checks its application/proxy ports before making changes.
+4. Connect over SSH using a non-root sudo-capable account.
+5. Install [GitHub CLI](https://cli.github.com/) and authenticate it with a GitHub account that can read this private repository:
+
+   ```bash
+   gh auth login --hostname github.com
+   gh auth status
+   ```
+
+   The repository is private, so an unauthenticated `curl` download will not work. Do not paste a personal access token into shell history or commit it to a file.
+
+### 2. Download and run the verified installer
+
+Replace the example domain with the DNS name configured for your VPS. First run the non-destructive preflight:
+
+```bash
+gh api 'repos/K0dexPr0/SocksDeck-Platform/contents/install-vps.sh?ref=main' --jq .content | base64 -d > /tmp/socksdeck-install-vps.sh
+bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
+```
+
+If the preflight output is correct, run the installation:
+
+```bash
+bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
+```
+
+The bootstrap runs as your normal user, downloads the latest stable release through your authenticated GitHub CLI session, verifies the control-plane package against `SHA256SUMS.txt`, extracts it to a private temporary directory, and only then invokes the installer with `sudo`. It automatically selects the x64 or ARM64 package. The installer prompts/validates prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
+
+### 3. Open the panel and administer the VPS
+
+When installation reports success:
+
+- Open `https://panel.example.com` (replace with your actual hostname).
+- Complete the first local administrator setup shown by the panel.
+- Open the interactive VPS administration menu with:
+
+  ```bash
+  sudo socksdeck-adm
+  ```
+
+- Run the standalone updater directly with:
+
+  ```bash
+  sudo socksdeck-update
+  ```
+
+The ADM menu provides service status, panel/API update, logs and restart. The updater downloads stable releases only, verifies SHA-256, backs up the application and PostgreSQL, applies forward migrations, replaces API and panel assets together, and checks readiness before completing. See [ADM update and rollback](docs/operations/adm-self-update.md).
+
+### Important deployment boundaries
+
+- This procedure installs **one standalone VPS**. It does not configure your other VPSs or Windows devices; remote node enrollment and multi-node management are separate follow-up operations.
+- The initial installation does not change firewall rules. Review the provider firewall and host firewall before exposing any proxy listener. Never expose an unauthenticated proxy.
+- The control-plane package and release must exist before this command can install anything. A draft PR or branch build is not an installable stable release.
+- Do not run the installer on a VPS containing production services until its inventory, backup, firewall plan and recovery access have been reviewed.
+- If the repository remains private, the GitHub CLI account used on the VPS must retain read access to the repository and its Releases.
