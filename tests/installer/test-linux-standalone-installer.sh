@@ -72,6 +72,16 @@ grep -Fq 'systemctl show --no-pager --property=LoadState' "$STANDALONE"
 grep -Fq "grep -qx 'LoadState=loaded'" "$STANDALONE"
 grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
 grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+# The API database password must be applied via a protected SQL file.
+# psql does not interpolate variables inside -c SQL arguments.
+grep -Fq 'DB_PASSWORD_SQL="$TEMP_DIR/set-api-password.sql"' "$STANDALONE"
+grep -Fq 'chmod 0600 "$DB_PASSWORD_SQL"' "$STANDALONE"
+grep -Fq '-f "$DB_PASSWORD_SQL"' "$STANDALONE"
+if grep -Fq -- '-c "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD' "$STANDALONE"; then
+  echo "Installer incorrectly relies on psql variable interpolation inside -c." >&2
+  exit 1
+fi
+
 grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
 grep -Fq 'socksdeck-xray.service' "$ALLOWLIST"
 grep -Fq 'socksdeck-sing-box.service' "$ALLOWLIST"
