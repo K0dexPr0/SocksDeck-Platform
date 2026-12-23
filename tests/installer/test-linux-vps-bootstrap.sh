@@ -4,63 +4,93 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 BOOTSTRAP="$ROOT/install-vps.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/bin"
-export SOCKSDECK_FIXTURE="$TMP"
+mkdir -p "$TMP/bin" "$TMP/fixture/payload/deploy/installer/linux"
+export SOCKSDECK_FIXTURE="$TMP/fixture"
 export SOCKSDECK_TEST_LOG="$TMP/install.log"
 export SOCKSDECK_SUDO_LOG="$TMP/sudo.log"
 export PATH="$TMP/bin:$PATH"
 
-cat > "$TMP/bin/gh" <<'MOCK_GH'
+cat > "$TMP/bin/curl" <<'MOCK_CURL'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-case "$1" in
-  auth)
-    [[ "$2" == status && "$3" == --hostname && "$4" == github.com ]]
+output=""
+url=""
+while (($#)); do
+  case "$1" in
+    -o) output="$2"; shift 2 ;;
+    http://*|https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+[[ -n "$output" && -n "$url" ]]
+case "$url" in
+  https://api.github.com/repos/K0dexPr0/SocksDeck-Platform/releases/latest)
+    cp "$SOCKSDECK_FIXTURE/release.json" "$output"
     ;;
-  api)
-    printf 'v1.2.3\tfalse\tfalse\n'
+  https://github.com/K0dexPr0/SocksDeck-Platform/releases/download/v1.2.3/*)
+    name="${url##*/}"
+    if [[ "$name" == "SHA256SUMS.txt" && "${GH_BAD_CHECKSUM:-0}" == 1 ]]; then
+      printf '%s  %s\n' "$(printf '0%.0s' {1..64})" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$output"
+    elif [[ "$name" == "SocksDeck-ControlPlane-linux-x64.tar.gz" && "${GH_BAD_ARCHIVE:-0}" == 1 ]]; then
+      cp "$SOCKSDECK_FIXTURE/unsafe.tar.gz" "$output"
+    else
+      cp "$SOCKSDECK_FIXTURE/$name" "$output"
+    fi
     ;;
-  release)
-    [[ "$2" == download ]]
-    shift 2
-    tag="$1"; shift
-    [[ "$tag" == v1.2.3 ]]
-    while (($#)); do
-      case "$1" in
-        --repo) [[ "$2" == K0dexPr0/SocksDeck-Platform ]]; shift 2 ;;
-        --pattern) shift 2 ;;
-        --dir) out="$2"; shift 2 ;;
-        *) exit 64 ;;
-      esac
-    done
-    mkdir -p "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux" "$out"
-    cat > "$SOCKSDECK_FIXTURE/payload/install.sh" <<'INSTALLER'
-#!/usr/bin/env bash
-printf '%s\n' "$@" > "$SOCKSDECK_TEST_LOG"
-INSTALLER
-    : > "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux/install-standalone.sh"
-    case "$(uname -m)" in
-      x86_64|amd64) rid=linux-x64 ;;
-      aarch64|arm64) rid=linux-arm64 ;;
-      *) exit 65 ;;
-    esac
-    asset="SocksDeck-ControlPlane-$rid.tar.gz"
-    tar -czf "$out/$asset" -C "$SOCKSDECK_FIXTURE/payload" .
-    hash="$(sha256sum "$out/$asset" | awk '{print $1}')"
-    if [[ "${GH_BAD_CHECKSUM:-0}" == 1 ]]; then hash="$(printf '0%.0s' {1..64})"; fi
-    printf '%s  %s\n' "$hash" "$asset" > "$out/SHA256SUMS.txt"
-    ;;
-  *) exit 64 ;;
+  *) echo "Unexpected URL: $url" >&2; exit 22 ;;
 esac
-MOCK_GH
+MOCK_CURL
+
 cat > "$TMP/bin/sudo" <<'MOCK_SUDO'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-printf "sudo invoked\\n" >> "$SOCKSDECK_SUDO_LOG"
+printf 'sudo invoked\n' >> "$SOCKSDECK_SUDO_LOG"
 exec "$@"
 MOCK_SUDO
-chmod 0755 "$TMP/bin/gh" "$TMP/bin/sudo"
 
+cat > "$SOCKSDECK_FIXTURE/payload/install.sh" <<'INSTALLER'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$SOCKSDECK_TEST_LOG"
+INSTALLER
+: > "$SOCKSDECK_FIXTURE/payload/deploy/installer/linux/install-standalone.sh"
+tar -czf "$SOCKSDECK_FIXTURE/SocksDeck-ControlPlane-linux-x64.tar.gz" -C "$SOCKSDECK_FIXTURE/payload" .
+hash="$(sha256sum "$SOCKSDECK_FIXTURE/SocksDeck-ControlPlane-linux-x64.tar.gz" | awk '{print $1}')"
+printf '%s  %s\n' "$hash" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$SOCKSDECK_FIXTURE/SHA256SUMS.txt"
+
+python3 - "$SOCKSDECK_FIXTURE/release.json" <<'PY'
+import json,sys
+tag="v1.2.3"
+base=f"https://github.com/K0dexPr0/SocksDeck-Platform/releases/download/{tag}/"
+release={
+  "tag_name":tag,"draft":False,"prerelease":False,
+  "assets":[
+    {"name":"SocksDeck-ControlPlane-linux-x64.tar.gz","browser_download_url":base+"SocksDeck-ControlPlane-linux-x64.tar.gz"},
+    {"name":"SHA256SUMS.txt","browser_download_url":base+"SHA256SUMS.txt"}
+  ]
+}
+with open(sys.argv[1],"w",encoding="utf-8") as stream: json.dump(release,stream)
+PY
+
+# Unsafe archive fixture: a valid gzip tar whose member escapes the extraction root.
+mkdir -p "$TMP/unsafe"
+printf 'unsafe\n' > "$TMP/escape"
+tar -czf "$SOCKSDECK_FIXTURE/unsafe.tar.gz" -C "$TMP" escape
+# Rewrite the archive member name to a traversal path without changing the tar layout.
+python3 - "$SOCKSDECK_FIXTURE/unsafe.tar.gz" <<'PY'
+import io,sys,tarfile
+source=sys.argv[1]
+with tarfile.open(source,"r:gz") as archive:
+    member=archive.getmembers()[0]
+    data=archive.extractfile(member).read()
+buffer=io.BytesIO()
+with tarfile.open(fileobj=buffer,mode="w:gz") as archive:
+    info=tarfile.TarInfo("../escape")
+    info.size=len(data)
+    archive.addfile(info,io.BytesIO(data))
+open(source,"wb").write(buffer.getvalue())
+PY
+
+chmod 0755 "$TMP/bin/curl" "$TMP/bin/sudo"
 bash -n "$BOOTSTRAP"
 bash "$BOOTSTRAP" --help >/dev/null
 if bash "$BOOTSTRAP" --domain bad..example.test >/dev/null 2>&1; then
@@ -72,7 +102,7 @@ if [[ "$EUID" -eq 0 ]]; then
   exit 1
 fi
 
-# The verified dry-run reaches the packaged installer without invoking sudo.
+# Public release retrieval must not depend on GitHub CLI or authentication.
 bash "$BOOTSTRAP" --domain panel.example.test --dry-run
 grep -Fxq -- '--domain' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- 'panel.example.test' "$SOCKSDECK_TEST_LOG"
@@ -85,17 +115,23 @@ bash "$BOOTSTRAP" --domain panel.example.test
 grep -Fxq -- '--domain' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- 'panel.example.test' "$SOCKSDECK_TEST_LOG"
 [[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Expected exactly one sudo invocation for installation." >&2; exit 1; }
-if [[ -e "$SOCKSDECK_TEST_LOG" ]]; then rm -f "$SOCKSDECK_TEST_LOG"; fi
 
 # A tampered package must be rejected before the privileged installer starts.
+rm -f "$SOCKSDECK_TEST_LOG"
 if GH_BAD_CHECKSUM=1 bash "$BOOTSTRAP" --domain panel.example.test >/dev/null 2>&1; then
   echo "VPS bootstrap accepted a package with a mismatched checksum." >&2
   exit 1
 fi
-[[ ! -e "$SOCKSDECK_TEST_LOG" ]] || {
-  echo "Privileged installer ran after checksum verification failed." >&2
-  exit 1
-}
-
+[[ ! -e "$SOCKSDECK_TEST_LOG" ]] || { echo "Installer ran after checksum verification failed." >&2; exit 1; }
 [[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Checksum failure reached sudo unexpectedly." >&2; exit 1; }
-echo "SocksDeck VPS bootstrap integration tests passed."
+
+# An archive containing a traversal path must be rejected before extraction.
+rm -f "$SOCKSDECK_TEST_LOG"
+if GH_BAD_ARCHIVE=1 bash "$BOOTSTRAP" --domain panel.example.test >/dev/null 2>&1; then
+  echo "VPS bootstrap accepted an unsafe archive path." >&2
+  exit 1
+fi
+[[ ! -e "$SOCKSDECK_TEST_LOG" ]] || { echo "Installer ran after unsafe archive rejection failed." >&2; exit 1; }
+[[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Unsafe archive reached sudo unexpectedly." >&2; exit 1; }
+
+echo "SocksDeck public VPS bootstrap contract tests passed."
