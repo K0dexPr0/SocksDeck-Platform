@@ -129,6 +129,8 @@ grep -Fxq -- 'lite' "$SOCKSDECK_TEST_LOG"
 # A normal install is delegated through sudo only after checksum verification.
 rm -f "$SOCKSDECK_TEST_LOG"
 bash "$BOOTSTRAP" --domain panel.example.test
+grep -Fxq -- '--profile' "$SOCKSDECK_TEST_LOG"
+grep -Fxq -- 'full' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- '--domain' "$SOCKSDECK_TEST_LOG"
 grep -Fxq -- 'panel.example.test' "$SOCKSDECK_TEST_LOG"
 [[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Expected exactly one sudo invocation for installation." >&2; exit 1; }
