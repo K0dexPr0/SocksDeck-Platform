@@ -12,6 +12,7 @@ import tarfile
 
 MAX_MEMBERS = 100_000
 MAX_UNCOMPRESSED_BYTES = 8 * 1024 * 1024 * 1024
+MAX_COMPRESSED_BYTES = 1024 * 1024 * 1024
 
 
 def validate_archive(
@@ -19,7 +20,10 @@ def validate_archive(
     *,
     max_members: int = MAX_MEMBERS,
     max_uncompressed_bytes: int = MAX_UNCOMPRESSED_BYTES,
+    max_compressed_bytes: int = MAX_COMPRESSED_BYTES,
 ) -> None:
+    if pathlib.Path(archive_path).stat().st_size > max_compressed_bytes:
+        raise ValueError("archive exceeds the compressed size limit")
     seen: dict[str, str] = {}
     total_size = 0
     with tarfile.open(archive_path, "r:gz") as archive:
