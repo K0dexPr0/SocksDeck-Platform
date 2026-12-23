@@ -1,10 +1,10 @@
+# SocksDeck Standalone VPS Installation
+
 ## Resource profiles
 
 - **Lite (default):** 512 MB RAM / 1 vCPU / 10 GB SSD or NVMe. Runs the standalone ADM, PostgreSQL, Caddy and 3proxy SOCKS5/HTTP CONNECT. Xray and sing-box are deferred.
 - **Full:** requires at least 2 GiB available RAM, 2 vCPU and 10 GiB free disk; includes Xray and sing-box.
 - A successful preflight is not a capacity benchmark. Lite is intended for low-concurrency use and must be load-tested on the target VPS before production.
-
-# SocksDeck Standalone VPS Installation
 
 ## Current installer scope
 
@@ -16,7 +16,8 @@ Supported release candidates:
 - Ubuntu 22.04 or 24.04
 - x86_64 or ARM64
 - systemd
-- Minimum preflight: 2 logical CPUs, 2 GiB available memory and 10 GiB free root filesystem space
+- Lite preflight: 1 logical CPU, 480 MiB total RAM, 256 MiB available RAM and 7 GiB free root filesystem space.
+- Full preflight: 2 logical CPUs, 2 GiB available RAM and 10 GiB free root filesystem space.
 
 The installer is intentionally not advertised as supporting Rocky Linux, Alpine, containers, non-systemd hosts or unvalidated releases.
 
