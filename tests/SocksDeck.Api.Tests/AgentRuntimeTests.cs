@@ -104,6 +104,11 @@ internal static class AgentRuntimeTests
             var recoveredJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
             Check(recoveredJournal.Find(journalCommandId) is not null,
                 "unacknowledged command result survives journal reconstruction");
+            recoveredJournal.ScheduleRetry(journalCommandId, 503);
+            var retryEntry = recoveredJournal.Find(journalCommandId);
+            Check(retryEntry is { DeliveryAttempts: 1, LastHttpStatus: 503, NextAttemptAt: not null } &&
+                retryEntry.NextAttemptAt > DateTimeOffset.UtcNow,
+                "transient result delivery failures persist a bounded retry schedule across restarts");
             recoveredJournal.MarkDeadLetter(journalCommandId, 422);
             var deadLetter = recoveredJournal.Find(journalCommandId);
             Check(recoveredJournal.GetPending().Count == 0 && deadLetter is { IsDeadLetter: true, LastHttpStatus: 422, DeadLetteredAt: not null },
