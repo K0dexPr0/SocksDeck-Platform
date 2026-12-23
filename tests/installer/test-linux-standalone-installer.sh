@@ -44,3 +44,4 @@ grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.
 
 grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
 grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+grep -Fq 'ON_ERROR_STOP=1 -1' "$STANDALONE"
