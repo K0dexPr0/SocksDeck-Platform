@@ -20,7 +20,7 @@ fi
 
 PLAN="$(bash "$INSTALL" --domain panel.example.test --dry-run)"
 printf '%s\n' "$PLAN" | grep -q '^plan=install_postgresql=yes$'
-printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-014$'
+printf '%s\n' "$PLAN" | grep -q '^plan=apply_migrations=001-015$'
 printf '%s\n' "$PLAN" | grep -q '^plan=authentication=local_cookie_session$'
 printf '%s\n' "$PLAN" | grep -q '^plan=host_service_executor=yes$'
 printf '%s\n' "$PLAN" | grep -q '^plan=proxy_executor=yes$'
@@ -41,3 +41,6 @@ grep -Fq "grep -qx 'LoadState=loaded'" "$ROOT/deploy/installer/linux/install-sta
 grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$ROOT/deploy/installer/linux/install-standalone.sh"
 grep -Fq 'socksdeck-xray.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
 grep -Fq 'socksdeck-sing-box.service' "$ROOT/deploy/privileged/managed-services.allowlist.example"
+
+grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
+grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
