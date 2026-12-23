@@ -207,6 +207,7 @@ public static class PostgresSchemaReadiness
                 SELECT 1
                   FROM pg_roles AS r
                  WHERE NOT r.rolsuper
+                   AND r.rolname LIKE 'socksdeck_%'
                    AND r.rolname <> 'socksdeck_migrator'
                    AND has_schema_privilege(r.rolname, 'public', 'CREATE')
             )
