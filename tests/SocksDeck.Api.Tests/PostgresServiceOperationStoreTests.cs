@@ -345,17 +345,31 @@ internal static class PostgresServiceOperationStoreTests
         var securityDefinerStatements = securityDefinerSql.Split(
             "-- socksdeck:statement", StringSplitOptions.RemoveEmptyEntries);
         var securityDefinerStatementNumber = 0;
-        foreach (var statement in securityDefinerStatements)
+        await using (var setMigratorRole = connection.CreateCommand())
         {
-            var commandText = statement.Trim();
-            if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
-                continue;
+            setMigratorRole.CommandText = "SET ROLE socksdeck_migrator;";
+            await setMigratorRole.ExecuteNonQueryAsync();
+        }
+        try
+        {
+            foreach (var statement in securityDefinerStatements)
+            {
+                var commandText = statement.Trim();
+                if (string.IsNullOrWhiteSpace(commandText) || commandText.StartsWith("--", StringComparison.Ordinal))
+                    continue;
 
-            securityDefinerStatementNumber++;
-            Console.WriteLine($"Applying PostgreSQL migration 015 statement {securityDefinerStatementNumber}...");
-            await using var securityDefinerCommand = connection.CreateCommand();
-            securityDefinerCommand.CommandText = commandText;
-            await securityDefinerCommand.ExecuteNonQueryAsync();
+                securityDefinerStatementNumber++;
+                Console.WriteLine($"Applying PostgreSQL migration 015 as socksdeck_migrator, statement {securityDefinerStatementNumber}...");
+                await using var securityDefinerCommand = connection.CreateCommand();
+                securityDefinerCommand.CommandText = commandText;
+                await securityDefinerCommand.ExecuteNonQueryAsync();
+            }
+        }
+        finally
+        {
+            await using var resetMigratorRole = connection.CreateCommand();
+            resetMigratorRole.CommandText = "RESET ROLE;";
+            await resetMigratorRole.ExecuteNonQueryAsync();
         }
     }
 
