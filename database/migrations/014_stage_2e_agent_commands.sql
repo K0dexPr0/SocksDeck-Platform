@@ -85,7 +85,7 @@ CREATE OR REPLACE FUNCTION socksdeck_claim_agent_command(
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $claim_agent_command$
 DECLARE
     claimed_id UUID;
@@ -190,7 +190,7 @@ CREATE OR REPLACE FUNCTION socksdeck_record_agent_command_result(
 ) RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $record_agent_command_result$
 DECLARE
     target_tenant UUID;
