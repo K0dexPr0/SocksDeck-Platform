@@ -125,6 +125,8 @@ internal static class AgentRuntimeTests
 
             var capacityKeyStore = new AgentKeyStore(Path.Combine(root, "capacity"));
             var capacityJournal = new SocksDeck.Agent.Runtime.AgentCommandJournal(capacityKeyStore);
+            Check(capacityJournal.CanAcceptNewCommand,
+                "an empty agent command journal permits polling a new command");
             var capacityEntries = Enumerable.Range(0, 256).Select(_ =>
             {
                 var commandId = Guid.NewGuid();
