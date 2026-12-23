@@ -19,6 +19,7 @@ internal static class PostgresServiceOperationStoreTests
         var factory = new TestConnectionFactory(connectionString);
         await ResetDatabaseAsync(factory);
         await VerifyAgentCommandSchemaAsync(factory);
+        await VerifyUpdaterMigrationLedgerAsync(factory);
         await using (var readinessConnection = await factory.OpenConnectionAsync())
         {
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
@@ -67,6 +68,7 @@ internal static class PostgresServiceOperationStoreTests
         await using (var reset = connection.CreateCommand())
         {
             reset.CommandText = """
+                DROP TABLE IF EXISTS public.socksdeck_updater_migrations CASCADE;
                 DROP TABLE IF EXISTS socksdeck_operation_audit CASCADE;
                 DROP TABLE IF EXISTS socksdeck_operation_approvals CASCADE;
                 """;
@@ -80,6 +82,10 @@ internal static class PostgresServiceOperationStoreTests
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_runtime'') THEN
                         CREATE ROLE socksdeck_runtime NOLOGIN;
                     END IF;
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_migrator'') THEN
+                        CREATE ROLE socksdeck_migrator NOLOGIN;
+                    END IF;
+                    GRANT USAGE, CREATE ON SCHEMA public TO socksdeck_migrator;
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''socksdeck_api'') THEN
                         CREATE ROLE socksdeck_api LOGIN;
                     END IF;
@@ -301,6 +307,47 @@ internal static class PostgresServiceOperationStoreTests
             agentCommandsCommand.CommandText = commandText;
             await agentCommandsCommand.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task VerifyUpdaterMigrationLedgerAsync(TestConnectionFactory factory)
+    {
+        await using var connection = await factory.OpenConnectionAsync();
+        await using (var create = connection.CreateCommand())
+        {
+            create.CommandText = """
+                CREATE TABLE IF NOT EXISTS public.socksdeck_updater_migrations (
+                    version VARCHAR(3) PRIMARY KEY CHECK (version ~ '^[0-9]{3}' AND length(version) = 3),
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+                );
+                ALTER TABLE public.socksdeck_updater_migrations OWNER TO socksdeck_migrator;
+                REVOKE ALL ON TABLE public.socksdeck_updater_migrations FROM PUBLIC, socksdeck_runtime, socksdeck_api, socksdeck_agent_authenticator;
+                GRANT SELECT, INSERT ON TABLE public.socksdeck_updater_migrations TO socksdeck_migrator;
+                """;
+            await create.ExecuteNonQueryAsync();
+        }
+
+        await using var verify = connection.CreateCommand();
+        verify.CommandText = """
+            SELECT pg_get_userbyid(c.relowner) = 'socksdeck_migrator',
+                   has_table_privilege('socksdeck_migrator', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   has_table_privilege('socksdeck_migrator', 'public.socksdeck_updater_migrations', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'UPDATE'),
+                   NOT has_table_privilege('socksdeck_runtime', 'public.socksdeck_updater_migrations', 'DELETE'),
+                   NOT has_table_privilege('socksdeck_api', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   NOT has_table_privilege('socksdeck_api', 'public.socksdeck_updater_migrations', 'INSERT'),
+                   NOT has_table_privilege('socksdeck_agent_authenticator', 'public.socksdeck_updater_migrations', 'SELECT'),
+                   NOT has_table_privilege('socksdeck_agent_authenticator', 'public.socksdeck_updater_migrations', 'INSERT')
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'socksdeck_updater_migrations'
+            """;
+        await using var reader = await verify.ExecuteReaderAsync();
+        Check(await reader.ReadAsync(), "PostgreSQL creates the updater migration ledger");
+        for (var index = 0; index < 11; index++)
+            Check(reader.GetBoolean(index), $"Updater migration ledger privilege boundary {index + 1}");
+        Check(!await reader.ReadAsync(), "PostgreSQL has a single updater migration ledger");
     }
 
     private static async Task VerifyAgentCommandSchemaAsync(TestConnectionFactory factory)
