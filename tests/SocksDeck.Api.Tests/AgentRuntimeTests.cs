@@ -73,7 +73,7 @@ internal static class AgentRuntimeTests
                 "agent command poll signature verifies with the enrolled public key");
             CryptographicOperations.ZeroMemory(pollSignature);
 
-            var resultBody = Encoding.UTF8.GetBytes("{\\"commandId\\":\\"00000000-0000-0000-0000-000000000001\\"}");
+            var resultBody = Encoding.UTF8.GetBytes("""{"commandId":"00000000-0000-0000-0000-000000000001"}""");
             var resultSigned = AgentRequestSigner.CreateCommandResult(loadedKey, nodeId, resultBody);
             var resultTimestamp = long.Parse(resultSigned.Timestamp, System.Globalization.CultureInfo.InvariantCulture);
             var resultHash = AgentRequestSigner.EncodeBase64Url(SHA256.HashData(resultBody));
@@ -92,7 +92,7 @@ internal static class AgentRuntimeTests
 
             var journal = new SocksDeck.Agent.Runtime.AgentCommandJournal(keyStore);
             var journalCommandId = Guid.NewGuid();
-            var journalPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes("{\\"status\\":\\"ok\\"}"));
+            var journalPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes("""{"status":"ok"}"""));
             var journalEntry = new SocksDeck.Agent.Runtime.PendingAgentCommandResult(
                 journalCommandId, new string('A', 43), journalPayload, DateTimeOffset.UtcNow);
             journal.Store(journalEntry);
