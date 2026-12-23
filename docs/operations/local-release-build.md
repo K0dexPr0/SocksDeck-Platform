@@ -8,7 +8,7 @@ SocksDeck can be built and packaged without GitHub Actions. The supported mainta
 - .NET SDK 10.
 - Python 3.
 - Git, when publishing a GitHub Release.
-- GitHub CLI (gh) authenticated to K0dexPr0/SocksDeck-Platform, only when publishing a release.
+- GitHub CLI (gh) authenticated with write access to K0dexPr0/SocksDeck-Platform, only when publishing a release.
 
 The build cross-publishes self-contained binaries for Linux x64/ARM64 and Windows x64/ARM64 agents, plus Linux x64/ARM64 control-plane packages. Python's standard-library tar writer explicitly sets Linux executable modes so packages produced on Windows remain installable on Linux.
 
