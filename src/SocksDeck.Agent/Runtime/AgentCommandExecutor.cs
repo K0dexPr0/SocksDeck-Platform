@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using SocksDeck.Agent.Inventory;
 using SocksDeck.Agent.Security;
 
