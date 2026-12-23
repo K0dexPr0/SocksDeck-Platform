@@ -96,7 +96,7 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
         }
         catch (JsonException)
         {
-            return false;
+            return AgentCommandResultOutcome.InvalidRequest;
         }
 
         if (result is null || result.CommandId == Guid.Empty ||
@@ -106,12 +106,12 @@ public sealed class AgentCommandService(ISocksDeckDbConnectionFactory connection
             result.Result.ValueKind != JsonValueKind.Object ||
             Encoding.UTF8.GetByteCount(result.Result.GetRawText()) > MaximumResultBytes ||
             !IsSafeResultObject(result.Result))
-            return false;
+            return AgentCommandResultOutcome.InvalidRequest;
 
         var bodyHash = EncodeBase64Url(SHA256.HashData(payload.Span));
         if (!await VerifyNodeSignatureAsync(nodeId, timestamp, headers.Nonce, bodyHash,
                 ResultMethod, ResultPath, signatureBytes, cancellationToken))
-            return false;
+            return AgentCommandResultOutcome.InvalidRequest;
 
         await using var connection = await connections.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
