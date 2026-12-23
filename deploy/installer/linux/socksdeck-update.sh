@@ -93,15 +93,18 @@ SCHEMA_VERSION="$(cat "$STATE/schema-version" 2>/dev/null || printf '013')"
 mapfile -t MIGRATIONS < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | sort)
 (("${#MIGRATIONS[@]}" > 0)) || fail "El paquete no contiene migraciones SQL."
 EXPECTED_NEXT=$((10#$SCHEMA_VERSION + 1))
+CURRENT_MIGRATION_PRESENT=0
 for migration in "${MIGRATIONS[@]}"; do
   number="${migration%%_*}"
   [[ "$number" =~ ^[0-9]{3}$ ]] || fail "Nombre de migración inválido: $migration"
   (( 10#$number > 0 )) || fail "Número de migración inválido: $migration"
+  (( 10#$number == 10#$SCHEMA_VERSION )) && CURRENT_MIGRATION_PRESENT=1
   if (( 10#$number > 10#$SCHEMA_VERSION )); then
     (( 10#$number == EXPECTED_NEXT )) || fail "Cadena de migraciones incompleta: se esperaba $(printf '%03d' "$EXPECTED_NEXT") y se encontró $number. PostgreSQL no ha sido modificado."
     EXPECTED_NEXT=$((EXPECTED_NEXT + 1))
   fi
 done
+(( CURRENT_MIGRATION_PRESENT == 1 )) || fail "El paquete no contiene la migración base $SCHEMA_VERSION; se rechaza una actualización con esquema desconocido."
 LATEST_MIGRATION="$SCHEMA_VERSION"
 for migration in "${MIGRATIONS[@]}"; do
   number="${migration%%_*}"
