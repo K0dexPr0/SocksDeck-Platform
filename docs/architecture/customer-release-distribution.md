@@ -55,7 +55,7 @@ The bootstrap and ADM updater also validate the complete tar member list before 
 ## Key custody and rotation
 
 - Generate the Ed25519 signing key outside the source repository and outside customer VPS instances.
-- On Windows, generate a maintainer key pair with `pwsh -File tools/release/New-ReleaseSigningKey.ps1 -OutputDirectory E:\\SocksDeckSigning`. The script requires OpenSSL, prompts for an encrypted private-key passphrase, restricts the private-key ACL to the current Windows identity, and refuses output directories inside the repository.
+- On Windows, generate a maintainer key pair with `pwsh -File tools/release/New-ReleaseSigningKey.ps1 -OutputDirectory E:\SocksDeckSigning`. The script requires OpenSSL, prompts for an encrypted private-key passphrase, restricts the private-key ACL to the current Windows identity, and refuses output directories inside the repository.
 - Share only `socksdeck-release-ed25519-public.pub` and its SHA-256 fingerprint for pinning. Never upload or paste the private `.pem` file or its passphrase.
 - The local release builder accepts `-SigningKeyPath` and signs the generated `SHA256SUMS.txt` using Ed25519, then verifies the signature locally and exports the public key/fingerprint. This prepares a detached signature but does **not** make the current bootstrap/updater trust it yet; client-side pinned-key verification remains a release blocker.
 - Keep the private key offline or in a dedicated signing device/service with access limited to release maintainers. Never put it in Git, a release asset, the VPS, the agent package or a shared environment file.
