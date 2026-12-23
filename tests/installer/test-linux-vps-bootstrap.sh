@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 BOOTSTRAP="$ROOT/install-vps.sh"
+TEST_BOOTSTRAP=""
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/fixture/payload/deploy/installer/linux"
@@ -31,11 +32,17 @@ case "$url" in
     name="${url##*/}"
     if [[ "$name" == "SHA256SUMS.txt" && "${GH_BAD_CHECKSUM:-0}" == 1 ]]; then
       printf '%s  %s\n' "$(printf '0%.0s' {1..64})" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$output"
+      openssl pkeyutl -sign -rawin -inkey "$SOCKSDECK_FIXTURE/test-private.pem" -in "$output" -out "$SOCKSDECK_FIXTURE/SHA256SUMS.txt.sig"
     elif [[ "$name" == "SHA256SUMS.txt" && "${GH_BAD_ARCHIVE:-0}" == 1 ]]; then
       hash="$(sha256sum "$SOCKSDECK_FIXTURE/unsafe.tar.gz" | awk '{print $1}')"
       printf '%s  %s\n' "$hash" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$output"
+      openssl pkeyutl -sign -rawin -inkey "$SOCKSDECK_FIXTURE/test-private.pem" -in "$output" -out "$SOCKSDECK_FIXTURE/SHA256SUMS.txt.sig"
     elif [[ "$name" == "SocksDeck-ControlPlane-linux-x64.tar.gz" && "${GH_BAD_ARCHIVE:-0}" == 1 ]]; then
       cp "$SOCKSDECK_FIXTURE/unsafe.tar.gz" "$output"
+    elif [[ "$name" == "SHA256SUMS.txt.sig" && "${GH_BAD_SIGNATURE:-0}" == 1 ]]; then
+      printf 'invalid-signature' > "$output"
+    elif [[ "$name" == "SocksDeck-Release-Public-Key.pub" && "${GH_BAD_KEY:-0}" == 1 ]]; then
+      cp "$SOCKSDECK_FIXTURE/bad-public.pub" "$output"
     else
       cp "$SOCKSDECK_FIXTURE/$name" "$output"
     fi
@@ -59,6 +66,15 @@ INSTALLER
 tar -czf "$SOCKSDECK_FIXTURE/SocksDeck-ControlPlane-linux-x64.tar.gz" -C "$SOCKSDECK_FIXTURE/payload" .
 hash="$(sha256sum "$SOCKSDECK_FIXTURE/SocksDeck-ControlPlane-linux-x64.tar.gz" | awk '{print $1}')"
 printf '%s  %s\n' "$hash" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$SOCKSDECK_FIXTURE/SHA256SUMS.txt"
+openssl genpkey -algorithm ED25519 -out "$SOCKSDECK_FIXTURE/test-private.pem"
+openssl pkey -in "$SOCKSDECK_FIXTURE/test-private.pem" -pubout -out "$SOCKSDECK_FIXTURE/SocksDeck-Release-Public-Key.pub"
+openssl genpkey -algorithm ED25519 -out "$SOCKSDECK_FIXTURE/bad-private.pem"
+openssl pkey -in "$SOCKSDECK_FIXTURE/bad-private.pem" -pubout -out "$SOCKSDECK_FIXTURE/bad-public.pub"
+fingerprint="$(sha256sum "$SOCKSDECK_FIXTURE/SocksDeck-Release-Public-Key.pub" | awk '{print $1}')"
+openssl pkeyutl -sign -rawin -inkey "$SOCKSDECK_FIXTURE/test-private.pem" -in "$SOCKSDECK_FIXTURE/SHA256SUMS.txt" -out "$SOCKSDECK_FIXTURE/SHA256SUMS.txt.sig"
+TEST_BOOTSTRAP="$TMP/install-vps.sh"
+sed "s/__PIN_RELEASE_KEY_SHA256__/$fingerprint/" "$BOOTSTRAP" > "$TEST_BOOTSTRAP"
+BOOTSTRAP="$TEST_BOOTSTRAP"
 
 python3 - "$SOCKSDECK_FIXTURE/release.json" <<'PY'
 import json,sys
@@ -68,7 +84,9 @@ release={
   "tag_name":tag,"draft":False,"prerelease":False,
   "assets":[
     {"name":"SocksDeck-ControlPlane-linux-x64.tar.gz","browser_download_url":base+"SocksDeck-ControlPlane-linux-x64.tar.gz"},
-    {"name":"SHA256SUMS.txt","browser_download_url":base+"SHA256SUMS.txt"}
+    {"name":"SHA256SUMS.txt","browser_download_url":base+"SHA256SUMS.txt"},
+    {"name":"SHA256SUMS.txt.sig","browser_download_url":base+"SHA256SUMS.txt.sig"},
+    {"name":"SocksDeck-Release-Public-Key.pub","browser_download_url":base+"SocksDeck-Release-Public-Key.pub"}
   ]
 }
 with open(sys.argv[1],"w",encoding="utf-8") as stream: json.dump(release,stream)
@@ -152,5 +170,17 @@ if GH_BAD_ARCHIVE=1 bash "$BOOTSTRAP" --domain panel.example.test >/dev/null 2>&
 fi
 [[ ! -e "$SOCKSDECK_TEST_LOG" ]] || { echo "Installer ran after unsafe archive rejection failed." >&2; exit 1; }
 [[ "$(wc -l < "$SOCKSDECK_SUDO_LOG")" -eq 1 ]] || { echo "Unsafe archive reached sudo unexpectedly." >&2; exit 1; }
+
+rm -f "$SOCKSDECK_TEST_LOG"
+if GH_BAD_SIGNATURE=1 bash "$BOOTSTRAP" --domain panel.example.test >/dev/null 2>&1; then
+  echo "VPS bootstrap accepted an invalid Ed25519 signature." >&2
+  exit 1
+fi
+[[ ! -e "$SOCKSDECK_TEST_LOG" ]] || { echo "Installer ran after signature rejection failed." >&2; exit 1; }
+if GH_BAD_KEY=1 bash "$BOOTSTRAP" --domain panel.example.test >/dev/null 2>&1; then
+  echo "VPS bootstrap accepted a release key with the wrong pinned fingerprint." >&2
+  exit 1
+fi
+[[ ! -e "$SOCKSDECK_TEST_LOG" ]] || { echo "Installer ran after key fingerprint rejection failed." >&2; exit 1; }
 
 echo "SocksDeck public VPS bootstrap contract tests passed."
