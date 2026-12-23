@@ -129,7 +129,7 @@ jobs:
   publish-stable-release:
     name: Publish stable VPS ADM release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [publish-control-plane]
+    needs: [publish-agent, publish-control-plane]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,7 +138,7 @@ jobs:
       - name: Download Linux control-plane packages
         uses: actions/download-artifact@v4
         with:
-          pattern: SocksDeck-ControlPlane-linux-*
+          pattern: SocksDeck-*
           path: ./release-assets
           merge-multiple: true
       - name: Build release checksum manifest
@@ -147,14 +147,16 @@ jobs:
           set -euo pipefail
           cd release-assets
           compgen -G 'SocksDeck-ControlPlane-linux-*.tar.gz' >/dev/null
-          sha256sum SocksDeck-ControlPlane-linux-*.tar.gz > SHA256SUMS.txt
+          compgen -G 'SocksDeck-Agent-linux-*.tar.gz' >/dev/null
+          compgen -G 'SocksDeck-Agent-win-*.zip' >/dev/null
+          sha256sum SocksDeck-ControlPlane-linux-*.tar.gz SocksDeck-Agent-linux-*.tar.gz SocksDeck-Agent-win-*.zip > SHA256SUMS.txt
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "${GITHUB_REF_NAME}" release-assets/SocksDeck-ControlPlane-linux-*.tar.gz release-assets/SHA256SUMS.txt \
+          gh release create "${GITHUB_REF_NAME}" release-assets/SocksDeck-* release-assets/SHA256SUMS.txt \
             --repo "${GITHUB_REPOSITORY}" \
             --title "SocksDeck VPS ADM ${GITHUB_REF_NAME}" \
             --generate-notes
