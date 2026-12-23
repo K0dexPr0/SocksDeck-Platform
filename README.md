@@ -285,6 +285,8 @@ The project license will be chosen after reviewing the licensing terms of the le
 
 > **Release gate:** Run this procedure only after the bootstrap has been merged into `main`, a stable `vX.Y.Z` GitHub Release has been published, and the clean-install checks have passed. The installer consumes stable releases only; it does not install from a development branch. The commands below deliberately fetch the bootstrap from `main`, not from this feature branch.
 
+Bootstrap source: [`install-vps.sh`](install-vps.sh).
+
 ### What the installer deploys
 
 The standalone VPS installation provisions the SocksDeck API and web panel, PostgreSQL, Caddy HTTPS ingress, 3proxy (SOCKS5 and HTTP CONNECT), Xray-core and sing-box, local authentication, the host/proxy management services, and the ADM updater/menu. It supports Debian 12/13 and Ubuntu 22.04/24.04/26.04 on x86_64 and ARM64 **as installer candidates**; each OS/architecture combination remains subject to release validation. It requires systemd, at least 2 available CPU cores, 2 GB available RAM and 10 GB available root-disk space. The installer refuses to overwrite detected existing SocksDeck, PostgreSQL, Caddy, or 3proxy installations and does not change firewall rules.
