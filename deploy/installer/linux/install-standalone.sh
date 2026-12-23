@@ -80,13 +80,20 @@ case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debia
 
 RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128 tcp:8443 tcp:8388 udp:8388)" || fail "required_port_conflict_or_inventory_error" 2
+PORTS=(tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)
+if [[ "$PROFILE" == "full" ]]; then PORTS+=(tcp:8443 tcp:8388 udp:8388); fi
+PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || fail "required_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-015\n'
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
-  printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
+  printf 'plan=profile=%s\\nplan=install_postgresql=yes\\nplan=install_caddy=yes\\nplan=apply_migrations=001-015\\n' "$PROFILE"
+  printf 'plan=configure_local_auth=yes\\nplan=authentication=local_cookie_session\\nplan=host_service_executor=yes\\nplan=proxy_executor=yes\\nplan=install_3proxy=yes\\nplan=install_api_panel=yes\\nplan=https=https://%s\\n' "$DOMAIN"
+  if [[ "$PROFILE" == "full" ]]; then
+    printf 'plan=install_xray_core=yes\\nplan=install_sing_box=yes\\nplan=protocol_config_manager=yes\\nplan=xray_vless_port=8443\\nplan=sing_box_shadowsocks_port=8388\\n'
+  else
+    printf 'plan=install_xray_core=no\\nplan=install_sing_box=no\\nplan=protocol_config_manager=no\\n'
+  fi
+  printf 'plan=start_api=yes\\nplan=start_socks5_port=1080\\nplan=start_http_connect_port=3128\\nplan=change_firewall=no\\nplan=deploy_to_external_vps=no\\n'
   exit 0
 fi
 
@@ -366,6 +373,15 @@ bash "$SCRIPT_DIR/install-control-plane.sh" \
   --payload "$ROOT_DIR" \
   --env-file "$TEMP_DIR/control-plane.env" \
   --postgres-root-cert "$TEMP_DIR/postgres-ca.crt"
+if [[ "$PROFILE" == "lite" ]]; then
+  install -d -o root -g root -m 0755 /etc/systemd/system/socksdeck-api.service.d
+  cat > /etc/systemd/system/socksdeck-api.service.d/10-lite-memory.conf <<'EOF'
+[Service]
+Environment=DOTNET_gcServer=0
+Environment=DOTNET_GCConserveMemory=9
+EOF
+  chmod 0644 /etc/systemd/system/socksdeck-api.service.d/10-lite-memory.conf
+fi
 
 # Install the root-owned, per-request executor. It accepts only JSON operations
 # for the root-owned allowlist and invokes fixed systemctl argument vectors.
@@ -516,6 +532,8 @@ curl --fail --silent --max-time 5 http://127.0.0.1:5080/health/ready >/dev/null 
 }
 systemctl enable --now caddy
 systemctl reload caddy
+apt-get clean
+rm -rf /var/lib/apt/lists/*
 
 # Install the root-owned ADM menu and verified release updater.
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbin/socksdeck-update
