@@ -2,7 +2,7 @@
 
 > **Canal de desarrollo / beta privada.** Este procedimiento construye un paquete desde la rama de desarrollo actual. No es una release estable ni una certificación de producción. Instálalo primero en una VPS limpia y desechable.
 
-Este es el camino corto para tener una primera instalación utilizable de SocksDeck en una sola VPS. No requiere GitHub Actions, una release pública ni hacer público el repositorio.
+Este es el camino corto para tener una primera instalación utilizable de SocksDeck en una sola VPS. No requiere GitHub Actions ni publicar una release: el paquete se construye localmente desde el código fuente público y se transfiere a la VPS.
 
 ## Qué tendrás al terminar
 
@@ -24,7 +24,7 @@ El perfil Full instala todos los motores. Las comprobaciones de RAM, CPU y disco
 - PowerShell 5.1 o PowerShell 7.
 - .NET SDK 10.
 - Python 3.
-- Acceso de lectura al repositorio privado.
+- Acceso de lectura al repositorio público (no se necesita autenticación de GitHub).
 
 ### VPS de destino
 
