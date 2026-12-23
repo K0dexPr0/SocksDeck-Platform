@@ -60,7 +60,7 @@ function Get-BuildProvenance {
 }
 
 function Write-BuildProvenance([string]$Destination) {
-    $Lines = Get-BuildProvenance().GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
+    $Lines = (Get-BuildProvenance).GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
     $Lines | Set-Content -LiteralPath (Join-Path $Destination 'BUILD-INFO.txt') -Encoding ASCII
 }
 
@@ -204,7 +204,7 @@ if ($PythonVersion -notmatch '^Python 3\.') {
 New-Item -ItemType Directory -Path $OutputDirectory,$WorkRoot -Force | Out-Null
 $ManifestPath = Join-Path $OutputDirectory 'SHA256SUMS.txt'
 $ExistingPackages = @(Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'SocksDeck-*' -ErrorAction SilentlyContinue)
-if ($ExistingPackages.Count -gt 0 -or (Test-Path -LiteralPath $ManifestPath)) {
+if ($ExistingPackages.Count -gt 0 -or (Test-Path -LiteralPath $ManifestPath) -or (Test-Path -LiteralPath (Join-Path $OutputDirectory 'BUILD-INFO.txt'))) {
     throw "Output directory already contains release artifacts. Choose a clean directory: $OutputDirectory"
 }
 
