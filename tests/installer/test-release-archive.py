@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="socksdeck-archive-test-") as directory:
         ("file-parent-first.tar.gz", [("package", "file", 1), ("package/child", "file", 1)], False, {}),
         ("file-parent-last.tar.gz", [("package/child", "file", 1), ("package", "file", 1)], False, {}),
         ("oversized.tar.gz", [("large.bin", "file", 5)], False, {"max_uncompressed_bytes": 4}),
+        ("compressed-limit.tar.gz", [("small.bin", "file", 1)], False, {"max_compressed_bytes": 1}),
         ("too-many.tar.gz", [("one", "file", 1), ("two", "file", 1)], False, {"max_members": 1}),
     ]
     for name, entries, expected, limits in cases:
