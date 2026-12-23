@@ -231,7 +231,7 @@ foreach ($Runtime in @('win-x64','win-arm64')) {
         throw "Published Windows agent binary is missing for $Runtime."
     }
     Copy-AgentWindowsSupport $AgentRoot
-    Write-BuildProvenance $AgentRoot
+    Write-BuildProvenance $AgentRoot $BuildProvenance
     $Name = "SocksDeck-Agent-$Runtime.zip"
     New-WindowsArchive $AgentRoot $Name
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
