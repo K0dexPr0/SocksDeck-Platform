@@ -211,13 +211,19 @@ ALTER TABLE public.socksdeck_updater_migrations OWNER TO socksdeck_migrator;
 REVOKE ALL ON TABLE public.socksdeck_updater_migrations FROM PUBLIC, socksdeck_runtime, socksdeck_api, socksdeck_agent_authenticator;
 GRANT SELECT, INSERT ON TABLE public.socksdeck_updater_migrations TO socksdeck_migrator;
 SQL
-DB_SCHEMA_VERSION="$(runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -Atqc "SELECT COALESCE(MAX(version), '') FROM public.socksdeck_updater_migrations;")" || fail "No se pudo leer el registro de migraciones de PostgreSQL."
-if [[ -z "$DB_SCHEMA_VERSION" ]]; then
+DB_LEDGER_STATE="$(runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -Atqc "SELECT COALESCE(MIN(version), '-') || ' ' || COALESCE(MAX(version), '-') || ' ' || COUNT(*)::text FROM public.socksdeck_updater_migrations;")" || fail "No se pudo leer el registro de migraciones de PostgreSQL."
+read -r DB_LEDGER_MIN DB_SCHEMA_VERSION DB_LEDGER_COUNT <<< "$DB_LEDGER_STATE"
+[[ "$DB_LEDGER_COUNT" =~ ^[0-9]+$ ]] || fail "El registro de migraciones de PostgreSQL contiene un contador inválido."
+if [[ "$DB_LEDGER_COUNT" == "0" ]]; then
+  [[ "$DB_LEDGER_MIN" == "-" && "$DB_SCHEMA_VERSION" == "-" ]] || fail "El registro de migraciones vacío tiene metadatos inconsistentes."
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
     -c "INSERT INTO public.socksdeck_updater_migrations(version) VALUES ('$SCHEMA_VERSION')" || fail "No se pudo inicializar el registro de migraciones con el esquema instalado."
+  DB_LEDGER_MIN="$SCHEMA_VERSION"
   DB_SCHEMA_VERSION="$SCHEMA_VERSION"
+  DB_LEDGER_COUNT=1
 fi
-[[ "$DB_SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "El registro de migraciones de PostgreSQL contiene una versión inválida."
+[[ "$DB_LEDGER_MIN" =~ ^[0-9]{3}$ && "$DB_SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "El registro de migraciones de PostgreSQL contiene una versión inválida."
+(( 10#$DB_SCHEMA_VERSION - 10#$DB_LEDGER_MIN + 1 == DB_LEDGER_COUNT )) || fail "El registro de migraciones de PostgreSQL contiene saltos; se requiere reconciliación manual."
 if (( 10#$DB_SCHEMA_VERSION < 10#$SCHEMA_VERSION )); then
   fail "El marcador local ($SCHEMA_VERSION) está por delante del registro PostgreSQL ($DB_SCHEMA_VERSION); se requiere reconciliación manual."
 fi
