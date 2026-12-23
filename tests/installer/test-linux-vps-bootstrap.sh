@@ -31,6 +31,9 @@ case "$url" in
     name="${url##*/}"
     if [[ "$name" == "SHA256SUMS.txt" && "${GH_BAD_CHECKSUM:-0}" == 1 ]]; then
       printf '%s  %s\n' "$(printf '0%.0s' {1..64})" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$output"
+    elif [[ "$name" == "SHA256SUMS.txt" && "${GH_BAD_ARCHIVE:-0}" == 1 ]]; then
+      hash="$(sha256sum "$SOCKSDECK_FIXTURE/unsafe.tar.gz" | awk '{print $1}')"
+      printf '%s  %s\n' "$hash" "SocksDeck-ControlPlane-linux-x64.tar.gz" > "$output"
     elif [[ "$name" == "SocksDeck-ControlPlane-linux-x64.tar.gz" && "${GH_BAD_ARCHIVE:-0}" == 1 ]]; then
       cp "$SOCKSDECK_FIXTURE/unsafe.tar.gz" "$output"
     else
