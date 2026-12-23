@@ -22,7 +22,7 @@ RETURNS TABLE (public_key_spki BYTEA, node_status VARCHAR(16))
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $agent_identity$
     SELECT n.agent_public_key_spki, n.status
       FROM public.socksdeck_nodes AS n
@@ -39,7 +39,7 @@ CREATE OR REPLACE FUNCTION socksdeck_record_agent_heartbeat(
 ) RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $agent_heartbeat$
 DECLARE
     inserted_rows INTEGER;

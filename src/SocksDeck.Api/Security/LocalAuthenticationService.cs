@@ -298,7 +298,7 @@ public sealed class LocalAuthenticationService(
 }
 
 public sealed class LocalOwnerBootstrapCompletedException()
-    : Exception("The local owner bootstrap has already been completed.");
+    : Exception("The local owner bootstrap has already been completed.") { }
 
 public sealed class LocalOwnerBootstrapConflictException()
-    : Exception("The local owner bootstrap conflicts with an existing account or tenant.");
+    : Exception("The local owner bootstrap conflicts with an existing account or tenant.") { }

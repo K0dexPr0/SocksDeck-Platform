@@ -118,6 +118,29 @@
           </div>
         </section>
 
+        <section id="agent-commands-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Comandos remotos</h2>
+              <p id="agent-command-node-label" class="muted">Selecciona un nodo para consultar su historial.</p>
+            </div>
+            <button id="agent-commands-refresh" class="button button-secondary" type="button">Actualizar historial</button>
+          </div>
+          <div id="agent-command-actions" class="row-actions hidden">
+            <button id="agent-command-health" class="button button-secondary" type="button">Salud del equipo</button>
+            <button id="agent-command-services" class="button button-secondary" type="button">Servicios activos</button>
+            <button id="agent-command-version" class="button button-secondary" type="button">Versión del agente</button>
+          </div>
+          <p id="agent-command-note" class="fine-print">Solo se permiten consultas de lectura. No se ejecutan comandos de shell ni PowerShell.</p>
+          <div id="agent-command-history-empty" class="empty-state hidden">Este nodo todavía no tiene comandos registrados.</div>
+          <div class="table-wrap">
+            <table id="agent-command-history-table">
+              <thead><tr><th>Fecha</th><th>Operación</th><th>Estado</th><th>Resultado</th><th>Vencimiento</th></tr></thead>
+              <tbody id="agent-command-history-body"></tbody>
+            </table>
+          </div>
+        </section>
+
         <section id="enrollment-card" class="content-card enrollment-card hidden">
           <div class="section-heading">
             <div>
@@ -148,6 +171,137 @@
             <button id="copy-token-button" class="button button-secondary" type="button">Copiar token</button>
           </div>
         </section>
+        <section id="host-services-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Servicios del VPS</h2>
+              <p class="muted">Control limitado a servicios incluidos en la lista segura del administrador.</p>
+            </div>
+            <button id="host-services-refresh" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="host-services-error" class="notice notice-error hidden" role="alert"></div>
+          <div id="host-services-empty" class="empty-state hidden">
+            <h3>No hay servicios administrables</h3>
+            <p>La lista segura del servidor no contiene servicios válidos.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="host-services-table">
+              <thead><tr><th>Servicio</th><th>Estado</th><th>Arranque</th><th>Acciones</th></tr></thead>
+              <tbody id="host-services-body"></tbody>
+            </table>
+          </div>
+          <div class="section-heading audit-heading">
+            <div>
+              <h3>Auditoría reciente</h3>
+              <p class="muted">Registro append-only de operaciones privilegiadas.</p>
+            </div>
+          </div>
+          <div id="host-services-audit-empty" class="empty-state hidden">No hay operaciones registradas.</div>
+          <div class="table-wrap">
+            <table id="host-services-audit-table">
+              <thead><tr><th>Fecha</th><th>Operación</th><th>Servicio</th><th>Resultado</th><th>Motivo</th></tr></thead>
+              <tbody id="host-services-audit-body"></tbody>
+            </table>
+          </div>
+        </section>
+        <section id="proxy-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Proxies · 3proxy</h2>
+              <p class="muted">SOCKS5 y HTTP CONNECT con autenticación individual por cliente.</p>
+            </div>
+            <button id="proxy-refresh" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="proxy-error" class="notice notice-error hidden" role="alert"></div>
+          <div id="proxy-status" class="notice">Consultando estado del motor...</div>
+          <p id="proxy-endpoints" class="muted"></p>
+          <p class="fine-print">Puertos TCP 1080 y 3128. SocksDeck no modifica el firewall: permite esos puertos en el firewall del VPS/proveedor antes de conectar clientes.</p>
+          <form id="proxy-user-form" class="enrollment-form">
+            <div class="field">
+              <label for="proxy-username">Usuario</label>
+              <input id="proxy-username" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,31}" placeholder="cliente01" required>
+            </div>
+            <div class="field">
+              <label for="proxy-password">Contraseña (16–128 caracteres)</label>
+              <input id="proxy-password" type="password" minlength="16" maxlength="128" autocomplete="new-password" required>
+            </div>
+            <div class="field">
+              <label for="proxy-expires">Vencimiento (opcional)</label>
+              <input id="proxy-expires" type="datetime-local">
+            </div>
+            <button id="proxy-create" class="button button-primary" type="submit">Crear usuario proxy</button>
+          </form>
+          <div class="table-wrap">
+            <table id="proxy-users-table">
+              <thead><tr><th>Usuario</th><th>Credencial SOCKS/HTTP</th><th>Estado</th><th>Vencimiento</th><th>Acciones</th></tr></thead>
+              <tbody id="proxy-users-body"></tbody>
+            </table>
+          </div>
+          <div id="proxy-users-empty" class="empty-state hidden">
+            <h3>No hay usuarios proxy</h3>
+            <p>Crea el primer usuario para habilitar el acceso autenticado.</p>
+          </div>
+        </section>
+        <section id="protocols-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Protocolos avanzados</h2>
+              <p class="muted">Xray VLESS + REALITY y sing-box Shadowsocks 2022.</p>
+            </div>
+            <button id="protocols-refresh" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="protocols-error" class="notice notice-error hidden" role="alert"></div>
+          <div class="grid-two">
+            <div class="sub-card">
+              <h3>Xray · VLESS + REALITY</h3>
+              <p id="xray-engine-status" class="muted">Consultando servicio...</p>
+              <form id="xray-client-form" class="enrollment-form">
+                <div class="field">
+                  <label for="xray-client-name">Nombre del cliente</label>
+                  <input id="xray-client-name" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,47}" placeholder="cliente01" required>
+                </div>
+                <div class="field">
+                  <label for="xray-client-expires">Vencimiento (opcional)</label>
+                  <input id="xray-client-expires" type="datetime-local">
+                </div>
+                <button id="xray-client-create" class="button button-primary" type="submit">Crear acceso VLESS</button>
+              </form>
+            </div>
+            <div class="sub-card">
+              <h3>sing-box · Shadowsocks 2022</h3>
+              <p id="singbox-engine-status" class="muted">Consultando servicio...</p>
+              <form id="singbox-client-form" class="enrollment-form">
+                <div class="field">
+                  <label for="singbox-client-name">Nombre del cliente</label>
+                  <input id="singbox-client-name" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,47}" placeholder="cliente01" required>
+                </div>
+                <div class="field">
+                  <label for="singbox-client-expires">Vencimiento (opcional)</label>
+                  <input id="singbox-client-expires" type="datetime-local">
+                </div>
+                <button id="singbox-client-create" class="button button-primary" type="submit">Crear acceso Shadowsocks</button>
+              </form>
+            </div>
+          </div>
+          <div id="protocol-share-result" class="notice hidden">
+            <div class="section-heading">
+              <strong>Enlace de conexión</strong>
+              <button id="protocol-share-copy" class="button button-small button-secondary" type="button">Copiar enlace</button>
+            </div>
+            <textarea id="protocol-share-link" rows="3" readonly></textarea>
+            <p class="fine-print">Este enlace contiene credenciales de acceso. Compártelo únicamente con el usuario autorizado.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="protocol-clients-table">
+              <thead><tr><th>Motor / protocolo</th><th>Cliente</th><th>Estado</th><th>Vencimiento</th><th>Acciones</th></tr></thead>
+              <tbody id="protocol-clients-body"></tbody>
+            </table>
+          </div>
+          <div id="protocol-clients-empty" class="empty-state hidden">
+            <h3>No hay clientes de protocolos avanzados</h3>
+            <p>Crea un acceso VLESS o Shadowsocks para comenzar.</p>
+          </div>
+        </section>
         <p class="footer-note">SocksDeck Control Plane · El plano de control no transporta el tráfico de los proxies.</p>
       </section>
     </main>
@@ -161,6 +315,10 @@
         <p id="reason-description" class="muted">Escribe el motivo que quedará registrado en la auditoría.</p>
       </div>
       <label for="reason-input">Motivo</label>
+      <div id="host-service-confirmation-field" class="field hidden">
+        <label for="host-service-confirmation">Confirmación adicional: escribe CONFIRM</label>
+        <input id="host-service-confirmation" autocomplete="off" maxlength="16" placeholder="CONFIRM">
+      </div>
       <textarea id="reason-input" rows="3" maxlength="500" required placeholder="Describe brevemente el motivo..."></textarea>
       <div class="dialog-actions">
         <button id="cancel-reason-button" class="button button-quiet" type="button">Cancelar</button>

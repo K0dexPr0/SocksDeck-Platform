@@ -93,7 +93,7 @@ CREATE FUNCTION public.socksdeck_bootstrap_local_owner(
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
     v_installation_id UUID;
@@ -195,7 +195,7 @@ CREATE FUNCTION public.socksdeck_get_local_account_for_login(
 )
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT a.account_id, a.password_hash, a.security_stamp, a.is_enabled,
            a.lockout_end_at, i.issuer, i.subject
@@ -227,7 +227,7 @@ CREATE FUNCTION public.socksdeck_validate_local_session(
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT EXISTS (
         SELECT 1

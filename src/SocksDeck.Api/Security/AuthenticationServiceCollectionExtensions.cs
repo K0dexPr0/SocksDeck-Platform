@@ -16,6 +16,8 @@ public static class SocksDeckAuthenticationExtensions
     public const string PolicyName = "SocksDeckAuthenticated";
     public const string PlatformHostReadPolicyName = "SocksDeckPlatformHostRead";
     public const string PlatformHostReadClaim = "socksdeck:platform:host.read";
+    public const string PlatformHostServicesReadClaim = "socksdeck:platform:host.services.read";
+    public const string PlatformHostServicesManageClaim = "socksdeck:platform:host.services.manage";
     public const string PolicyScheme = "SocksDeck";
     public const string LocalCookieScheme = "SocksDeck.LocalCookie";
     public const string BearerScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -188,6 +190,14 @@ public static class SocksDeckAuthenticationExtensions
                 policy.RequireAuthenticatedUser()
                     .RequireClaim("sub")
                     .RequireClaim(PlatformHostReadClaim, "true"));
+            options.AddPolicy("SocksDeckPlatformHostServicesRead", policy =>
+                policy.RequireAuthenticatedUser()
+                    .RequireClaim("sub")
+                    .RequireClaim(PlatformHostServicesReadClaim, "true"));
+            options.AddPolicy("SocksDeckPlatformHostServicesManage", policy =>
+                policy.RequireAuthenticatedUser()
+                    .RequireClaim("sub")
+                    .RequireClaim(PlatformHostServicesManageClaim, "true"));
         });
         services.AddSingleton(new AuthenticationConfigurationStatus(true));
         return services;

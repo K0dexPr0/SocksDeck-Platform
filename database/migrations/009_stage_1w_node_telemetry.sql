@@ -30,7 +30,7 @@ CREATE OR REPLACE FUNCTION socksdeck_record_agent_telemetry(
 ) RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $agent_telemetry$
 DECLARE
     inserted_rows INTEGER;
