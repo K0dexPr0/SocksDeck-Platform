@@ -321,7 +321,7 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
 }
 
 public sealed class ThreeProxyExecutorUnavailableException()
-    : Exception("The restricted 3proxy executor is unavailable.");
+    : Exception("The restricted 3proxy executor is unavailable.") { }
 
 public sealed class ThreeProxyExecutorException(string message)
-    : Exception(message);
+    : Exception(message) { }

@@ -6,7 +6,7 @@ The standalone VPS panel can inventory and manage only the services listed in th
 
 `/etc/socksdeck/managed-services.allowlist`
 
-Initial candidates include Nginx, Apache, Docker, containerd, Fail2ban, Redis, 3proxy, Xray and sing-box. A service that is not installed appears as not installed and cannot be started until the corresponding package/unit exists.
+Candidates include Nginx, Apache, Docker, containerd, Fail2ban, Redis, PostgreSQL, Caddy and the SocksDeck proxy engine units. The standalone installer materializes only candidates that systemd reports as loaded; units absent from the VPS are omitted from the panel.
 
 The UI supports:
 
@@ -48,3 +48,11 @@ The standalone installer applies migration 011, installs the root-owned helper a
 ## Current boundary
 
 This is the first host-management slice. It does not yet provide firewall administration, DNS management, package management, process killing, arbitrary command execution, kernel tuning or full resource controls. Those require separate typed operations and additional safety gates.
+
+
+## Standalone installer allowlist
+
+The standalone installer treats the checked-in service allowlist as a candidate list. After installing the VPS stack and reloading systemd, it writes only candidate `.service` units whose `LoadState` is `loaded` on that operating system. Required SocksDeck, Caddy and PostgreSQL units must be present or installation fails. This avoids a status dashboard failing because an optional service such as Docker, Fail2ban, Nginx or SSH is not installed on a particular Debian/Ubuntu image.
+
+
+The default candidate list deliberately excludes SSH/sshd, UFW/firewalld and systemd-resolved because stopping or restarting remote-access, firewall or DNS services can sever the administrator's connection. They require a deliberate, separately reviewed allowlist change.

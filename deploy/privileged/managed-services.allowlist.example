@@ -1,12 +1,16 @@
-# Only non-core services managed through the SocksDeck platform UI.
-# SSH, networking, firewall, PostgreSQL, Caddy and the SocksDeck API are excluded.
-apache2.service
-nginx.service
+# Candidate units only. install-standalone.sh writes only units that systemd
+# reports as loaded on this VPS. HostServiceManager accepts .service units only.
+socksdeck-api.service
+socksdeck-3proxy.service
+socksdeck-xray.service
+socksdeck-sing-box.service
+caddy.service
+postgresql.service
+fail2ban.service
 docker.service
 containerd.service
-fail2ban.service
+nginx.service
+apache2.service
 redis-server.service
-3proxy.service
-socksdeck-3proxy.service
-xray.service
-sing-box.service
+mariadb.service
+mysql.service

@@ -118,6 +118,29 @@
           </div>
         </section>
 
+        <section id="agent-commands-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Comandos remotos</h2>
+              <p id="agent-command-node-label" class="muted">Selecciona un nodo para consultar su historial.</p>
+            </div>
+            <button id="agent-commands-refresh" class="button button-secondary" type="button">Actualizar historial</button>
+          </div>
+          <div id="agent-command-actions" class="row-actions hidden">
+            <button id="agent-command-health" class="button button-secondary" type="button">Salud del equipo</button>
+            <button id="agent-command-services" class="button button-secondary" type="button">Servicios activos</button>
+            <button id="agent-command-version" class="button button-secondary" type="button">Versión del agente</button>
+          </div>
+          <p id="agent-command-note" class="fine-print">Solo se permiten consultas de lectura. No se ejecutan comandos de shell ni PowerShell.</p>
+          <div id="agent-command-history-empty" class="empty-state hidden">Este nodo todavía no tiene comandos registrados.</div>
+          <div class="table-wrap">
+            <table id="agent-command-history-table">
+              <thead><tr><th>Fecha</th><th>Operación</th><th>Estado</th><th>Resultado</th><th>Vencimiento</th></tr></thead>
+              <tbody id="agent-command-history-body"></tbody>
+            </table>
+          </div>
+        </section>
+
         <section id="enrollment-card" class="content-card enrollment-card hidden">
           <div class="section-heading">
             <div>
@@ -217,6 +240,66 @@
           <div id="proxy-users-empty" class="empty-state hidden">
             <h3>No hay usuarios proxy</h3>
             <p>Crea el primer usuario para habilitar el acceso autenticado.</p>
+          </div>
+        </section>
+        <section id="protocols-card" class="content-card hidden">
+          <div class="section-heading">
+            <div>
+              <h2>Protocolos avanzados</h2>
+              <p class="muted">Xray VLESS + REALITY y sing-box Shadowsocks 2022.</p>
+            </div>
+            <button id="protocols-refresh" class="button button-secondary" type="button">Actualizar</button>
+          </div>
+          <div id="protocols-error" class="notice notice-error hidden" role="alert"></div>
+          <div class="grid-two">
+            <div class="sub-card">
+              <h3>Xray · VLESS + REALITY</h3>
+              <p id="xray-engine-status" class="muted">Consultando servicio...</p>
+              <form id="xray-client-form" class="enrollment-form">
+                <div class="field">
+                  <label for="xray-client-name">Nombre del cliente</label>
+                  <input id="xray-client-name" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,47}" placeholder="cliente01" required>
+                </div>
+                <div class="field">
+                  <label for="xray-client-expires">Vencimiento (opcional)</label>
+                  <input id="xray-client-expires" type="datetime-local">
+                </div>
+                <button id="xray-client-create" class="button button-primary" type="submit">Crear acceso VLESS</button>
+              </form>
+            </div>
+            <div class="sub-card">
+              <h3>sing-box · Shadowsocks 2022</h3>
+              <p id="singbox-engine-status" class="muted">Consultando servicio...</p>
+              <form id="singbox-client-form" class="enrollment-form">
+                <div class="field">
+                  <label for="singbox-client-name">Nombre del cliente</label>
+                  <input id="singbox-client-name" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,47}" placeholder="cliente01" required>
+                </div>
+                <div class="field">
+                  <label for="singbox-client-expires">Vencimiento (opcional)</label>
+                  <input id="singbox-client-expires" type="datetime-local">
+                </div>
+                <button id="singbox-client-create" class="button button-primary" type="submit">Crear acceso Shadowsocks</button>
+              </form>
+            </div>
+          </div>
+          <div id="protocol-share-result" class="notice hidden">
+            <div class="section-heading">
+              <strong>Enlace de conexión</strong>
+              <button id="protocol-share-copy" class="button button-small button-secondary" type="button">Copiar enlace</button>
+            </div>
+            <textarea id="protocol-share-link" rows="3" readonly></textarea>
+            <p class="fine-print">Este enlace contiene credenciales de acceso. Compártelo únicamente con el usuario autorizado.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="protocol-clients-table">
+              <thead><tr><th>Motor / protocolo</th><th>Cliente</th><th>Estado</th><th>Vencimiento</th><th>Acciones</th></tr></thead>
+              <tbody id="protocol-clients-body"></tbody>
+            </table>
+          </div>
+          <div id="protocol-clients-empty" class="empty-state hidden">
+            <h3>No hay clientes de protocolos avanzados</h3>
+            <p>Crea un acceso VLESS o Shadowsocks para comenzar.</p>
           </div>
         </section>
         <p class="footer-note">SocksDeck Control Plane · El plano de control no transporta el tráfico de los proxies.</p>

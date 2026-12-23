@@ -5,6 +5,7 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/../../.." && pwd)"
 DOMAIN=""
+PROFILE="full"
 DRY_RUN=0
 TEMP_DIR=""
 PG_VERSION=""
@@ -17,10 +18,11 @@ usage() {
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install.sh [--domain panel.example.com]
+  sudo bash install.sh [--profile full|lite] [--domain panel.example.com]
 
 Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
+  --profile NAME  full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
   --dry-run       Validate platform, resources and ports without changing the VPS.
   --help          Show this help.
 
@@ -42,6 +44,7 @@ trap cleanup EXIT
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
+    --profile) [[ $# -ge 2 ]] || fail profile_required 64; PROFILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --help|-h) usage; exit 0 ;;
     *) fail "unknown_argument:$1" 64 ;;
@@ -51,12 +54,21 @@ done
 if [[ -z "$DOMAIN" && "$DRY_RUN" -eq 0 && -t 0 ]]; then
   read -r -p "Dominio DNS público para el panel (ej. panel.example.com): " DOMAIN
 fi
+[[ "$PROFILE" == "lite" || "$PROFILE" == "full" ]] || fail "profile_must_be_lite_or_full" 64
 [[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain_or_interactive_prompt" 64
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
 [[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
 
-for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh"   "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
+for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"   "$ROOT_DIR/database/migrations/001_stage_1d_operation_security.sql" \
+  "$ROOT_DIR/database/migrations/002_runtime_role_grants.sql" \
+  "$ROOT_DIR/database/migrations/003_stage_1e_tenant_identity_isolation.sql" \
+  "$ROOT_DIR/database/migrations/004_stage_1g_membership_resolution.sql" \
+  "$ROOT_DIR/database/migrations/005_stage_1i_node_registry.sql" \
+  "$ROOT_DIR/database/migrations/006_stage_1j_enrollment_audit.sql" \
+  "$ROOT_DIR/database/migrations/007_stage_1k_agent_enrollment.sql" \
+  "$ROOT_DIR/database/migrations/008_stage_1l_signed_agent_heartbeat.sql" \
+  "$ROOT_DIR/database/migrations/009_stage_1w_node_telemetry.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/database/migrations/014_stage_2e_agent_commands.sql" "$ROOT_DIR/database/migrations/015_stage_2e_security_definer_search_path.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -66,14 +78,21 @@ printf '%s\n' "$PLATFORM_OUTPUT" | grep -Eq '^validation_candidate=true$' || fai
 DISTRO="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^distro_id=//p')"
 case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debian_and_ubuntu_only" 2 ;; esac
 
-RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" control-plane)" || fail "host_resource_preflight_failed" 2
+RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
 printf '%s\n' "$RESOURCE_OUTPUT"
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)" || fail "required_tcp_port_conflict_or_inventory_error" 2
+PORTS=(tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)
+if [[ "$PROFILE" == "full" ]]; then PORTS+=(tcp:8443 tcp:8388 udp:8388); fi
+PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || fail "required_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  printf 'plan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-012\n'
+  printf 'plan=profile=%s\nplan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-015\n' "$PROFILE"
   printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  if [[ "$PROFILE" == "full" ]]; then
+    printf 'plan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\n'
+  else
+    printf 'plan=install_xray_core=no\nplan=install_sing_box=no\nplan=protocol_config_manager=no\n'
+  fi
   printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
   exit 0
 fi
@@ -89,15 +108,60 @@ systemctl is-system-running >/dev/null 2>&1 || {
   [[ "$state" == degraded ]] || fail systemd_not_running 3
 }
 systemctl is-active --quiet postgresql && fail "existing_postgresql_service_active_refusing_to_modify_it" 4
+if dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk '$1 ~ /^ii/ && ($2 == "postgresql" || $2 == "postgresql-common" || $2 ~ /^postgresql-[0-9]+(:.*)?$/) { found=1 } END { exit !found }'; then
+  fail "existing_postgresql_packages_detected_refusing_to_reconfigure_them" 4
+fi
 if command -v pg_lsclusters >/dev/null 2>&1; then
   EXISTING_CLUSTERS="$(pg_lsclusters --no-header)"
   [[ -z "$EXISTING_CLUSTERS" ]] || fail "existing_postgresql_cluster_detected_refusing_to_modify_it" 4
 fi
-[[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_use_repair_or_uninstall_workflow" 4
+
+for package in caddy 3proxy; do
+  if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+    fail "preexisting_package_refusing_to_reconfigure:$package" 4
+  fi
+done
+for path in /etc/apt/sources.list.d/caddy-stable.list \
+            /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
+            /etc/apt/sources.list.d/3proxy.sources \
+            /usr/share/keyrings/3proxy.asc; do
+  [[ ! -e "$path" ]] || fail "preexisting_repository_configuration_refusing_to_overwrite:$path" 4
+done
+for binary in caddy 3proxy 3proxy_crypt; do
+  if command -v "$binary" >/dev/null 2>&1; then
+    fail "preexisting_binary_refusing_to_overwrite:$binary" 4
+  fi
+done
+[[ ! -e /etc/socksdeck && ! -e /etc/systemd/system/socksdeck-api.service ]] ||   fail "socksdeck_installation_already_exists_refusing_to_overwrite_manual_recovery_required" 4
 [[ ! -e /etc/socksdeck-proxy ]] || fail "preexisting_socksdeck_proxy_configuration_refusing_to_modify_it" 4
-if getent passwd socksdeck-proxy >/dev/null 2>&1; then
-  fail "preexisting_socksdeck_proxy_account_refusing_to_reuse_it" 4
-fi
+ACCOUNTS=(socksdeck-proxy)
+if [[ "$PROFILE" == "full" ]]; then ACCOUNTS+=(socksdeck-xray socksdeck-sing-box); fi
+for account in "${ACCOUNTS[@]}"; do
+  if getent passwd "$account" >/dev/null 2>&1; then
+    fail "preexisting_service_account_refusing_to_reuse_it:$account" 4
+  fi
+  if getent group "$account" >/dev/null 2>&1; then
+    fail "preexisting_service_group_refusing_to_reuse_it:$account" 4
+  fi
+done
+for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
+            /etc/systemd/system/socksdeck-api.service \
+            /etc/systemd/system/socksdeck-hostctl.socket \
+            /etc/systemd/system/socksdeck-hostctl@.service \
+            /etc/systemd/system/socksdeck-proxyctl.socket \
+            /etc/systemd/system/socksdeck-proxyctl@.service \
+            /etc/systemd/system/socksdeck-protocolctl.socket \
+            /etc/systemd/system/socksdeck-protocolctl@.service \
+            /etc/systemd/system/socksdeck-3proxy.service \
+            /etc/systemd/system/socksdeck-xray.service \
+            /etc/systemd/system/socksdeck-sing-box.service \
+            /usr/local/libexec/socksdeck-hostctl-server.py \
+            /usr/local/libexec/socksdeck-proxyctl-server.py \
+            /usr/local/libexec/socksdeck-protocolctl-server.py \
+            /usr/local/sbin/socksdeck-update \
+            /usr/local/sbin/socksdeck-adm; do
+  [[ ! -e "$path" ]] || fail "preexisting_proxy_engine_path_refusing_to_modify_it:$path" 4
+done
 
 TEMP_DIR="$(mktemp -d /root/socksdeck-install.XXXXXX)"
 chmod 0700 "$TEMP_DIR"
@@ -107,9 +171,12 @@ for unit in 3proxy.service socksdeck-3proxy.service; do
   if systemctl is-active --quiet "$unit"; then
     fail "existing_proxy_service_active_refusing_to_modify_it:$unit" 4
   fi
+  if [[ "$unit" == "3proxy.service" ]] && systemctl is-enabled --quiet "$unit"; then
+    fail "existing_vendor_3proxy_service_enabled_refusing_to_modify_it" 4
+  fi
 done
 apt-get update
-apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3
+apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
 
@@ -138,11 +205,21 @@ apt-get install -y 3proxy
 THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
 dpkg --compare-versions "$THREEPROXY_VERSION" ge "1.0.6" || \
   fail "3proxy_1.0.6_or_newer_required_for_BLAKE2b_password_hashes" 3
+ARCH="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
+if [[ "$PROFILE" == "full" ]]; then
+  bash "$SCRIPT_DIR/install-protocol-engines.sh" "$ARCH"
+fi
+
 THREEPROXY_BIN="$(command -v 3proxy || true)"
 THREEPROXY_CRYPT="$(command -v 3proxy_crypt || true)"
 [[ -x "$THREEPROXY_BIN" && -x "$THREEPROXY_CRYPT" ]] || fail "3proxy_tools_missing" 3
 if systemctl list-unit-files --no-legend 2>/dev/null | awk '{print $1}' | grep -Fxq '3proxy.service'; then
-  systemctl disable --now 3proxy.service || fail "unable_to_disable_vendor_3proxy_service" 3
+  if systemctl is-active --quiet 3proxy.service; then
+    fail "vendor_3proxy_service_started_during_package_install_refusing_to_stop_it" 4
+  fi
+  if systemctl is-enabled --quiet 3proxy.service; then
+    fail "vendor_3proxy_service_enabled_during_package_install_refusing_to_disable_it" 4
+  fi
 fi
 
 # Locate the package-created PostgreSQL cluster. Existing active clusters are refused above.
@@ -204,6 +281,26 @@ set_pg_setting ssl_key_file "'$PG_DATA/socksdeck-server.key'" "$PG_CONF"
 set_pg_setting ssl_min_protocol_version "'TLSv1.2'" "$PG_CONF"
 set_pg_setting password_encryption "'scram-sha-256'" "$PG_CONF"
 set_pg_setting listen_addresses "'127.0.0.1,::1'" "$PG_CONF"
+if [[ "$PROFILE" == "lite" ]]; then
+  set_pg_setting shared_buffers "64MB" "$PG_CONF"
+  set_pg_setting effective_cache_size "192MB" "$PG_CONF"
+  set_pg_setting work_mem "2MB" "$PG_CONF"
+  set_pg_setting maintenance_work_mem "16MB" "$PG_CONF"
+  set_pg_setting autovacuum_work_mem "16MB" "$PG_CONF"
+  set_pg_setting max_connections "10" "$PG_CONF"
+  set_pg_setting autovacuum_max_workers "1" "$PG_CONF"
+  set_pg_setting autovacuum_naptime "60s" "$PG_CONF"
+  set_pg_setting temp_file_limit "128MB" "$PG_CONF"
+  set_pg_setting max_worker_processes "2" "$PG_CONF"
+  set_pg_setting max_parallel_workers "0" "$PG_CONF"
+  set_pg_setting max_parallel_workers_per_gather "0" "$PG_CONF"
+  set_pg_setting max_parallel_maintenance_workers "0" "$PG_CONF"
+  set_pg_setting wal_buffers "4MB" "$PG_CONF"
+  set_pg_setting min_wal_size "80MB" "$PG_CONF"
+  set_pg_setting max_wal_size "256MB" "$PG_CONF"
+  set_pg_setting jit "off" "$PG_CONF"
+  set_pg_setting huge_pages "off" "$PG_CONF"
+fi
 
 if ! grep -q '^# SOCKSDECK LOCAL DATABASE BEGIN$' "$PG_HBA"; then
   {
@@ -235,9 +332,15 @@ runuser -u postgres -- psql -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 \
   -c "ALTER DATABASE socksdeck OWNER TO socksdeck_migrator;" \
   -c "REVOKE CONNECT ON DATABASE socksdeck FROM PUBLIC;" \
   -c "GRANT CONNECT ON DATABASE socksdeck TO socksdeck_runtime, socksdeck_migrator;"
+# psql does not interpolate variables in -c SQL strings. Write the generated
+# hexadecimal secret to a root-only SQL file and apply it through -f instead;
+# this avoids both a broken password assignment and exposing it in argv.
+DB_PASSWORD_SQL="$TEMP_DIR/set-api-password.sql"
+printf "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD '%s';\\n" "$DB_PASSWORD" > "$DB_PASSWORD_SQL"
+chmod 0600 "$DB_PASSWORD_SQL"
 runuser -u postgres -- psql -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 \
-  -v api_password="$DB_PASSWORD" \
-  -c "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD :'api_password';"
+  -f "$DB_PASSWORD_SQL"
+rm -f "$DB_PASSWORD_SQL"
 
 MIGRATIONS=(
   001_stage_1d_operation_security.sql
@@ -252,19 +355,26 @@ MIGRATIONS=(
   010_stage_2a_local_auth_bootstrap.sql
   011_stage_2b_host_service_management.sql
   012_stage_2c_3proxy_socks_http.sql
+  013_stage_2d_protocol_clients.sql
+  014_stage_2e_agent_commands.sql
+  015_stage_2e_security_definer_search_path.sql
 )
 for migration in "${MIGRATIONS[@]}"; do
   migration_path="$ROOT_DIR/database/migrations/$migration"
   [[ -f "$migration_path" ]] || fail "missing_migration:$migration" 2
   printf 'Applying migration %s\n' "$migration"
-  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
+  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
     -c 'SET ROLE socksdeck_migrator' -f "$migration_path"
 done
+install -d -o root -g root -m 0700 /var/lib/socksdeck-updater
+printf '015\n' > /var/lib/socksdeck-updater/schema-version
+chmod 0644 /var/lib/socksdeck-updater/schema-version
 
 CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=socksdeck_api;Password=$DB_PASSWORD;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt;Timeout=15;Command Timeout=30"
 cat > "$TEMP_DIR/control-plane.env" <<EOF
 SocksDeck__Database__ConnectionString="$CONNECTION_STRING"
 SocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys
+SocksDeck__PublicHost="$DOMAIN"
 EOF
 chmod 0600 "$TEMP_DIR/control-plane.env"
 
@@ -272,19 +382,22 @@ bash "$SCRIPT_DIR/install-control-plane.sh" \
   --payload "$ROOT_DIR" \
   --env-file "$TEMP_DIR/control-plane.env" \
   --postgres-root-cert "$TEMP_DIR/postgres-ca.crt"
+if [[ "$PROFILE" == "lite" ]]; then
+  install -d -o root -g root -m 0755 /etc/systemd/system/socksdeck-api.service.d
+  cat > /etc/systemd/system/socksdeck-api.service.d/10-lite-memory.conf <<'EOF'
+[Service]
+Environment=DOTNET_gcServer=0
+Environment=DOTNET_GCConserveMemory=9
+EOF
+  chmod 0644 /etc/systemd/system/socksdeck-api.service.d/10-lite-memory.conf
+fi
 
 # Install the root-owned, per-request executor. It accepts only JSON operations
 # for the root-owned allowlist and invokes fixed systemctl argument vectors.
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py" \
   /usr/local/libexec/socksdeck-hostctl-server.py
-if [[ ! -e /etc/socksdeck/managed-services.allowlist ]]; then
-  install -o root -g root -m 0644 "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example" \
-    /etc/socksdeck/managed-services.allowlist
-else
-  chown root:root /etc/socksdeck/managed-services.allowlist
-  chmod 0644 /etc/socksdeck/managed-services.allowlist
-fi
+install -d -o root -g root -m 0755 /etc/socksdeck
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket" \
   /etc/systemd/system/socksdeck-hostctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example" \
@@ -301,6 +414,12 @@ sed "s|/usr/bin/3proxy|$THREEPROXY_BIN|" \
   > /etc/systemd/system/socksdeck-3proxy.service
 chown root:root /etc/systemd/system/socksdeck-3proxy.service
 chmod 0644 /etc/systemd/system/socksdeck-3proxy.service
+if [[ "$PROFILE" == "full" ]]; then
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" /etc/systemd/system/socksdeck-xray.service
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" /etc/systemd/system/socksdeck-sing-box.service
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" /etc/systemd/system/socksdeck-protocolctl.socket
+  install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" /etc/systemd/system/socksdeck-protocolctl@.service
+fi
 
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" \
   /usr/local/libexec/socksdeck-proxyctl-server.py
@@ -308,6 +427,9 @@ install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.soc
   /etc/systemd/system/socksdeck-proxyctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" \
   /etc/systemd/system/socksdeck-proxyctl@.service
+if [[ "$PROFILE" == "full" ]]; then
+  install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" /usr/local/libexec/socksdeck-protocolctl-server.py
+fi
 
 # Add a separate Caddy site file and preserve the existing main configuration.
 install -d -o root -g caddy -m 0750 /etc/caddy
@@ -331,8 +453,57 @@ if ! caddy validate --config "$CADDY_MAIN" --adapter caddyfile; then
 fi
 
 systemctl daemon-reload
+
+# Materialize only candidate service units that actually exist on this OS.
+ALLOWLIST_TMP="$TEMP_DIR/managed-services.allowlist"
+while IFS= read -r unit; do
+  [[ -z "$unit" || "$unit" == \#* ]] && continue
+  if systemctl show --no-pager --property=LoadState "$unit" 2>/dev/null |
+      grep -qx 'LoadState=loaded'; then
+    printf '%s\n' "$unit" >> "$ALLOWLIST_TMP"
+  fi
+done < "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"
+REQUIRED_UNITS=(socksdeck-api.service socksdeck-3proxy.service caddy.service postgresql.service)
+if [[ "$PROFILE" == "full" ]]; then REQUIRED_UNITS+=(socksdeck-xray.service socksdeck-sing-box.service); fi
+for required_unit in "${REQUIRED_UNITS[@]}"; do
+  grep -qx "$required_unit" "$ALLOWLIST_TMP" ||
+    fail "required_managed_service_unit_missing:$required_unit" 3
+done
+install -o root -g root -m 0644 "$ALLOWLIST_TMP" /etc/socksdeck/managed-services.allowlist
+rm -f "$ALLOWLIST_TMP"
+
 systemctl enable --now socksdeck-hostctl.socket
 systemctl enable --now socksdeck-proxyctl.socket
+if [[ "$PROFILE" == "full" ]]; then systemctl enable --now socksdeck-protocolctl.socket; fi
+
+if [[ "$PROFILE" == "full" ]]; then
+# Create initial protocol configurations with no tenant credentials.
+python3 - <<'PY'
+import json
+import socket
+
+def invoke(payload):
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(120)
+    client.connect("/run/socksdeck-protocolctl.sock")
+    client.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
+    response = b""
+    while not response.endswith(b"\n"):
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        response += chunk
+    client.close()
+    result = json.loads(response.decode("utf-8"))
+    if not result.get("ok"):
+        raise SystemExit("SocksDeck protocol engine initialization failed: " + str(result.get("error")))
+
+invoke({"operation": "apply-xray-vless", "clients": []})
+invoke({"operation": "apply-singbox-shadowsocks", "users": []})
+PY
+systemctl enable socksdeck-xray.service socksdeck-sing-box.service
+
+fi
 
 # Create an initial locked-down configuration with no usable tenant credentials.
 python3 - <<'PY'
@@ -370,8 +541,16 @@ curl --fail --silent --max-time 5 http://127.0.0.1:5080/health/ready >/dev/null 
 }
 systemctl enable --now caddy
 systemctl reload caddy
+apt-get clean
+rm -rf /var/lib/apt/lists/*
 
-printf 'status=installed\n'
+# Install the root-owned ADM menu and verified release updater.
+install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbin/socksdeck-update
+install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
+install -d -o root -g root -m 0700 /var/lib/socksdeck-updater /var/backups/socksdeck
+
+if [[ "$PROFILE" == "full" ]]; then OPTIONAL_PROTOCOLS=enabled; else OPTIONAL_PROTOCOLS=deferred; fi
+printf 'status=installed\nprofile=%s\noptional_protocol_engines=%s\n' "$PROFILE" "$OPTIONAL_PROTOCOLS"
 printf 'panel_url=https://%s\n' "$DOMAIN"
 printf 'first_run=Open the panel URL and create the first local administrator.\n'
 printf 'database=local_postgresql_tls_verify_full\n'
@@ -383,3 +562,5 @@ printf 'proxy_socks5_port=1080\n'
 printf 'proxy_http_connect_port=3128\n'
 printf 'proxy_executor=socksdeck-proxyctl.socket\n'
 printf 'firewall=unchanged\n'
+printf 'adm_menu=socksdeck-adm\n'
+printf 'adm_update=socksdeck-update\n'
