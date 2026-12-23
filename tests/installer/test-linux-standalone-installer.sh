@@ -76,7 +76,7 @@ grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDAL
 # psql does not interpolate variables inside -c SQL arguments.
 grep -Fq 'DB_PASSWORD_SQL="$TEMP_DIR/set-api-password.sql"' "$STANDALONE"
 grep -Fq 'chmod 0600 "$DB_PASSWORD_SQL"' "$STANDALONE"
-grep -Fq '-f "$DB_PASSWORD_SQL"' "$STANDALONE"
+grep -Fq -- '-f "$DB_PASSWORD_SQL"' "$STANDALONE"
 if grep -Fq -- '-c "ALTER ROLE socksdeck_api WITH LOGIN PASSWORD' "$STANDALONE"; then
   echo "Installer incorrectly relies on psql variable interpolation inside -c." >&2
   exit 1
