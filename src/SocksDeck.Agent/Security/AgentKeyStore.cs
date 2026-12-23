@@ -18,11 +18,14 @@ public sealed class AgentKeyStore
     private const uint ProtectedDaclSecurityInformation = 0x80000000;
     private const uint SeFileObject = 1;
     private const uint SddlRevision1 = 1;
+    private const long MaximumSecureFileBytes = 4 * 1024 * 1024;
 
     private const string DirectorySddl =
-        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;LS)";
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1201ab;;;LS)";
     private const string FileSddl =
         "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;LS)";
+    private const string ServiceWritableFileSddl =
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x13019f;;;LS)";
 
     public AgentKeyStore(string? rootPath = null)
     {
@@ -96,7 +99,7 @@ public sealed class AgentKeyStore
         }
     }
 
-    public void WriteSecureFile(string path, byte[] bytes)
+    public void WriteSecureFile(string path, byte[] bytes, bool serviceWritable = false)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
@@ -125,9 +128,9 @@ public sealed class AgentKeyStore
                 stream.Flush(flushToDisk: true);
             }
 
-            ApplyFileProtection(temporaryPath);
+            ApplyFileProtection(temporaryPath, serviceWritable);
             File.Move(temporaryPath, fullPath, overwrite: true);
-            ApplyFileProtection(fullPath);
+            ApplyFileProtection(fullPath, serviceWritable);
         }
         finally
         {
@@ -165,6 +168,10 @@ public sealed class AgentKeyStore
                 throw new UnauthorizedAccessException("Agent key/state file permissions must be owner-only (0600).");
         }
 
+        var fileLength = new FileInfo(fullPath).Length;
+        if (fileLength < 0 || fileLength > MaximumSecureFileBytes)
+            throw new InvalidDataException("SocksDeck Agent secure state file exceeds the maximum supported size.");
+
         return File.ReadAllBytes(fullPath);
     }
 
@@ -181,10 +188,10 @@ public sealed class AgentKeyStore
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
-    private static void ApplyFileProtection(string path)
+    private static void ApplyFileProtection(string path, bool serviceWritable)
     {
         if (OperatingSystem.IsWindows())
-            ApplyWindowsDacl(path, FileSddl);
+            ApplyWindowsDacl(path, serviceWritable ? ServiceWritableFileSddl : FileSddl);
         else
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }

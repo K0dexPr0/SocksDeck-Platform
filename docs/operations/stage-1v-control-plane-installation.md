@@ -43,7 +43,7 @@ The API binds to `127.0.0.1:5080` and must not be exposed directly. Review `depl
 
 The API requires PostgreSQL with `Ssl Mode=VerifyFull`, a trusted root certificate, the ordered migrations and the restricted runtime role. This installer does not create databases, roles, tenants or OIDC users, and it does not run migrations automatically. Follow the database provisioning SQL and migration order in `database/provisioning` and `database/migrations` using a dedicated migration operator.
 
-After registering the OIDC public client and applying migrations 001–008, create the first tenant owner using a PostgreSQL DBA/superuser connection (the tenant tables enforce RLS, so the restricted API runtime role cannot bootstrap itself):
+After registering the OIDC public client and applying the ordered migrations 001–014, create the first tenant owner using a PostgreSQL DBA/superuser connection (the tenant tables enforce RLS, so the restricted API runtime role cannot bootstrap itself):
 
 ```sh
 psql "$SOCKSDECK_DBA_CONNECTION" \

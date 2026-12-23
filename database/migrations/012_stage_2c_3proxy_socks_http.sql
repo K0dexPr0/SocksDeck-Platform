@@ -63,7 +63,7 @@ RETURNS TABLE (
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT p.proxy_username, p.password_hash
       FROM public.socksdeck_proxy_users AS p

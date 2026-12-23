@@ -23,7 +23,7 @@ The proxy helper is separate from the generic host-service helper. It is socket-
 - `hash-password`: hash one password using the fixed 3proxy utility.
 - `apply-config`: validate ports, usernames, and encoded hash format; atomically replace the fixed config files; start/restart only `socksdeck-3proxy.service`.
 
-No request field can choose a file path, executable, systemd unit, shell command, or firewall operation. The helper rolls back the previous config if service activation fails. It uses no shell for child process execution.
+No request field can choose a file path, executable, systemd unit, shell command, or firewall operation. The helper rolls back the previous config if service activation fails. It uses no shell for child process execution. Its systemd sandbox grants only `CAP_CHOWN` so the helper can assign the generated config files to the dedicated proxy group; it receives no other Linux capabilities.
 
 ## Exposure and operational safeguards
 
