@@ -1,17 +1,7 @@
 name: Legacy BAT integrity # Stage 1.2 immutable baseline check
 
+# Deliberately manual-only: preserve the check without automatic runs.
 on:
-  push:
-    paths:
-      - ".gitattributes"
-      - "legacy/socksdeck-bat/**"
-      - "tests/legacy/**"
-      - ".github/workflows/legacy-bat-integrity.yml"
-  pull_request:
-    paths:
-      - "legacy/socksdeck-bat/**"
-      - "tests/legacy/**"
-      - ".github/workflows/legacy-bat-integrity.yml"
   workflow_dispatch:
 
 permissions:

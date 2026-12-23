@@ -108,7 +108,13 @@ tbody tr:last-child td { border-bottom: 0; }
 textarea { resize: vertical; min-height: 90px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .toast { position: fixed; right: 24px; bottom: 24px; max-width: 360px; padding: 13px 16px; background: #1a2c3a; border: 1px solid #38566c; border-radius: 10px; color: var(--text); font-size: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.grid-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.sub-card { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: rgba(8, 18, 27, .55); }
+.sub-card h3 { margin: 0 0 8px; }
+#protocol-share-result { margin: 16px 0; }
+#protocol-share-link { width: 100%; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
 @media (max-width: 900px) {
+  .grid-two { grid-template-columns: 1fr; }
   .login-layout { grid-template-columns: 1fr; gap: 22px; padding: 35px 0; }
   .login-card { justify-self: start; max-width: 520px; }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }

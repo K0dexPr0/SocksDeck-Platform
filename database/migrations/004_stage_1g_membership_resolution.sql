@@ -9,7 +9,7 @@ CREATE OR REPLACE FUNCTION socksdeck_resolve_external_identity(
 ) RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
     resolved_id UUID;
@@ -43,7 +43,7 @@ CREATE OR REPLACE FUNCTION socksdeck_list_active_memberships(
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
     IF p_issuer IS NULL OR length(btrim(p_issuer)) NOT BETWEEN 1 AND 512
