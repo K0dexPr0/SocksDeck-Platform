@@ -11,7 +11,9 @@ public sealed record PendingAgentCommandResult(
     DateTimeOffset CreatedAt,
     bool IsDeadLetter = false,
     int? LastHttpStatus = null,
-    DateTimeOffset? DeadLetteredAt = null);
+    DateTimeOffset? DeadLetteredAt = null,
+    int DeliveryAttempts = 0,
+    DateTimeOffset? NextAttemptAt = null);
 
 /// <summary>Durable, bounded outbox for command results not yet acknowledged by the control plane.</summary>
 public sealed class AgentCommandJournal
@@ -49,6 +51,31 @@ public sealed class AgentCommandJournal
             if (items.Count >= MaximumPendingResults)
                 throw new InvalidOperationException("Agent command outbox is full; refusing to discard unacknowledged results.");
             items.Add(result);
+            SaveUnsafe(items);
+        }
+    }
+
+    public void ScheduleRetry(Guid commandId, int? httpStatus, TimeSpan? retryAfter = null)
+    {
+        if (httpStatus is < 100 or > 599)
+            throw new ArgumentOutOfRangeException(nameof(httpStatus));
+        lock (_gate)
+        {
+            var items = LoadUnsafe();
+            var index = items.FindIndex(item => item.CommandId == commandId && !item.IsDeadLetter);
+            if (index < 0) return;
+            var current = items[index];
+            var attempts = Math.Min(31, current.DeliveryAttempts + 1);
+            var backoffSeconds = Math.Min(300d, 15d * Math.Pow(2d, Math.Min(attempts - 1, 5)));
+            var delay = retryAfter is { } requested && requested > TimeSpan.Zero
+                ? (requested > TimeSpan.FromMinutes(5) ? TimeSpan.FromMinutes(5) : requested)
+                : TimeSpan.FromSeconds(backoffSeconds);
+            items[index] = current with
+            {
+                DeliveryAttempts = attempts,
+                LastHttpStatus = httpStatus ?? current.LastHttpStatus,
+                NextAttemptAt = DateTimeOffset.UtcNow.Add(delay)
+            };
             SaveUnsafe(items);
         }
     }
@@ -109,7 +136,8 @@ public sealed class AgentCommandJournal
     {
         if (item is null || item.CommandId == Guid.Empty || item.CreatedAt == default ||
             (item.IsDeadLetter && (item.LastHttpStatus is < 100 or > 599 || item.DeadLetteredAt is null)) ||
-            (!item.IsDeadLetter && (item.LastHttpStatus is not null || item.DeadLetteredAt is not null)) ||
+            (!item.IsDeadLetter && item.DeadLetteredAt is not null) ||
+            (item.LastHttpStatus is < 100 or > 599) || item.DeliveryAttempts is < 0 or > 31 ||
             !IsCanonicalSha256(item.PayloadSha256) ||
             string.IsNullOrWhiteSpace(item.ResultPayloadBase64) || item.ResultPayloadBase64.Length > 12 * 1024)
             return false;
