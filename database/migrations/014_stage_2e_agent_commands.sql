@@ -206,6 +206,22 @@ BEGIN
     ON CONFLICT (node_id, nonce_sha256) DO NOTHING;
     IF NOT FOUND THEN RETURN FALSE; END IF;
 
+    -- A successful result may have committed while its HTTP response was lost.
+    -- Accept an exact retry with a fresh nonce without duplicating audit or state transitions.
+    IF EXISTS (
+        SELECT 1
+          FROM public.socksdeck_agent_commands
+         WHERE command_id = p_command_id
+           AND node_id = p_node_id
+           AND payload_sha256 = p_payload_sha256
+           AND status = p_status
+           AND result_code = p_result_code
+           AND result_json = p_result_json
+           AND completed_at IS NOT NULL
+    ) THEN
+        RETURN TRUE;
+    END IF;
+
     UPDATE public.socksdeck_agent_commands
        SET status = p_status,
            lease_expires_at = CASE WHEN p_status IN ('accepted', 'running')
