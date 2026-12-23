@@ -89,6 +89,8 @@ SET search_path = pg_catalog, public
 AS $claim_agent_command$
 DECLARE
     claimed_id UUID;
+    claimed_tenant UUID;
+    claimed_actor UUID;
 BEGIN
     IF p_node_id IS NULL OR p_nonce_sha256 IS NULL OR octet_length(p_nonce_sha256) <> 32 THEN
         RETURN;
@@ -137,6 +139,23 @@ BEGIN
        SET status = 'leased',
            lease_expires_at = LEAST(c.expires_at, clock_timestamp() + INTERVAL '60 seconds')
      WHERE c.command_id = claimed_id;
+
+    -- Record dispatch in the same transaction as the lease so the audit trail
+    -- cannot claim delivery unless the command was actually leased.
+    SELECT c.tenant_id, c.created_by_identity_id
+      INTO claimed_tenant, claimed_actor
+      FROM public.socksdeck_agent_commands AS c
+     WHERE c.command_id = claimed_id;
+
+    IF claimed_actor IS NOT NULL THEN
+        INSERT INTO public.socksdeck_tenant_audit(
+            audit_id, tenant_id, actor_identity_id, action, resource_type, resource_id, metadata
+        ) VALUES (
+            gen_random_uuid(), claimed_tenant, claimed_actor, 'node.agent.command.dispatched',
+            'agent_command', claimed_id,
+            jsonb_build_object('nodeId', p_node_id, 'nonceSha256', encode(p_nonce_sha256, 'hex'))
+        );
+    END IF;
 
     RETURN QUERY
     SELECT c.command_id, c.sequence_number, c.operation, c.arguments, c.payload_sha256, c.expires_at
