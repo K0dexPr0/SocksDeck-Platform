@@ -117,7 +117,7 @@ public sealed class AgentRunner(
             {
                 break;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or CryptographicException or InvalidOperationException or ArgumentException)
+            catch (Exception exception) when (exception is IOException || exception is InvalidDataException || exception is UnauthorizedAccessException || exception is JsonException || exception is CryptographicException || exception is InvalidOperationException || exception is ArgumentException)
             {
                 logger.LogError(exception, "Agent command processing failed safely for node {NodeId}; no arbitrary command was executed.", state.NodeId);
             }
