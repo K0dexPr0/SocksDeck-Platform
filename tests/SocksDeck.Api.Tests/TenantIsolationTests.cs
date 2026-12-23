@@ -1,4 +1,6 @@
 using Npgsql;
+using System.Text.Json;
+using SocksDeck.Agent.Protocol;
 using System.Security.Cryptography;
 using SocksDeck.Api.Operations;
 using SocksDeck.Api.Tenancy;
@@ -412,6 +414,36 @@ internal static class TenantIsolationTests
         Check(concurrentHeartbeatResults.Count(accepted => accepted) == 1,
             "concurrent requests with the same signed nonce have exactly one accepted heartbeat");
 
+        var telemetryPayload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            collectedAt = DateTimeOffset.UtcNow,
+            hostname = "edge-telemetry-01",
+            operatingSystem = "Ubuntu 24.04 LTS",
+            distribution = "ubuntu",
+            distributionVersion = "24.04",
+            architecture = "x64",
+            logicalProcessorCount = 4,
+            memory = new { totalBytes = 16_000_000_000L, availableBytes = 8_000_000_000L, source = "test" },
+            disks = new[]
+            {
+                new { mountPoint = "/", fileSystem = "ext4", totalBytes = 100_000_000_000L, availableBytes = 50_000_000_000L }
+            },
+            networkInterfaceCount = 2,
+            systemd = new { status = "available", runningServices = new[] { "ssh.service", "socksdeck-agent.service" } }
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var signedTelemetry = AgentRequestSigner.CreateTelemetry(agentKey, enrolledNodeId, telemetryPayload);
+        var telemetryHeaders = new AgentTelemetryHeaders(
+            enrolledNodeId.ToString("D"), signedTelemetry.Timestamp,
+            signedTelemetry.Nonce, signedTelemetry.Signature);
+        var telemetryService = new AgentTelemetryService(runtimeFactory);
+        Check(await telemetryService.TryAcceptAsync(telemetryHeaders, telemetryPayload),
+            "valid body-bound P-256 telemetry is accepted and persisted for the registered node");
+        Check(!await telemetryService.TryAcceptAsync(telemetryHeaders, telemetryPayload),
+            "a telemetry nonce cannot be replayed");
+        var tamperedTelemetry = telemetryPayload.Concat(new byte[] { (byte)' ' }).ToArray();
+        Check(!await telemetryService.TryAcceptAsync(telemetryHeaders, tamperedTelemetry),
+            "telemetry signature is bound to the exact request body bytes");
+
         var invalidSignatureNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var invalidSignatureCanonical = AgentHeartbeatService.CreateCanonicalMessage(
@@ -554,6 +586,11 @@ internal static class TenantIsolationTests
             Check(nodesA.Single(item => item.NodeId == agentEnrollment!.NodeId).Status == "online" &&
                 nodesA.Where(item => item.NodeId != agentEnrollment.NodeId).All(item => item.Status == "pending"),
                 "only the node with a verified heartbeat transitions from pending to online");
+            var telemetryNode = nodesA.Single(item => item.NodeId == agentEnrollment!.NodeId);
+            Check(telemetryNode.TelemetrySnapshot.HasValue &&
+                telemetryNode.TelemetrySnapshot.Value.GetProperty("hostname").GetString() == "edge-telemetry-01" &&
+                telemetryNode.TelemetryCollectedAt.HasValue,
+                "tenant-scoped node inventory returns the latest authenticated telemetry snapshot");
             var tenantATokens = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,
                 "SELECT count(*) FROM socksdeck_node_enrollment_tokens;");
             var tenantAAudit = await ScalarIntAsync(sessionA.Connection, sessionA.Transaction,

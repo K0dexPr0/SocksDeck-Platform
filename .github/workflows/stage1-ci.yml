@@ -1,30 +1,8 @@
 name: Stage 1 CI
 
+# Deliberately manual-only: no push/PR runs or automated email noise.
 on:
-  push:
-    branches:
-      - main
-      - "stage-1/**"
-      - "stage-1c/**"
-      - "stage-1d/**"
-      - "stage-1*/**"
-      - "stage-1q-*"
-      - "stage-1r-*"
-      - "stage-1s-*"
-      - "stage-1t-*"
-      - "stage-1u-*"
-      - "stage-2*"
-      - "stage-2*/**"
-  pull_request:
-    branches:
-      - main
-      - "stage-2*"
-      - "stage-2*/**"
   workflow_dispatch:
-
-concurrency:
-  group: stage1-ci-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -53,6 +31,15 @@ jobs:
           sh tests/installer/test-linux-dependency-preflight.sh
           sh tests/installer/test-linux-agent-installer.sh
           sh tests/installer/test-linux-control-plane-installer.sh
+          bash tests/installer/test-linux-adm-updater.sh
+          bash tests/installer/test-linux-standalone-installer.sh
+          bash tests/installer/test-linux-vps-bootstrap.sh
+          bash tests/installer/test-release-signature.sh
+          bash tests/installer/test-protocol-engine-install.sh
+          python3 -m py_compile deploy/privileged/socksdeck-hostctl-server.py deploy/privileged/socksdeck-proxyctl-server.py deploy/privileged/socksdeck-protocolctl-server.py
+          python3 tests/installer/test-hostctl-helper.py
+          python3 tests/installer/test-proxyctl-helper.py
+          python3 tests/installer/test-protocolctl-helper.py
       - name: Validate installer platform detection (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -149,3 +136,17 @@ jobs:
           fi
           OWNER_COUNT="$(psql "$DB_URL" -Atqc "SELECT count(*) FROM socksdeck_tenant_memberships m JOIN socksdeck_tenants t USING (tenant_id) WHERE t.slug = 'bootstrap-main' AND m.role = 'owner' AND m.status = 'active';")"
           test "$OWNER_COUNT" = "1"
+
+
+  protocol-engine-binaries:
+    name: Xray and sing-box binary/config integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate pinned engine binaries and generated configs
+        shell: bash
+        run: |
+          bash -n tests/installer/test-protocol-engine-binaries.sh
+          bash tests/installer/test-protocol-engine-binaries.sh
