@@ -224,12 +224,12 @@ public static class PostgresSchemaReadiness
             AND EXISTS (
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_api'
-                   AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+                   AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
             )
             AND EXISTS (
                 SELECT 1 FROM pg_roles
                  WHERE rolname = 'socksdeck_runtime'
-                   AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+                   AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
             )
             AND NOT EXISTS (
                 SELECT 1 FROM pg_roles
@@ -251,6 +251,17 @@ public static class PostgresSchemaReadiness
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_local_authenticator', 'MEMBER')
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_proxy_configurator', 'MEMBER')
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_protocol_configurator', 'MEMBER')
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM pg_roles AS r
+                 WHERE r.rolname IN (
+                     'pg_read_all_data', 'pg_write_all_data', 'pg_read_server_files',
+                     'pg_write_server_files', 'pg_execute_server_program', 'pg_signal_backend',
+                     'pg_monitor', 'pg_checkpoint', 'pg_create_subscription',
+                     'pg_database_owner', 'pg_use_reserved_connections', 'pg_maintain'
+                 )
+                   AND pg_has_role('socksdeck_api', r.rolname, 'MEMBER')
+            )
             AND NOT pg_has_role('socksdeck_runtime', 'socksdeck_identity_resolver', 'MEMBER')
             AND NOT pg_has_role('socksdeck_api', 'socksdeck_identity_resolver', 'MEMBER')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_external_identities'), 'SELECT')
