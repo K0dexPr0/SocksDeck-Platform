@@ -36,7 +36,7 @@ Every command is a versioned, typed JSON envelope with:
 - monotonically increasing node command sequence;
 - requested actor ID and audit correlation ID.
 
-The agent rejects unknown schema versions, operation names, fields, target IDs, expired commands, duplicate IDs with different payload hashes, invalid sequence numbers and oversized payloads. Maximum command body: 16 KiB. Initial command lease: 60 seconds. A command is never silently re-targeted.
+The agent rejects unknown schema versions, operation names, fields, target IDs, expired commands, duplicate IDs with different payload hashes, invalid sequence numbers and oversized payloads. Before execution, the agent independently recomputes the canonical SHA-256 from command ID, enrolled node ID, sequence, operation and the empty typed-arguments object, then compares hashes in constant time. A mismatch fails closed before any operation runs. Maximum command body: 16 KiB. Initial command lease: 60 seconds. A command is never silently re-targeted.
 
 ## Initial operation allowlist
 
