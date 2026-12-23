@@ -22,6 +22,7 @@ internal static class PostgresServiceOperationStoreTests
         await VerifyUpdaterMigrationLedgerAsync(factory);
         await VerifyRuntimeRoleBoundaryAsync(factory);
         await VerifySecurityDefinerSearchPathsAsync(factory);
+        await VerifyAgentCommandTenantIsolationAsync(factory);
         await using (var readinessConnection = await factory.OpenConnectionAsync())
         {
             Check(await PostgresSchemaReadiness.IsReadyAsync(readinessConnection),
@@ -403,6 +404,139 @@ internal static class PostgresServiceOperationStoreTests
 
         Check(await PostgresSchemaReadiness.IsReadyAsync(connection),
             "PostgreSQL readiness recovers after the unsafe test function is removed");
+    }
+
+    private static async Task VerifyAgentCommandTenantIsolationAsync(TestConnectionFactory factory)
+    {
+        var tenantA = Guid.NewGuid();
+        var tenantB = Guid.NewGuid();
+        var nodeA = Guid.NewGuid();
+        var nodeB = Guid.NewGuid();
+        var commandA = Guid.NewGuid();
+        var commandB = Guid.NewGuid();
+
+        await using (var seed = await factory.OpenConnectionAsync())
+        {
+            foreach (var tenant in new[] { tenantA, tenantB })
+            {
+                await using var insertTenant = seed.CreateCommand();
+                insertTenant.CommandText = """
+                    INSERT INTO public.socksdeck_tenants (tenant_id, slug, display_name, status)
+                    VALUES (@tenant_id, @slug, @display_name, 'active');
+                    """;
+                insertTenant.Parameters.AddWithValue("tenant_id", tenant);
+                insertTenant.Parameters.AddWithValue("slug", $"cmd-{tenant:N}"[..20]);
+                insertTenant.Parameters.AddWithValue("display_name", $"Command tenant {tenant:N}"[..24]);
+                await insertTenant.ExecuteNonQueryAsync();
+            }
+
+            foreach (var item in new[] { (Tenant: tenantA, Node: nodeA, Name: "node-a"), (Tenant: tenantB, Node: nodeB, Name: "node-b") })
+            {
+                await using var insertNode = seed.CreateCommand();
+                insertNode.CommandText = """
+                    INSERT INTO public.socksdeck_nodes
+                        (node_id, tenant_id, node_name, platform, architecture, status)
+                    VALUES (@node_id, @tenant_id, @node_name, 'linux', 'x64', 'online');
+                    """;
+                insertNode.Parameters.AddWithValue("node_id", item.Node);
+                insertNode.Parameters.AddWithValue("tenant_id", item.Tenant);
+                insertNode.Parameters.AddWithValue("node_name", $"{item.Name}-{item.Node:N}"[..40]);
+                await insertNode.ExecuteNonQueryAsync();
+            }
+
+            foreach (var item in new[] { (Tenant: tenantA, Node: nodeA, Command: commandA), (Tenant: tenantB, Node: nodeB, Command: commandB) })
+            {
+                await using var insertCommand = seed.CreateCommand();
+                insertCommand.CommandText = """
+                    INSERT INTO public.socksdeck_agent_commands
+                        (command_id, tenant_id, node_id, sequence_number, idempotency_key,
+                         operation, arguments, payload_sha256, expires_at)
+                    VALUES
+                        (@command_id, @tenant_id, @node_id, 1, @idempotency_key,
+                         'host.health.get', '{}'::jsonb, decode(repeat('11', 32), 'hex'),
+                         clock_timestamp() + INTERVAL '5 minutes');
+                    """;
+                insertCommand.Parameters.AddWithValue("command_id", item.Command);
+                insertCommand.Parameters.AddWithValue("tenant_id", item.Tenant);
+                insertCommand.Parameters.AddWithValue("node_id", item.Node);
+                insertCommand.Parameters.AddWithValue("idempotency_key", Guid.NewGuid());
+                await insertCommand.ExecuteNonQueryAsync();
+            }
+        }
+
+        await using var api = await factory.OpenConnectionAsync();
+        await using (var setRole = api.CreateCommand())
+        {
+            setRole.CommandText = "SET ROLE socksdeck_api;";
+            await setRole.ExecuteNonQueryAsync();
+        }
+        await using var transaction = await api.BeginTransactionAsync();
+        await using (var setTenant = api.CreateCommand())
+        {
+            setTenant.Transaction = transaction;
+            setTenant.CommandText = "SELECT set_config('socksdeck.tenant_id', @tenant_id, TRUE);";
+            setTenant.Parameters.AddWithValue("tenant_id", tenantA.ToString("D"));
+            await setTenant.ExecuteScalarAsync();
+        }
+
+        await using (var visible = api.CreateCommand())
+        {
+            visible.Transaction = transaction;
+            visible.CommandText = "SELECT count(*) FROM public.socksdeck_agent_commands;";
+            Check(Convert.ToInt64(await visible.ExecuteScalarAsync()) == 1,
+                "agent command RLS exposes only the selected tenant's command history");
+        }
+
+        await using (var savepoint = api.CreateCommand())
+        {
+            savepoint.Transaction = transaction;
+            savepoint.CommandText = "SAVEPOINT cross_tenant_command_insert;";
+            await savepoint.ExecuteNonQueryAsync();
+        }
+
+        var crossTenantInsertRejected = false;
+        try
+        {
+            await using var crossTenantInsert = api.CreateCommand();
+            crossTenantInsert.Transaction = transaction;
+            crossTenantInsert.CommandText = """
+                INSERT INTO public.socksdeck_agent_commands
+                    (command_id, tenant_id, node_id, sequence_number, idempotency_key,
+                     operation, arguments, payload_sha256, expires_at)
+                VALUES
+                    (@command_id, @tenant_id, @node_id, 2, @idempotency_key,
+                     'host.health.get', '{}'::jsonb, decode(repeat('22', 32), 'hex'),
+                     clock_timestamp() + INTERVAL '5 minutes');
+                """;
+            crossTenantInsert.Parameters.AddWithValue("command_id", Guid.NewGuid());
+            crossTenantInsert.Parameters.AddWithValue("tenant_id", tenantB);
+            crossTenantInsert.Parameters.AddWithValue("node_id", nodeB);
+            crossTenantInsert.Parameters.AddWithValue("idempotency_key", Guid.NewGuid());
+            await crossTenantInsert.ExecuteNonQueryAsync();
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        {
+            crossTenantInsertRejected = true;
+        }
+
+        await using (var rollbackSavepoint = api.CreateCommand())
+        {
+            rollbackSavepoint.Transaction = transaction;
+            rollbackSavepoint.CommandText = "ROLLBACK TO SAVEPOINT cross_tenant_command_insert;";
+            await rollbackSavepoint.ExecuteNonQueryAsync();
+        }
+        Check(crossTenantInsertRejected,
+            "agent command RLS rejects inserting a command for another tenant even with a valid foreign node");
+
+        await using (var verifyVisible = api.CreateCommand())
+        {
+            verifyVisible.Transaction = transaction;
+            verifyVisible.CommandText = "SELECT count(*) FROM public.socksdeck_agent_commands;";
+            Check(Convert.ToInt64(await verifyVisible.ExecuteScalarAsync()) == 1,
+                "a rejected cross-tenant command insert leaves the selected tenant's queue unchanged");
+        }
+        await transaction.RollbackAsync();
     }
 
     private static async Task VerifyReadinessRejectsPrivilegedApiRoleAsync(TestConnectionFactory factory)
