@@ -7,16 +7,14 @@ case "$role" in
     min_available_memory_mb=2048
     min_cpu=2
     min_disk_mb=10240
-    profile=full
+    profile=full-recommended
     ;;
   control-plane-lite)
-    # 512 MiB-class VPS: allow the OS to retain 256 MiB for the application
-    # stack after boot. This is a floor, not a throughput guarantee.
     min_total_memory_mb=480
     min_available_memory_mb=256
     min_cpu=1
     min_disk_mb=7168
-    profile=lite
+    profile=lite-recommended
     ;;
   agent)
     min_total_memory_mb=512
@@ -64,6 +62,12 @@ printf 'root_available_disk_mb=%s\n' "$disk_mb"
 printf 'required_disk_mb=%s\n' "$min_disk_mb"
 printf 'disk_ok=%s\n' "$disk_ok"
 if [ "$total_ok" = true ] && [ "$available_ok" = true ] && [ "$cpu_ok" = true ] && [ "$disk_ok" = true ]; then
-  echo "status=resource_preflight_passed"; exit 0
+  echo "status=resource_recommendations_met"
+else
+  echo "status=resource_recommendations_not_met"
+  echo "warning=continuing_without_hardware_minimums_per_user_request"
+  echo "warning=low_resources_may_cause_oom_slow_startup_or_insufficient_disk"
 fi
-echo "status=resource_preflight_failed"; exit 2
+# Resource figures are recommendations only. The installer must not reject a
+# host solely for RAM, CPU or free-space figures; package/service failures remain fatal.
+exit 0
