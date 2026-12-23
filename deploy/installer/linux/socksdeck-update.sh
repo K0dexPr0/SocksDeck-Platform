@@ -204,8 +204,39 @@ done
 # migration. The local marker is a checkpoint/cache, not the sole authority.
 runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 <<'SQL' || fail "No se pudo preparar el registro de migraciones de PostgreSQL."
 CREATE TABLE IF NOT EXISTS public.socksdeck_updater_migrations (
-    version VARCHAR(3) PRIMARY KEY CHECK (version ~ '^[0-9]{3}
-  number="${migration%%_*}"
+    version VARCHAR(3) PRIMARY KEY CHECK (version ~ '^[0-9]{3}' AND length(version) = 3),
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE public.socksdeck_updater_migrations OWNER TO socksdeck_migrator;
+REVOKE ALL ON TABLE public.socksdeck_updater_migrations FROM PUBLIC, socksdeck_runtime, socksdeck_api, socksdeck_agent_authenticator;
+GRANT SELECT, INSERT ON TABLE public.socksdeck_updater_migrations TO socksdeck_migrator;
+SQL
+DB_SCHEMA_VERSION="$(runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -Atqc "SELECT COALESCE(MAX(version), '') FROM public.socksdeck_updater_migrations;")" || fail "No se pudo leer el registro de migraciones de PostgreSQL."
+if [[ -z "$DB_SCHEMA_VERSION" ]]; then
+  runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
+    -c "INSERT INTO public.socksdeck_updater_migrations(version) VALUES ('$SCHEMA_VERSION')" || fail "No se pudo inicializar el registro de migraciones con el esquema instalado."
+  DB_SCHEMA_VERSION="$SCHEMA_VERSION"
+fi
+[[ "$DB_SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "El registro de migraciones de PostgreSQL contiene una versión inválida."
+if (( 10#$DB_SCHEMA_VERSION < 10#$SCHEMA_VERSION )); then
+  fail "El marcador local ($SCHEMA_VERSION) está por delante del registro PostgreSQL ($DB_SCHEMA_VERSION); se requiere reconciliación manual."
+fi
+if (( 10#$DB_SCHEMA_VERSION > 10#$SCHEMA_VERSION )); then
+  DB_BASELINE_PRESENT=0
+  for migration in "${MIGRATIONS[@]}"; do
+    [[ "${migration%%_*}" == "$DB_SCHEMA_VERSION" ]] && DB_BASELINE_PRESENT=1
+  done
+  (( DB_BASELINE_PRESENT == 1 )) || fail "El paquete no contiene la versión confirmada por PostgreSQL ($DB_SCHEMA_VERSION)."
+  SCHEMA_VERSION="$DB_SCHEMA_VERSION"
+  printf '%s\n' "$SCHEMA_VERSION" > "$STATE/schema-version.tmp"
+  chmod 0644 "$STATE/schema-version.tmp"
+  chown root:root "$STATE/schema-version.tmp"
+  mv -f "$STATE/schema-version.tmp" "$STATE/schema-version"
+  log "Marcador local reconciliado con el registro PostgreSQL: $SCHEMA_VERSION."
+}
+
+LATEST_MIGRATION="$SCHEMA_VERSION"
+for migration in "${MIGRATIONS[@]}"; do
   (( 10#$number > 10#$SCHEMA_VERSION )) || continue
   log "Aplicando migración $migration..."
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
