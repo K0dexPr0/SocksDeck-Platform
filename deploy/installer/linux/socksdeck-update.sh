@@ -12,12 +12,38 @@ TMP=""
 NEW=""
 log(){ printf '[SocksDeck updater] %s\n' "$*"; }
 fail(){ log "ERROR: $*"; exit 1; }
+OLD=""
+UPDATE_SUCCEEDED=0
 cleanup(){
+  local exit_code=$?
+  set +e
+  # If the process exits after moving the live directory aside, restore it.
+  # Preserve a failed candidate under the update backup for post-mortem review.
+  if [[ -n "$OLD" && -d "$OLD" && "$UPDATE_SUCCEEDED" -ne 1 ]]; then
+    if [[ -e "$PREFIX" || -L "$PREFIX" ]]; then
+      systemctl stop "$SERVICE" >/dev/null 2>&1
+      if [[ ! -e "$BACKUP/control-plane-interrupted" ]]; then
+        mv "$PREFIX" "$BACKUP/control-plane-interrupted"
+      else
+        rm -rf "$PREFIX"
+      fi
+    fi
+    if mv "$OLD" "$PREFIX"; then
+      OLD=""
+      systemctl daemon-reload >/dev/null 2>&1
+      systemctl start "$SERVICE" >/dev/null 2>&1 || log "ATENCIÓN: se restauró el directorio anterior, pero el servicio no pudo arrancar."
+    else
+      log "ERROR CRÍTICO: no se pudo restaurar $OLD. No elimines el respaldo $BACKUP."
+    fi
+  fi
   [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"
   # A staging directory is safe to remove only while it still has its staging name.
   [[ -z "$NEW" || ! -d "$NEW" ]] || rm -rf "$NEW"
+  return "$exit_code"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 [[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
 for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
 [[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
@@ -132,13 +158,14 @@ cp -a "$TMP/payload/." "$NEW/"
 chown -R root:root "$NEW"
 chmod 0755 "$NEW/SocksDeck.Api"
 mv "$PREFIX" "$OLD"
-if ! mv "$NEW" "$PREFIX"; then mv "$OLD" "$PREFIX"; systemctl start "$SERVICE" || true; fail "No se pudo activar el paquete nuevo; restauración aplicada."; fi
+if ! mv "$NEW" "$PREFIX"; then mv "$OLD" "$PREFIX"; OLD=""; systemctl daemon-reload; systemctl start "$SERVICE" || true; fail "No se pudo activar el paquete nuevo; restauración aplicada."; fi
 systemctl daemon-reload
 if ! systemctl start "$SERVICE"; then
   log "La nueva versión no inició. Restaurando la versión anterior..."
   systemctl stop "$SERVICE" || true
   rm -rf "$PREFIX"
   mv "$OLD" "$PREFIX"
+  OLD=""
   systemctl daemon-reload
   systemctl start "$SERVICE" || true
   fail "Actualización revertida automáticamente. Revisa journalctl -u $SERVICE."
@@ -157,14 +184,16 @@ if [[ "$READY" -ne 1 ]]; then
   systemctl start "$SERVICE" || true
   fail "Actualización revertida: la API no superó /health/ready."
 fi
-printf '%s\n' "$TAG" > "$STATE/current-version.tmp"
-chmod 0644 "$STATE/current-version.tmp"
-mv "$STATE/current-version.tmp" "$STATE/current-version"
-rm -rf "$OLD"
-# Refresh the privileged entry points too, so future ADM fixes arrive with each release.
+# Refresh the privileged entry points before discarding the rollback directory.
 install -o root -g root -m 0755 "$PREFIX/deploy/installer/linux/socksdeck-update.sh" /usr/local/sbin/socksdeck-update.new
 install -o root -g root -m 0755 "$PREFIX/deploy/installer/linux/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm.new
 mv -f /usr/local/sbin/socksdeck-update.new /usr/local/sbin/socksdeck-update
 mv -f /usr/local/sbin/socksdeck-adm.new /usr/local/sbin/socksdeck-adm
+printf '%s\n' "$TAG" > "$STATE/current-version.tmp"
+chmod 0644 "$STATE/current-version.tmp"
+mv "$STATE/current-version.tmp" "$STATE/current-version"
+rm -rf "$OLD"
+OLD=""
+UPDATE_SUCCEEDED=1
 log "Actualización completada: $CURRENT -> $TAG"
 log "Panel web actualizado. Configuración, secretos, base de datos y claves se conservaron."
