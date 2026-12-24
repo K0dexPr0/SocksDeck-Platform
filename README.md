@@ -360,23 +360,30 @@ The ADM menu provides service status, panel/API update, logs and restart. The up
 - Do not run the installer on a VPS containing production services until its inventory, backup, firewall plan and recovery access have been reviewed.
 - The repository is public, but a stable release with the correct control-plane asset and SHA-256 manifest must exist before the bootstrap can install anything.
 
-## Instalador Standalone Local
+## Standalone Installer (Local)
 
-The repository also ships a standalone installer under `deploy/installer/linux/install-standalone.sh` for local development and validation. This installer does not require a GitHub Release; it works from the source tree and supports the new i18n, preview and uninstall features.
+The repository also ships a standalone installer under `deploy/installer/linux/install-standalone.sh` for local development and validation. It works from the source tree without requiring a GitHub Release and supports the new i18n, preview and uninstall features.
+
+### Prerequisites
+
+- A Linux VPS (Debian 12/13 or Ubuntu 22.04/24.04/26.04) with systemd.
+- A public DNS name whose A/AAAA record points to the VPS public IP. This domain is required because the installer uses Caddy to issue an HTTPS certificate.
+
+### Quick start
 
 ```bash
 sudo bash deploy/installer/linux/install-standalone.sh --domain panel.tu-dominio.com
 ```
 
-### Command options
+### Options
 
 | Option | Description |
 |---|---|
-| `--domain FQDN` | **Public DNS name for the HTTPS panel** (required). Ejemplo: `panel.tu-dominio.com`. Debe ser un nombre que apunte a la IP pública de tu VPS mediante un registro A/AAAA. |
-| `--profile full|lite` | Full installs all proxy engines; Lite defers Xray/sing-box. |
+| `--domain FQDN` | Public DNS name for the HTTPS panel (required). Example: `panel.tu-dominio.com`. Must resolve to the VPS public IP via A/AAAA records. |
+| `--profile full\|lite` | Full install all proxy engines; Lite defers Xray/sing-box. |
 | `--dry-run` | Validate platform, resources and ports without changing the VPS. |
-| `--preview` / `--ephemeral` | Temporary test mode (implies `--dry-run`). HUD marks simulation, no permanent files, `SOCKSDECK_PREVIEW=1` and all system‑changing actions are blocked with a localized note. |
-| `--lang es|en|pt` | UI language. Persisted to `/etc/socksdeck/lang` on successful install. |
+| `--preview` / `--ephemeral` | Temporary test mode (implies `--dry-run`). HUD marks simulation; no permanent files. `SOCKSDECK_PREVIEW=1` and all system‑changing actions are blocked with a localized note. |
+| `--lang es\|en\|pt` | UI language. Resolution priority: `--lang` > `SOCKSDECK_LANG` > `/etc/socksdeck/lang` > prompt > `es`. Persisted on successful install. |
 | `--uninstall` | Cleanly remove everything SocksDeck installed (stops/disables systemd units, removes binaries, configs, cronjobs, users, database, Caddy with `caddy validate`+rollback, reports removed/failed, log at `/var/log/socksdeck-uninstall.log`). Confirmation word is language‑specific: `BORRAR`/`DELETE`/`APAGAR`. |
 | `--adm-key KEY` | ADM license key (`ADM-XXXX-XXXX-XXXX`); activates against the license office before install. |
 | `--api URL` | License office API base URL (default `https://api.socksdeck-dlc.online/v1`). |
@@ -384,28 +391,25 @@ sudo bash deploy/installer/linux/install-standalone.sh --domain panel.tu-dominio
 
 ### What it deploys
 
-- SocksDeck API and web panel, PostgreSQL, Caddy HTTPS ingress, 3proxy (SOCKS5/HTTP CONNECT), Xray and sing-box (profile‑dependent), local authentication, host/proxy management services, and the ADM menu.
-- PostgreSQL listens only on loopback with TLS/SCRAM; API binds to `127.0.0.1:5080`; Caddy is the public HTTPS entry point.
-- Caddy automatically issues the TLS certificate for the domain you pass via `--domain`. That domain must have a public DNS A/AAAA record pointing to the VPS IP **before** running the installer; otherwise the certificate cannot be issued.
-- Supports Debian 12/13 and Ubuntu 22.04/24.04/26.04 on x86_64 and ARM64.
-- Advisories for RAM (≥2 GB), CPU (≥2 cores) and disk (≥10 GB); low‑resource VPS may succeed with the `lite` profile.
+- SocksDeck API and web panel, PostgreSQL (loopback only), Caddy HTTPS ingress, 3proxy (SOCKS5/HTTP CONNECT), Xray and sing-box (profile-dependent), local authentication, host/proxy management services, and the ADM menu.
+- Resource checks are advisory; low-resource VPS may use the `lite` profile.
 
 ### After installation
 
-- Open `https://panel.tu-dominio.com` (replace with the hostname you configured).
-- Administer the VPS with:
+- Open `https://<your-domain>` (replace with the domain you passed).
+- Administer the VPS:
 
   ```bash
   sudo socksdeck-adm
   ```
 
-- Run the standalone updater:
+- Update the installer:
 
   ```bash
   sudo socksdeck-update
   ```
 
-- Use preview mode to explore the menu without side‑effects:
+- Explore the menu in preview mode:
 
   ```bash
   sudo socksdeck-adm --preview
