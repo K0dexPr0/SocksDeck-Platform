@@ -295,7 +295,7 @@ if (( 10#$DB_SCHEMA_VERSION > 10#$SCHEMA_VERSION )); then
   chown root:root "$STATE/schema-version.tmp"
   mv -f "$STATE/schema-version.tmp" "$STATE/schema-version"
   log "Marcador local reconciliado con el registro PostgreSQL: $SCHEMA_VERSION."
-}
+fi
 
 LATEST_MIGRATION="$SCHEMA_VERSION"
 for migration in "${MIGRATIONS[@]}"; do
