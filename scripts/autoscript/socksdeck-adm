@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# socksdeck-adm — Single entrypoint for the SocksDeck autoscript
+# Usage: socksdeck-adm [--dry-run] <module> [subcommand] [args...]
+
+set -euo pipefail
+IFS=$'\n\t'
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/core.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: socksdeck-adm [--dry-run] <module> [subcommand] [args...]
+
+Modules:
+  core      Core / status helpers
+  pkg       Package management (apt)
+  net       Network / firewall
+  ssh       SSH configuration
+  web       Web server / Caddy
+  xray      Xray (VLESS) provisioning
+  trojango  Trojan-Go provisioning
+  dns       DNS configuration
+  acct      Account / quota management
+  sys       System utilities (systemd)
+  lic       License management
+  ui        UI helpers (no logic)
+
+Options:
+  --dry-run   Print actions without executing them
+  -h, --help  Show this help
+
+Examples:
+  socksdeck-adm --dry-run pkg install curl
+  socksdeck-adm core status
+USAGE
+}
+
+# ---------------------------------------------------------------------------
+# Parse global options
+# ---------------------------------------------------------------------------
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run)
+      DRY_RUN=1
+      export DRY_RUN
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -*)
+      LOG ERR "Unknown option: $1"
+      usage
+      exit 10
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -eq 0 ]]; then
+  usage
+  exit 10
+fi
+
+MODULE="$1"
+shift
+
+case "${MODULE}" in
+  core|pkg|net|ssh|web|xray|trojango|dns|acct|sys|lic|ui) ;;
+  *)
+    LOG ERR "Unknown module: ${MODULE}"
+    usage
+    exit 10
+    ;;
+esac
+
+MODULE_FILE="${SCRIPT_DIR}/${MODULE}.sh"
+
+if [[ -f "${MODULE_FILE}" ]]; then
+  # shellcheck source=/dev/null
+  source "${MODULE_FILE}"
+  if declare -F "${MODULE}_main" >/dev/null 2>&1; then
+    "${MODULE}_main" "$@"
+  else
+    LOG ERR "Module ${MODULE} does not define ${MODULE}_main"
+    exit 12
+  fi
+else
+  # Fallback: core module is handled directly
+  if [[ "${MODULE}" == "core" ]]; then
+    LOG INFO "core module loaded (no subcommand handler yet)"
+    exit 0
+  fi
+  LOG ERR "Module file not found: ${MODULE_FILE}"
+  exit 12
+fi
