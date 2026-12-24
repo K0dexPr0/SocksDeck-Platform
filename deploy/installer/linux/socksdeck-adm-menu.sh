@@ -3,11 +3,11 @@
 set -Eeuo pipefail
 if [[ "$EUID" -ne 0 ]]; then echo "Ejecuta: sudo socksdeck-adm" >&2; exit 77; fi
 
-adm_wait_enter() { read -r -p 'Enter para continuar...' _ || true; }
+adm_wait_enter() { read -r -p 'Pulsa Intro para continuar...' _ || true; }
 
 # ── Apariencia del menú principal: cajas, colores y datos reales ──
 # Tema persistente en /etc/socksdeck/menu-theme: azul|verde|ambar|rojo|mono
-# (MENU THEME). Sin NO_COLOR, sin TERM=dumb y solo en terminal real; si no, vacío.
+# (Tema del menú). Sin NO_COLOR, sin TERM=dumb y solo en terminal real; si no, vacío.
 ADM_C_RESET="" ADM_C_BORDER="" ADM_C_LABEL="" ADM_C_VALUE="" ADM_C_MENU=""
 ADM_C_NUM="" ADM_C_ON="" ADM_C_OFF="" ADM_C_UNK="" ADM_C_UNDER="" ADM_C_PROMPT=""
 ADM_THEME="azul"
@@ -60,13 +60,91 @@ ADM_BOX_INNER=78
 ADM_SVC_PLAIN=""
 ADM_SVC_COLORED=""
 
+# Ancho visible real: descuenta secuencias ANSI y cuenta 2 las columnas
+# de caracteres anchos (CJK/emoji), 0 las marcas combinantes. Funciona
+# igual con bash en modo bytes (C) o multibyte (UTF-8).
+adm_visible_width() {
+  local s="${1:-}" mode="byte" sample="─" len=0 i=0 j=0 b=0 b2=0 cp=0 adv=1 w=0 state=0
+  if (( ${#sample} == 1 )); then mode="char"; fi
+  len=${#s}
+  while (( i < len )); do
+    printf -v b '%d' "'${s:i:1}" 2>/dev/null || b=0
+    if (( state == 1 )); then
+      if (( b == 91 )); then state=2; else state=0; fi
+      i=$((i + 1))
+      continue
+    fi
+    if (( state == 2 )); then
+      i=$((i + 1))
+      if (( b >= 64 && b <= 126 )); then state=0; fi
+      continue
+    fi
+    if (( b == 27 )); then state=1; i=$((i + 1)); continue; fi
+    if [[ "$mode" == "char" ]]; then
+      cp=$b; adv=1
+    elif (( b < 128 )); then
+      cp=$b; adv=1
+    elif (( b >= 240 )); then
+      cp=$((b & 7)); adv=4
+    elif (( b >= 224 )); then
+      cp=$((b & 15)); adv=3
+    elif (( b >= 192 )); then
+      cp=$((b & 31)); adv=2
+    else
+      cp=$b; adv=1
+    fi
+    if [[ "$mode" == "byte" && $adv -gt 1 ]]; then
+      for ((j = 1; j < adv && i + j < len; j++)); do
+        printf -v b2 '%d' "'${s:i+j:1}" 2>/dev/null || b2=0
+        cp=$(((cp << 6) | (b2 & 63)))
+      done
+    fi
+    if (( cp >= 0x300 && cp <= 0x36f || cp == 0x200b || cp == 0xfe0f )); then
+      :
+    elif (( cp >= 0x1100 && cp <= 0x115f || cp >= 0x2e80 && cp <= 0xa4cf || cp >= 0xac00 && cp <= 0xd7a3 || cp >= 0xf900 && cp <= 0xfaff || cp >= 0xfe30 && cp <= 0xfe6f || cp >= 0xff00 && cp <= 0xff60 || cp >= 0x1f300 && cp <= 0x1faff || cp >= 0x20000 && cp <= 0x2fffd )); then
+      w=$((w + 2))
+    else
+      w=$((w + 1))
+    fi
+    i=$((i + adv))
+  done
+  printf '%s' "$w"
+}
+
+ADM_SPACES=""
+adm_spaces() { # $1=cantidad -> ADM_SPACES
+  ADM_SPACES=""
+  if (( ${1:-0} > 0 )); then printf -v ADM_SPACES '%*s' "$1" ''; fi
+}
+
+# Vista previa: falta /proc o systemctl, o estamos en WSL/Windows.
+# En ese entorno los datos "reales" serían engañosos (loadavg sintético...).
+adm_is_preview() {
+  if [[ ! -d /proc ]]; then return 0; fi
+  if [[ ! -r /proc/uptime && ! -r /proc/stat && ! -r /proc/meminfo ]]; then return 0; fi
+  if ! command -v systemctl >/dev/null 2>&1; then return 0; fi
+  if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then return 0; fi
+  if grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; then return 0; fi
+  return 1
+}
+
+adm_estado_es() { # ON|OFF|— -> Activo|Inactivo|—
+  case "${1:-}" in
+    ON) printf 'Activo' ;;
+    OFF) printf 'Inactivo' ;;
+    *) printf '—' ;;
+  esac
+}
+
 adm_box_width() {
   local cols=80
-  if command -v tput >/dev/null 2>&1; then
+  if [[ "${COLUMNS:-}" =~ ^[0-9]+$ ]]; then
+    cols="$COLUMNS"
+  elif command -v tput >/dev/null 2>&1; then
     cols="$(tput cols 2>/dev/null || echo 80)"
   fi
   [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
-  if (( cols > 88 )); then cols=88; elif (( cols < 76 )); then cols=76; fi
+  if (( cols > 120 )); then cols=120; elif (( cols < 76 )); then cols=76; fi
   printf '%s' "$cols"
 }
 
@@ -78,23 +156,28 @@ adm_box_top() { # $1=esquina izquierda $2=esquina derecha
 }
 
 adm_box_line() { # $1=texto plano visible $2=mismo texto ya coloreado
-  local plain="$1" colored="$2" pad sp=""
-  pad=$((ADM_BOX_INNER - ${#plain}))
-  if (( pad < 1 )); then pad=1; fi
-  printf -v sp '%*s' "$pad" ''
-  printf '%s│%s%s%s%s│%s\n' "$ADM_C_BORDER" "$ADM_C_RESET" "$colored" "$sp" "$ADM_C_BORDER" "$ADM_C_RESET"
+  local plain="$1" colored="$2" pad=0
+  pad=$((ADM_BOX_INNER - $(adm_visible_width "$plain")))
+  if (( pad < 0 )); then pad=0; fi
+  adm_spaces "$pad"
+  printf '%s│%s%s%s%s│%s\n' "$ADM_C_BORDER" "$ADM_C_RESET" "$colored" "$ADM_SPACES" "$ADM_C_BORDER" "$ADM_C_RESET"
 }
 
-adm_box_row() { # $1=etiqueta $2=valor
-  local label="$1" value="$2" lpad plain colored
-  printf -v lpad '%-15s' "$label"
+adm_box_row() { # $1=etiqueta $2=valor; columna de etiquetas de 19 (Sistema operativo)
+  local label="$1" value="$2" vis=0 padn=0 lpad="" plain="" colored=""
+  vis="$(adm_visible_width "$label")"
+  padn=$((19 - vis))
+  if (( padn < 0 )); then padn=0; fi
+  adm_spaces "$padn"
+  lpad="${label}${ADM_SPACES}"
   plain="  ${lpad} : ${value}"
   colored="  ${ADM_C_LABEL}${lpad}${ADM_C_RESET} : ${ADM_C_VALUE}${value}${ADM_C_RESET}"
   adm_box_line "$plain" "$colored"
 }
 
 adm_cpu_percent() {
-  [[ -r /proc/stat ]] || { printf 'N/D'; return; }
+  if adm_is_preview; then printf 'N/D (vista previa)'; return; fi
+  [[ -r /proc/stat ]] || { printf 'N/D (no disponible)'; return; }
   local a="" b="" t1="" i1="" t2="" i2="" dt=0 di=0 pct=""
   a="$(awk '/^cpu / {t=0; for (i=2; i<=NF; i++) t+=$i; print t, $5}' /proc/stat 2>/dev/null)" || true
   read -r t1 i1 <<<"$a"
@@ -127,19 +210,20 @@ adm_service_state() { # primeras unidades existentes; ON/OFF real o — si no in
   printf '%s' "$st"
 }
 
-adm_svc_segment() { # $1=etiqueta $2=estado $3=ancho de columna; deja ADM_SVC_PLAIN/COLORED
-  local label="$1" state="$2" width="$3" plain_seg colored_seg pad sp=""
-  plain_seg="${label} : ${state}"
-  pad=$((width - ${#plain_seg}))
+adm_svc_segment() { # $1=etiqueta $2=estado interno $3=ancho de columna; deja ADM_SVC_PLAIN/COLORED
+  local label="$1" state="$2" width="$3" plain_seg="" colored_seg="" disp="" pad=0
+  disp="$(adm_estado_es "$state")"
+  plain_seg="${label} : ${disp}"
+  pad=$((width - $(adm_visible_width "$plain_seg")))
   if (( pad < 0 )); then pad=0; fi
-  printf -v sp '%*s' "$pad" ''
+  adm_spaces "$pad"
   case "$state" in
-    ON)  colored_seg="${ADM_C_LABEL}${label}${ADM_C_RESET} : ${ADM_C_ON}${state}${ADM_C_RESET}" ;;
-    OFF) colored_seg="${ADM_C_LABEL}${label}${ADM_C_RESET} : ${ADM_C_OFF}${state}${ADM_C_RESET}" ;;
-    *)   colored_seg="${ADM_C_LABEL}${label}${ADM_C_RESET} : ${ADM_C_UNK}${state}${ADM_C_RESET}" ;;
+    ON)  colored_seg="${ADM_C_LABEL}${label}${ADM_C_RESET} : ${ADM_C_ON}${disp}${ADM_C_RESET}" ;;
+    OFF) colored_seg="${ADM_C_LABEL}${label}${ADM_C_RESET} : ${ADM_C_OFF}${disp}${ADM_C_RESET}" ;;
+    *)   colored_seg="${ADM_C_LABEL}${label}${ADM_C_RESET} : ${ADM_C_UNK}${disp}${ADM_C_RESET}" ;;
   esac
-  ADM_SVC_PLAIN="${plain_seg}${sp}"
-  ADM_SVC_COLORED="${colored_seg}${sp}"
+  ADM_SVC_PLAIN="${plain_seg}${ADM_SPACES}"
+  ADM_SVC_COLORED="${colored_seg}${ADM_SPACES}"
 }
 
 # ── Protocolos: conteo/lista/altas/bajas sobre las configs reales ──
@@ -489,38 +573,50 @@ adm_ssh_ws_state() {
 
 adm_protocol_counters_box() {
   local ssh_c="" vmess_c="" vless_c="" trojan_c=""
-  local plain="" colored="" seg="" sp=""
+  local plain="" colored="" seg="" vis=0 padn=0 leftn=0 rightn=0 lsp="" rsp="" segw=18
+  segw=$(( (ADM_BOX_INNER - 2) / 4 ))
+  if (( segw < 18 )); then segw=18; fi
   ssh_c="$(adm_count_ssh_accounts)"; vmess_c="$(adm_count_protocol vmess)"
   vless_c="$(adm_count_protocol vless)"; trojan_c="$(adm_count_protocol trojan)"
   adm_box_top "┌" "┐"
   plain="  "; colored="  "
   for seg in "SSH" "VMESS" "VLESS" "TROJAN"; do
-    printf -v sp '%-18s' "$seg"
-    plain+="$sp"; colored+="${ADM_C_NUM}${seg}${ADM_C_RESET}${sp:${#seg}}"
+    vis="$(adm_visible_width "$seg")"
+    padn=$((segw - vis)); if (( padn < 0 )); then padn=0; fi
+    leftn=$((padn / 2)); rightn=$((padn - leftn))
+    adm_spaces "$leftn"; lsp="$ADM_SPACES"
+    adm_spaces "$rightn"; rsp="$ADM_SPACES"
+    plain+="${lsp}${seg}${rsp}"; colored+="${lsp}${ADM_C_NUM}${seg}${ADM_C_RESET}${rsp}"
   done
   adm_box_line "$plain" "$colored"
   plain="  "; colored="  "
   for seg in "$ssh_c" "$vmess_c" "$vless_c" "$trojan_c"; do
-    printf -v sp '%-18s' "$seg"
-    plain+="$sp"; colored+="${ADM_C_LABEL}${seg}${ADM_C_RESET}${sp:${#seg}}"
+    vis="$(adm_visible_width "$seg")"
+    padn=$((segw - vis)); if (( padn < 0 )); then padn=0; fi
+    leftn=$((padn / 2)); rightn=$((padn - leftn))
+    adm_spaces "$leftn"; lsp="$ADM_SPACES"
+    adm_spaces "$rightn"; rsp="$ADM_SPACES"
+    plain+="${lsp}${seg}${rsp}"; colored+="${lsp}${ADM_C_LABEL}${seg}${ADM_C_RESET}${rsp}"
   done
   adm_box_line "$plain" "$colored"
   adm_box_top "└" "┘"
 }
 
 adm_services_box() {
-  local plain="  " colored="  " st=""
+  local plain="  " colored="  " st="" segw=18
+  segw=$(( (ADM_BOX_INNER - 2) / 4 ))
+  if (( segw < 18 )); then segw=18; fi
   adm_box_top "┌" "┐"
-  st="$(adm_service_state ssh.service sshd.service)"; adm_svc_segment "SSH" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
-  st="$(adm_service_state nginx.service)"; adm_svc_segment "NGINX" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
-  st="$(adm_service_state socksdeck-xray.service xray.service)"; adm_svc_segment "XRAY" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
-  st="$(adm_trojan_state)"; adm_svc_segment "TROJAN" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_service_state ssh.service sshd.service)"; adm_svc_segment "SSH" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_service_state nginx.service)"; adm_svc_segment "NGINX" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_service_state socksdeck-xray.service xray.service)"; adm_svc_segment "XRAY" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_trojan_state)"; adm_svc_segment "TROJAN" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
   adm_box_line "$plain" "$colored"
   plain="  "; colored="  "
-  st="$(adm_service_state stunnel4.service stunnel.service)"; adm_svc_segment "STUNNEL" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
-  st="$(adm_service_state dropbear.service)"; adm_svc_segment "DROPBEAR" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
-  st="$(adm_ssh_ws_state)"; adm_svc_segment "SSH-WS" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
-  st="$(adm_service_state socksdeck-api.service)"; adm_svc_segment "API" "$st" 18; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_service_state stunnel4.service stunnel.service)"; adm_svc_segment "STUNNEL" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_service_state dropbear.service)"; adm_svc_segment "DROPBEAR" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_ssh_ws_state)"; adm_svc_segment "SSH-WS" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
+  st="$(adm_service_state socksdeck-api.service)"; adm_svc_segment "API" "$st" "$segw"; plain+="$ADM_SVC_PLAIN"; colored+="$ADM_SVC_COLORED"
   adm_box_line "$plain" "$colored"
   adm_box_top "└" "┘"
 }
@@ -653,15 +749,15 @@ adm_expiry_in() {
   case "$raw" in
     null|NULL|Sin\ caducidad|sin\ caducidad|never) printf 'Sin caducidad'; return ;;
   esac
-  if [[ "$raw" =~ ^[0-9]+$ ]]; then printf '%s Days' "$raw"; return; fi
-  if [[ "$raw" == *"Days"* || "$raw" == *"days"* || "$raw" == *"Días"* || "$raw" == *"dias"* ]]; then
+  if [[ "$raw" =~ ^[0-9]+$ ]]; then printf '%s días' "$raw"; return; fi
+  if [[ "$raw" == *"días"* || "$raw" == *"dias"* || "$raw" == *"Days"* || "$raw" == *"days"* ]]; then
     printf '%s' "$raw"; return
   fi
   exp="$(date -d "$raw" +%s 2>/dev/null)" || exp=""
   if [[ -z "$exp" ]]; then printf '%s' "$raw"; return; fi
   now="$(date +%s 2>/dev/null)" || now=0
   days=$(( (exp - now) / 86400 ))
-  if (( days >= 0 )); then printf '%s Days' "$days"; else printf 'Expired %s Days ago' "$((-days))"; fi
+  if (( days >= 0 )); then printf '%s días' "$days"; else printf 'Venció hace %s días' "$((-days))"; fi
 }
 
 adm_license_user() {
@@ -711,11 +807,22 @@ adm_main_header() {
     up="$(uptime -p 2>/dev/null | sed 's/^up //')" || true
     if [[ -z "$up" ]]; then up="N/D"; fi
   fi
-  if [[ -r /proc/loadavg ]]; then
+  if adm_is_preview; then
+    load="N/D (vista previa)"
+  elif [[ -r /proc/loadavg ]]; then
     load="$(awk '{printf "%s %s %s", $1, $2, $3}' /proc/loadavg 2>/dev/null)" || true
-    if [[ -z "$load" ]]; then load="N/D"; fi
+    if [[ -z "$load" ]]; then load="Fallo al consultar"; fi
+  else
+    load="N/D (no disponible)"
   fi
-  left_pad=$(( (ADM_BOX_INNER - ${#title}) / 2 ))
+  if adm_is_preview; then
+    if [[ "$ram" == "N/D" ]]; then ram="N/D (vista previa)"; fi
+    if [[ "$swap" == "N/D" ]]; then swap="N/D (vista previa)"; fi
+    if [[ "$up" == "N/D" ]]; then up="N/D (vista previa)"; fi
+    if [[ "$ip" == "N/D" ]]; then ip="N/D (vista previa)"; fi
+    if [[ "$os" == "N/D ("* ]]; then os="${os/N\/D/N\/D (vista previa)}"; fi
+  fi
+  left_pad=$(( (ADM_BOX_INNER - $(adm_visible_width "$title")) / 2 ))
   if (( left_pad < 0 )); then left_pad=0; fi
   printf -v spaces '%*s' "$left_pad" ''
   title_plain="${spaces}${title}"
@@ -723,19 +830,19 @@ adm_main_header() {
   printf '\n'
   adm_box_top "┌" "┐"
   adm_box_line "$title_plain" "$title_colored"
-  adm_box_row "OS" "$os"
+  adm_box_row "Sistema operativo" "$os"
   adm_box_row "CPU" "$cpu"
-  adm_box_row "DOMAIN" "$domain"
+  adm_box_row "Dominio" "$domain"
   adm_box_row "CLOUDFLARE" "$cloudflare"
   adm_box_row "NS" "$ns"
   adm_box_row "RAM" "$ram"
   adm_box_row "SWAP RAM" "$swap"
   adm_box_row "IP VPS" "$ip"
-  adm_box_row "DISK" "$disk"
-  adm_box_row "REBOOT" "$reboot"
-  adm_box_row "UPTIME" "$up"
-  adm_box_row "LOAD AVG" "$load"
-  adm_box_row "DEVELOPER" "꧁ Joel DLC/KodexDev ꧂"
+  adm_box_row "Disco" "$disk"
+  adm_box_row "Reinicio" "$reboot"
+  adm_box_row "Tiempo activo" "$up"
+  adm_box_row "Carga promedio" "$load"
+  adm_box_row "Desarrollador" "Joel DLC/KodexDev"
   adm_box_top "└" "┘"
   printf '\n'
   adm_protocol_counters_box
@@ -744,16 +851,16 @@ adm_main_header() {
 }
 
 ADM_MENU_COLORED=""
-adm_menu_colored() { # $1=entrada visible -> ADM_MENU_COLORED ("[01] SSH [Menu]" o "1) texto")
+adm_menu_colored() { # $1=entrada visible -> ADM_MENU_COLORED ("[01] SSH [Menú]" o "1) texto")
   local plain="$1" num="" label="" suffix=""
   ADM_MENU_COLORED=""
   if [[ "$plain" == \[* ]]; then
     num="${plain%%]*}]"
     label="${plain#*]}"; label="${label# }"
     suffix=""
-    if [[ "$label" == *"[Menu]" ]]; then suffix=" [Menu]"; label="${label% \[Menu\]}"; fi
+    if [[ "$label" == *"[Menú]" ]]; then suffix=" [Menú]"; label="${label% \[Menú\]}"; fi
     ADM_MENU_COLORED="${ADM_C_NUM}${num}${ADM_C_RESET} ${ADM_C_MENU}${label}${ADM_C_RESET}"
-    if [[ -n "$suffix" ]]; then ADM_MENU_COLORED+=" ${ADM_C_NUM}[Menu]${ADM_C_RESET}"; fi
+    if [[ -n "$suffix" ]]; then ADM_MENU_COLORED+=" ${ADM_C_NUM}[Menú]${ADM_C_RESET}"; fi
   else
     num="${plain%%)*})"
     label="${plain#*)}"; label="${label# }"
@@ -763,43 +870,47 @@ adm_menu_colored() { # $1=entrada visible -> ADM_MENU_COLORED ("[01] SSH [Menu]"
 
 adm_menu_pair() { # $1=entrada izquierda $2=entrada derecha (vacía = sin columna derecha)
   local left_plain="$1" right_plain="${2:-}"
-  local left_colored="" right_colored="" plain="" colored="" pad=0 sp=""
+  local left_colored="" right_colored="" plain="" colored="" pad=0 colw=38
   adm_menu_colored "$left_plain"; left_colored="$ADM_MENU_COLORED"
   if [[ -n "$right_plain" ]]; then
     adm_menu_colored "$right_plain"; right_colored="$ADM_MENU_COLORED"
   fi
-  pad=$((38 - ${#left_plain}))
+  colw=$((ADM_BOX_INNER / 2 - 1))
+  if (( colw < 34 )); then colw=34; fi
+  pad=$((colw - $(adm_visible_width "$left_plain")))
   if (( pad < 2 )); then pad=2; fi
-  printf -v sp '%*s' "$pad" ''
-  plain="  ${left_plain}${sp}${right_plain}"
-  colored="  ${left_colored}${sp}${right_colored}"
+  adm_spaces "$pad"
+  plain="  ${left_plain}${ADM_SPACES}${right_plain}"
+  colored="  ${left_colored}${ADM_SPACES}${right_colored}"
   adm_box_line "$plain" "$colored"
 }
 
 adm_main_menu_box() {
   adm_box_top "┌" "┐"
-  adm_menu_pair "[01] SSH [Menu]" "[08] ADD-HOST [Menu]"
-  adm_menu_pair "[02] VMESS [Menu]" "[09] RUNNING [Menu]"
-  adm_menu_pair "[03] VLESS [Menu]" "[10] WS PORT (OVPN) [Menu]"
-  adm_menu_pair "[04] TROJAN [Menu]" "[11] INSTALL BOT [Menu]"
-  adm_menu_pair "[05] SETING [Menu]" "[12] BANDWITH [Menu]"
-  adm_menu_pair "[06] TRIALL [Menu]" "[13] MENU THEME [Menu]"
-  adm_menu_pair "[07] BACKUP [Menu]" "[14] UPDATE SCRIPT [Menu]"
+  adm_box_line "  MENÚ PRINCIPAL (01-14, con cero inicial)" "  ${ADM_C_LABEL}MENÚ PRINCIPAL${ADM_C_RESET} (01-14, con cero inicial)"
+  adm_menu_pair "[01] SSH [Menú]" "[08] Agregar dominio [Menú]"
+  adm_menu_pair "[02] VMESS [Menú]" "[09] En ejecución [Menú]"
+  adm_menu_pair "[03] VLESS [Menú]" "[10] Puerto WS (OVPN) [Menú]"
+  adm_menu_pair "[04] TROJAN [Menú]" "[11] Instalar bot [Menú]"
+  adm_menu_pair "[05] Configuración [Menú]" "[12] Ancho de banda [Menú]"
+  adm_menu_pair "[06] Prueba [Menú]" "[13] Tema del menú [Menú]"
+  adm_menu_pair "[07] Respaldo [Menú]" "[14] Actualizar script [Menú]"
   adm_box_top "└" "┘"
   printf '\n'
   adm_box_top "┌" "┐"
+  adm_box_line "  ACCESOS DIRECTOS (1-9, sin cero inicial)" "  ${ADM_C_LABEL}ACCESOS DIRECTOS${ADM_C_RESET} (1-9, sin cero inicial)"
   adm_menu_pair "1) Estado del ADM y servicios" "6) Módulos VIP-Autoscript"
   adm_menu_pair "2) Actualizar ADM (panel + API)" "7) Optimizar VPS"
   adm_menu_pair "3) Ver logs del ADM" "8) Cambiar clave SSH"
   adm_menu_pair "4) Reiniciar ADM" "9) Prueba de host"
   adm_menu_pair "5) Métodos (aprovisionamiento VPS)" ""
   adm_menu_pair "0) Salir" ""
-  adm_box_line "  Escribe 01-14 (menú) o 1-9 (ADM) · 05=SETING, 5=Métodos" "  ${ADM_C_PROMPT}Escribe 01-14 (menú) o 1-9 (ADM) · 05=SETING, 5=Métodos${ADM_C_RESET}"
+  adm_box_line "  01-14 menú · 1-9 directos · 05=Configuración · 5=Métodos · 0 Salir" "  ${ADM_C_PROMPT}01-14 menú · 1-9 directos · 05=Configuración · 5=Métodos · 0 Salir${ADM_C_RESET}"
   adm_box_top "└" "┘"
 }
 
 adm_main_footer() {
-  local version="dev" version_display="dev" plan="" user="" expiry="" f=""
+  local version="dev" version_display="Sin registrar" plan="" user="" expiry="" f=""
   for f in /etc/socksdeck/version /usr/local/share/socksdeck-autoscript/VERSION /var/lib/socksdeck/version; do
     if [[ -r "$f" ]]; then
       version="$(head -n 1 "$f" 2>/dev/null)" || true
@@ -809,18 +920,18 @@ adm_main_footer() {
   done
   plan="$(adm_estado_field plan)"
   if [[ "$version" == "dev" ]]; then
-    version_display="dev"
+    version_display="Sin registrar"
   else
-    version_display="${version} Last Update"
+    version_display="${version} (última actualización)"
   fi
   if [[ -n "$plan" ]]; then version_display="${version_display} (${plan})"; fi
   user="$(adm_license_user)"
   expiry="$(adm_expiry_in)"
   printf '\n'
   adm_box_top "┌" "┐"
-  adm_box_row "Version" "$version_display"
-  adm_box_row "User" "$user"
-  adm_box_row "Expiry In" "$expiry"
+  adm_box_row "Versión" "$version_display"
+  adm_box_row "Usuario" "$user"
+  adm_box_row "Expira en" "$expiry"
   adm_box_top "└" "┘"
 }
 
@@ -1041,10 +1152,10 @@ adm_ssh_expiry_date() { # $1=trial|normal -> YYYY-MM-DD por stdout (prompts a st
 }
 
 adm_create_ssh_account() { # $1=trial|normal
-  local kind="${1:-normal}" user="" expiry="" pass="" comment="SocksDeck SSH"
+  local kind="${1:-normal}" kind_es="normal" user="" expiry="" pass="" comment="SocksDeck SSH"
   clear || true
-  if [[ "$kind" == "trial" ]]; then comment="SocksDeck Trial"; fi
-  printf '\n  CREAR CUENTA SSH (%s)\n  ========================\n' "$kind"
+  if [[ "$kind" == "trial" ]]; then comment="SocksDeck Prueba"; kind_es="prueba"; fi
+  printf '\n  CREAR CUENTA SSH (%s)\n  ========================\n' "$kind_es"
   read -r -p 'Usuario SSH: ' user || user=""
   if ! adm_valid_username "$user"; then
     echo "Usuario no válido (minúsculas, dígitos, _ o -, 2-31 caracteres)."
@@ -1071,15 +1182,16 @@ adm_create_ssh_account() { # $1=trial|normal
 }
 
 adm_list_ssh_accounts() { # $1=trial|all
-  local mode="${1:-all}" list="" u="" exp="" count=0
+  local mode="${1:-all}" mode_es="todas" list="" u="" exp="" count=0
   clear || true
-  printf '\n  CUENTAS SSH (%s)\n  ==================\n' "$mode"
+  if [[ "$mode" == "trial" ]]; then mode_es="prueba"; fi
+  printf '\n  CUENTAS SSH (%s)\n  ==================\n' "$mode_es"
   if [[ ! -r /etc/passwd ]]; then
     echo 'No se encontró /etc/passwd.'
     adm_wait_enter; return
   fi
   if [[ "$mode" == "trial" ]]; then
-    list="$(awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ && $5 ~ /Trial/ {print $1}' /etc/passwd 2>/dev/null)" || list=""
+    list="$(awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ && $5 ~ /(Trial|Prueba)/ {print $1}' /etc/passwd 2>/dev/null)" || list=""
   else
     list="$(awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1}' /etc/passwd 2>/dev/null)" || list=""
   fi
@@ -1147,11 +1259,11 @@ adm_ssh_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  SSH [Menu]\n  ==========\n'
-    printf '  Cuenta SSH reales: %s\n\n' "$(adm_count_ssh_accounts)"
+    printf '\n  SSH [Menú]\n  ==========\n'
+    printf '  Cuentas SSH reales: %s\n\n' "$(adm_count_ssh_accounts)"
     printf '  1) Listar cuentas SSH\n'
     printf '  2) Crear cuenta SSH\n'
-    printf '  3) Crear cuenta TRIAL SSH\n'
+    printf '  3) Crear cuenta SSH de prueba\n'
     printf '  4) Cambiar contraseña de una cuenta\n'
     printf '  5) Eliminar cuenta SSH\n'
     printf '  6) Estado del servicio SSH\n'
@@ -1176,12 +1288,12 @@ adm_trial_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  TRIALL [Menu]\n  =============\n'
-    printf '  Cuentas trial SSH: ver opción 2\n\n'
-    printf '  1) Crear trial SSH (1 día por defecto)\n'
-    printf '  2) Listar trials SSH\n'
-    printf '  3) Cambiar contraseña de un trial\n'
-    printf '  4) Eliminar un trial\n'
+    printf '\n  Prueba [Menú]\n  =============\n'
+    printf '  Cuentas SSH de prueba: ver opción 2\n\n'
+    printf '  1) Crear cuenta SSH de prueba (1 día por defecto)\n'
+    printf '  2) Listar cuentas SSH de prueba\n'
+    printf '  3) Cambiar contraseña de una cuenta de prueba\n'
+    printf '  4) Eliminar una cuenta de prueba\n'
     printf '  0) Volver al menú principal\n'
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
@@ -1200,7 +1312,7 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
   upper="$(printf '%s' "$proto" | tr '[:lower:]' '[:upper:]')"
   while true; do
     clear || true
-    printf '\n  %s [Menu]\n  ==========\n' "$upper"
+    printf '\n  %s [Menú]\n  ==========\n' "$upper"
     printf '  Clientes %s reales: %s\n\n' "$upper" "$(adm_count_protocol "$proto")"
     printf '  1) Estado del servicio\n'
     printf '  2) Listar clientes\n'
@@ -1212,8 +1324,8 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
     case "$c" in
       1)
         case "$proto" in
-          trojan) st="$(adm_trojan_state)"; printf '  Estado TROJAN: %s\n' "$st"; (systemctl --no-pager status trojan-go.service 2>/dev/null || systemctl --no-pager status trojan.service 2>/dev/null || systemctl --no-pager status socksdeck-xray.service 2>/dev/null || echo 'Motor TROJAN no encontrado.') || true ;;
-          *) st="$(adm_service_state socksdeck-xray.service xray.service)"; printf '  Estado XRAY (%s): %s\n' "$upper" "$st"; (systemctl --no-pager status socksdeck-xray.service 2>/dev/null || systemctl --no-pager status xray.service 2>/dev/null || echo 'Servicio Xray no encontrado.') || true ;;
+          trojan) st="$(adm_trojan_state)"; printf '  Estado TROJAN: %s\n' "$(adm_estado_es "$st")"; (systemctl --no-pager status trojan-go.service 2>/dev/null || systemctl --no-pager status trojan.service 2>/dev/null || systemctl --no-pager status socksdeck-xray.service 2>/dev/null || echo 'Motor TROJAN no encontrado.') || true ;;
+          *) st="$(adm_service_state socksdeck-xray.service xray.service)"; printf '  Estado XRAY (%s): %s\n' "$upper" "$(adm_estado_es "$st")"; (systemctl --no-pager status socksdeck-xray.service 2>/dev/null || systemctl --no-pager status xray.service 2>/dev/null || echo 'Servicio Xray no encontrado.') || true ;;
         esac
         adm_wait_enter
         ;;
@@ -1246,7 +1358,7 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
         if ( export ADM_ACTION=add ADM_NAME="$name" ADM_CRED="$cred" ADM_PORT="$port"; adm_proto_py apply "$proto" ); then
           printf 'Cliente creado. Guarda la credencial: %s\n' "$cred"
         else
-          echo 'No se pudo aplicar: revisa que el motor Xray/Trojan-Go exista (opción 5 o UPDATE SCRIPT) y que haya config de protocolo.'
+          echo 'No se pudo aplicar: revisa que el motor Xray/Trojan-Go exista (opción 5 o Actualizar script) y que haya config de protocolo.'
         fi
         adm_wait_enter
         ;;
@@ -1275,21 +1387,21 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
   done
 }
 
-# ── ADD-HOST: DOMAIN / CLOUDFLARE / NS funcionales ────────────────
+# ── Agregar dominio: DOMAIN / CLOUDFLARE / NS funcionales ────────────────
 adm_add_host() {
   local cur_domain="" cur_cf="" cur_ns="" new_domain="" new_cf="" new_ns=""
   local old_esc="" ts="" f="" i=0 valid=1
   local -a bak_files=() bak_paths=()
   clear || true
-  printf '\n  ADD-HOST [Menu]\n  ===============\n'
+  printf '\n  Agregar dominio [Menú]\n  ===============\n'
   cur_domain="$(adm_domain_value)"; cur_cf="$(adm_cloudflare_domain "$cur_domain")"; cur_ns="$(adm_ns_domain "$cur_domain")"
-  printf '  DOMAIN:     %s\n  CLOUDFLARE: %s\n  NS:         %s\n\n' "$cur_domain" "$cur_cf" "$cur_ns"
+  printf '  Dominio:    %s\n  CLOUDFLARE: %s\n  NS:         %s\n\n' "$cur_domain" "$cur_cf" "$cur_ns"
   printf '  Enter sin escribir conserva el valor mostrado.\n'
-  if ! read -r -p 'DOMAIN (ej. ws-tunel.ejemplo.com): ' new_domain; then adm_wait_enter; return; fi
+  if ! read -r -p 'Dominio (ej. ws-tunel.ejemplo.com): ' new_domain; then adm_wait_enter; return; fi
   if [[ -z "$new_domain" ]]; then new_domain="$cur_domain"; fi
   new_domain="$(printf '%s' "$new_domain" | tr '[:upper:]' '[:lower:]')"
   if [[ "$new_domain" == "N/D" ]] || ! adm_valid_dns_name "$new_domain"; then
-    echo 'DOMAIN no válido: escribe un nombre DNS completo (ej. ws-tunel.ejemplo.com).'
+    echo 'Dominio no válido: escribe un nombre DNS completo (ej. ws-tunel.ejemplo.com).'
     adm_wait_enter; return
   fi
   if ! read -r -p "CLOUDFLARE (Enter=${cur_cf}): " new_cf; then adm_wait_enter; return; fi
@@ -1328,7 +1440,7 @@ adm_add_host() {
   printf '%s\n' "$new_cf" > /etc/socksdeck/cloudflare-domain || true
   printf '%s\n' "$new_ns" > /etc/socksdeck/ns-domain || true
   chmod 0644 /etc/socksdeck/domain /etc/socksdeck/cloudflare-domain /etc/socksdeck/ns-domain 2>/dev/null || true
-  printf '\n  ADD-HOST aplicado\n  DOMAIN:     %s\n  CLOUDFLARE: %s\n  NS:         %s\n' "$new_domain" "$new_cf" "$new_ns"
+  printf '\n  Dominio aplicado\n  Dominio:    %s\n  CLOUDFLARE: %s\n  NS:         %s\n' "$new_domain" "$new_cf" "$new_ns"
   printf '  El DNS público debe apuntar a la IP de esta VPS para que Caddy emita el certificado.\n'
   adm_wait_enter
 }
@@ -1370,10 +1482,10 @@ adm_license_settings() {
     clear || true
     printf '\n  LICENCIA\n  ========\n'
     printf '  Plan:     %s\n' "$(adm_estado_field plan)"
-    printf '  Expira:   %s (Expiry In: %s)\n' "$(adm_license_expires_raw)" "$(adm_expiry_in)"
-    printf '  User:     %s\n' "$(adm_license_user)"
+    printf '  Expira:   %s (Expira en: %s)\n' "$(adm_license_expires_raw)" "$(adm_expiry_in)"
+    printf '  Usuario:  %s\n' "$(adm_license_user)"
     printf '  API:      %s\n\n' "$(adm_estado_field api)"
-    printf '  1) Registrar/actualizar User de licencia\n'
+    printf '  1) Registrar/actualizar usuario de licencia\n'
     printf '  2) Registrar/actualizar expiración (YYYY-MM-DD o sin)\n'
     printf '  3) Ver /root/.adm/estado.json (clave oculta)\n'
     printf '  4) Actualizar expiración desde la oficina de licencias\n'
@@ -1381,12 +1493,12 @@ adm_license_settings() {
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
       1)
-        read -r -p 'User de licencia: ' v || v=""
+        read -r -p 'Usuario de licencia: ' v || v=""
         if [[ "$v" =~ ^[A-Za-z0-9@._-]{1,80}$ ]]; then
           install -d -m 0755 /etc/socksdeck || true
           printf '%s\n' "$v" > /etc/socksdeck/license-user || true
           chmod 0644 /etc/socksdeck/license-user 2>/dev/null || true
-          echo 'User guardado en /etc/socksdeck/license-user.'
+          echo 'Usuario guardado en /etc/socksdeck/license-user.'
         else echo 'User no válido.'; fi
         adm_wait_enter ;;
       2)
@@ -1397,7 +1509,7 @@ adm_license_settings() {
           echo 'Expiración registrada: Sin caducidad.'
         elif [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$v" +%F >/dev/null 2>&1; then
           printf '%s\n' "$v" > /etc/socksdeck/license-expiry || true
-          echo "Expiración registrada: ${v} (Expiry In: $(adm_expiry_in))."
+          echo "Expiración registrada: ${v} (Expira en: $(adm_expiry_in))."
         else echo 'Fecha no válida.'; fi
         chmod 0644 /etc/socksdeck/license-expiry 2>/dev/null || true
         adm_wait_enter ;;
@@ -1521,7 +1633,7 @@ PY
     fi
   fi
   rm -f "$out"
-  printf 'Licencia actualizada. Plan: %s | Expiry In: %s\n' "$(adm_estado_field plan)" "$(adm_expiry_in)"
+  printf 'Licencia actualizada. Plan: %s | Expira en: %s\n' "$(adm_estado_field plan)" "$(adm_expiry_in)"
   adm_wait_enter
 }
 
@@ -1529,15 +1641,15 @@ adm_seting_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  SETING [Menu]\n  =============\n'
-    printf '  1) ADD-HOST (DOMAIN / CLOUDFLARE / NS)\n'
+    printf '\n  Configuración [Menú]\n  =============\n'
+    printf '  1) Agregar dominio (Dominio / CLOUDFLARE / NS)\n'
     printf '  2) Optimizar VPS\n'
     printf '  3) Actualizar sistema operativo\n'
     printf '  4) Paquetes y herramientas\n'
     printf '  5) Formatear VPS / cambiar de SO\n'
-    printf '  6) Reinicio programado (REBOOT)\n'
+    printf '  6) Reinicio programado\n'
     printf '  7) Licencia: User y expiración\n'
-    printf '  8) MENU THEME\n'
+    printf '  8) Tema del menú\n'
     printf '  0) Volver al menú principal\n'
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
@@ -1555,13 +1667,15 @@ adm_seting_menu() {
   done
 }
 
-# ── RUNNING: servicios en ejecución ───────────────────────────────
+# ── En ejecución: servicios en ejecución ───────────────────────────────
 ADM_RUN_LABELS=("SOCKSDECK-API" "CADDY" "NGINX" "SSH" "XRAY" "SING-BOX" "SOCKS5-3PROXY" "STUNNEL" "DROPBEAR" "POSTGRESQL" "TROJAN-GO")
 ADM_RUN_UNITS=("socksdeck-api.service" "caddy.service" "nginx.service" "ssh.service" "socksdeck-xray.service" "socksdeck-sing-box.service" "socksdeck-3proxy.service" "stunnel4.service" "dropbear.service" "postgresql.service" "trojan-go.service")
 ADM_PICK_INDEX=-1
 
-adm_running_state() { # $1=etiqueta $2=unidad
-  if [[ "$1" == "SSH" ]]; then adm_service_state ssh.service sshd.service; else adm_service_state "$2"; fi
+adm_running_state() { # $1=etiqueta $2=unidad (muestra Activo/Inactivo/—)
+  local st=""
+  if [[ "$1" == "SSH" ]]; then st="$(adm_service_state ssh.service sshd.service)"; else st="$(adm_service_state "$2")"; fi
+  adm_estado_es "$st"
 }
 
 adm_running_pick() {
@@ -1596,7 +1710,7 @@ adm_running_menu() {
   local c="" i=0
   while true; do
     clear || true
-    printf '\n  RUNNING [Menu]\n  ==============\n'
+    printf '\n  En ejecución [Menú]\n  ==============\n'
     for ((i = 0; i < ${#ADM_RUN_LABELS[@]}; i++)); do
       printf '  %-16s %s\n' "${ADM_RUN_LABELS[i]}" "$(adm_running_state "${ADM_RUN_LABELS[i]}" "${ADM_RUN_UNITS[i]}")"
     done
@@ -1627,7 +1741,7 @@ adm_running_menu() {
   done
 }
 
-# ── BACKUP ────────────────────────────────────────────────────────
+# ── RESPALDO ────────────────────────────────────────────────────────
 adm_backup_list_files() {
   local f=""
   for f in /var/backups/socksdeck/socksdeck-backup-*.tar.gz; do
@@ -1640,7 +1754,7 @@ adm_backup_create() {
   local -a paths=()
   local p=""
   clear || true
-  printf '\n  CREAR BACKUP\n  =============\n'
+  printf '\n  CREAR RESPALDO\n  =============\n'
   install -d -o root -g root -m 0700 "$dir" || true
   for p in /etc/socksdeck /etc/socksdeck-xray /etc/socksdeck-sing-box /etc/socksdeck-proxy \
            /etc/xray /etc/sing-box /etc/trojan-go /etc/caddy \
@@ -1656,7 +1770,7 @@ adm_backup_create() {
   manifest="$(mktemp /tmp/socksdeck-manifest-XXXXXX)" || manifest=""
   if [[ -n "$manifest" ]]; then
     {
-      printf 'SocksDeck backup %s\n' "$ts"
+      printf 'Respaldo SocksDeck %s\n' "$ts"
       printf 'Host: %s\n' "$(hostname 2>/dev/null || printf '?')"
       printf 'Domain: %s\n' "$(adm_domain_value)"
       date -u +'%FT%TZ'
@@ -1664,13 +1778,13 @@ adm_backup_create() {
     base="$(basename "$manifest")"
     if tar -czf "$out" --ignore-failed-read "${paths[@]}" -C "$(dirname "$manifest")" "$base" 2>/dev/null; then
       if tar -tzf "$out" >/dev/null 2>&1; then
-        printf 'Backup creado y verificado:\n  %s\n' "$out"
+        printf 'Respaldo creado y verificado:\n  %s\n' "$out"
         ls -lh "$out" 2>/dev/null || true
       else
-        echo 'El backup se creó pero no supera la verificación (tar -tzf).'
+        echo 'El respaldo se creó pero no supera la verificación (tar -tzf).'
       fi
     else
-      echo 'tar falló al crear el backup.'
+      echo 'tar falló al crear el respaldo.'
       rm -f "$out"
     fi
     rm -f "$manifest"
@@ -1680,78 +1794,78 @@ adm_backup_create() {
   adm_wait_enter
 }
 
-adm_backup_pick() { # imprime lista; ADM_BACKUP_FILE= ruta elegida o vacío
+adm_backup_pick() { # imprime lista; ADM_RESPALDO_FILE= ruta elegida o vacío
   local f="" n=0 choice="" listed=""
-  ADM_BACKUP_FILE=""
+  ADM_RESPALDO_FILE=""
   listed="$(adm_backup_list_files)"
-  if [[ -z "$listed" ]]; then echo 'No hay backups en /var/backups/socksdeck.'; return 1; fi
+  if [[ -z "$listed" ]]; then echo 'No hay respaldos en /var/backups/socksdeck.'; return 1; fi
   while IFS= read -r f; do
     if [[ -z "$f" ]]; then continue; fi
     n=$((n + 1))
     printf '  %2d) %s\n' "$n" "$f"
   done <<<"$listed"
-  read -r -p 'Número de backup: ' choice || choice=""
+  read -r -p 'Número de respaldo: ' choice || choice=""
   if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > n )); then
     echo 'Selección no válida.'
     return 1
   fi
-  ADM_BACKUP_FILE="$(printf '%s\n' "$listed" | sed -n "${choice}p")"
-  [[ -n "$ADM_BACKUP_FILE" && -r "$ADM_BACKUP_FILE" ]]
+  ADM_RESPALDO_FILE="$(printf '%s\n' "$listed" | sed -n "${choice}p")"
+  [[ -n "$ADM_RESPALDO_FILE" && -r "$ADM_RESPALDO_FILE" ]]
 }
-ADM_BACKUP_FILE=""
+ADM_RESPALDO_FILE=""
 
 adm_backup_menu() {
   local c="" ans="" unit=""
   while true; do
     clear || true
-    printf '\n  BACKUP [Menu]\n  =============\n'
-    printf '  1) Crear backup\n'
-    printf '  2) Listar backups\n'
-    printf '  3) Verificar backup (tar -tzf)\n'
-    printf '  4) Restaurar backup\n'
-    printf '  5) Eliminar backup\n'
+    printf '\n  RESPALDO [Menú]\n  =============\n'
+    printf '  1) Crear respaldo\n'
+    printf '  2) Listar respaldos\n'
+    printf '  3) Verificar respaldo (tar -tzf)\n'
+    printf '  4) Restaurar respaldo\n'
+    printf '  5) Eliminar respaldo\n'
     printf '  0) Volver al menú principal\n'
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
       1) adm_backup_create ;;
       2)
         clear || true
-        printf '\n  BACKUPS\n  =======\n'
+        printf '\n  RESPALDOS\n  =======\n'
         if adm_backup_list_files | grep -q .; then
           adm_backup_list_files | while IFS= read -r f; do ls -lh "$f" 2>/dev/null || printf '  %s\n' "$f"; done
-        else echo 'No hay backups.'; fi
+        else echo 'No hay respaldos.'; fi
         adm_wait_enter ;;
       3)
         clear || true
-        printf '\n  VERIFICAR BACKUP\n  =================\n'
+        printf '\n  VERIFICAR RESPALDO\n  =================\n'
         if adm_backup_pick; then
-          if tar -tzf "$ADM_BACKUP_FILE" >/dev/null 2>&1; then echo "OK: ${ADM_BACKUP_FILE}"; else echo "FALLO: ${ADM_BACKUP_FILE} está corrupto."; fi
+          if tar -tzf "$ADM_RESPALDO_FILE" >/dev/null 2>&1; then echo "OK: ${ADM_RESPALDO_FILE}"; else echo "FALLO: ${ADM_RESPALDO_FILE} está corrupto."; fi
         fi
         adm_wait_enter ;;
       4)
         clear || true
-        printf '\n  RESTAURAR BACKUP\n  =================\n'
-        printf '  Esto sobrescribe la configuración de SocksDeck en / con el contenido del backup.\n'
+        printf '\n  RESTAURAR RESPALDO\n  =================\n'
+        printf '  Esto sobrescribe la configuración de SocksDeck en / con el contenido del respaldo.\n'
         if adm_backup_pick; then
-          if tar -tzf "$ADM_BACKUP_FILE" >/dev/null 2>&1; then
+          if tar -tzf "$ADM_RESPALDO_FILE" >/dev/null 2>&1; then
             read -r -p 'Escribe RESTAURAR para confirmar: ' ans || ans=""
             if [[ "$ans" == "RESTAURAR" ]]; then
-              if tar -xzf "$ADM_BACKUP_FILE" -C / --preserve-permissions 2>/dev/null; then
-                echo 'Backup restaurado. Reiniciando servicios…'
+              if tar -xzf "$ADM_RESPALDO_FILE" -C / --preserve-permissions 2>/dev/null; then
+                echo 'Respaldo restaurado. Reiniciando servicios…'
                 for unit in socksdeck-api.service caddy.service socksdeck-xray.service socksdeck-sing-box.service socksdeck-3proxy.service; do
                   systemctl restart "$unit" >/dev/null 2>&1 || true
                 done
               else echo 'La restauración falló.'; fi
             else echo 'Operación cancelada.'; fi
-          else echo 'El backup no supera la verificación; no se restaura.'; fi
+          else echo 'El respaldo no supera la verificación; no se restaura.'; fi
         fi
         adm_wait_enter ;;
       5)
         clear || true
-        printf '\n  ELIMINAR BACKUP\n  ===============\n'
+        printf '\n  ELIMINAR RESPALDO\n  ===============\n'
         if adm_backup_pick; then
-          read -r -p "¿Eliminar ${ADM_BACKUP_FILE}? (s/N): " ans || ans=""
-          if [[ "$ans" =~ ^[Ss]$ ]]; then rm -f "$ADM_BACKUP_FILE"; echo 'Eliminado.'; else echo 'Operación cancelada.'; fi
+          read -r -p "¿Eliminar ${ADM_RESPALDO_FILE}? (s/N): " ans || ans=""
+          if [[ "$ans" =~ ^[Ss]$ ]]; then rm -f "$ADM_RESPALDO_FILE"; echo 'Eliminado.'; else echo 'Operación cancelada.'; fi
         fi
         adm_wait_enter ;;
       0|q|Q) break ;;
@@ -1760,11 +1874,11 @@ adm_backup_menu() {
   done
 }
 
-# ── WS PORT (OVPN) ────────────────────────────────────────────────
+# ── Puerto WS (OVPN) ────────────────────────────────────────────────
 adm_ws_ports_show() {
   local cfg="" f=""
   clear || true
-  printf '\n  WS PORT (OVPN) [Menu]\n  =====================\n'
+  printf '\n  Puerto WS (OVPN) [Menú]\n  =====================\n'
   printf '\n== Puertos TCP en escucha ==\n'
   if command -v ss >/dev/null 2>&1; then ss -tlnp 2>/dev/null || true
   elif command -v netstat >/dev/null 2>&1; then netstat -tlnp 2>/dev/null || true
@@ -1826,7 +1940,7 @@ PY
       grep -E '^[[:space:]]*(port|proto|dev)[[:space:]]+' "$f" 2>/dev/null || true
     fi
   done
-  printf 'Servicio OpenVPN: %s\n' "$(adm_service_state openvpn.service openvpn@server.service)"
+  printf 'Servicio OpenVPN: %s\n' "$(adm_estado_es "$(adm_service_state openvpn.service openvpn@server.service)")"
   printf '\n== SSH-WS ==\n'
   printf 'Estado SSH-WS: %s\n' "$(adm_ssh_ws_state)"
   grep -RlE 'ssh-ws' /etc/socksdeck-xray /etc/xray /etc/socksdeck-sing-box /etc/sing-box /etc/caddy /etc/nginx 2>/dev/null || true
@@ -1844,7 +1958,7 @@ adm_ws_port_menu() {
   local c="" p="" url="" code=""
   while true; do
     clear || true
-    printf '\n  WS PORT (OVPN) [Menu]\n  =====================\n'
+    printf '\n  Puerto WS (OVPN) [Menú]\n  =====================\n'
     printf '  Puertos WS/OVPN y estado SSH-WS (ver opción 1)\n\n'
     printf '  1) Ver puertos en escucha y configuración\n'
     printf '  2) Probar puertos locales 80/443/8443/8388\n'
@@ -1877,7 +1991,7 @@ adm_ws_port_menu() {
   done
 }
 
-# ── BANDWITH / BANDWIDTH ──────────────────────────────────────────
+# ── Ancho de banda ────────────────────────────────────────────────────
 adm_human_bytes() {
   local b="${1:-0}"
   if ! [[ "$b" =~ ^[0-9]+$ ]]; then printf 'N/D'; return; fi
@@ -1887,7 +2001,7 @@ adm_human_bytes() {
 adm_bandwidth_show() {
   local iface_path="" iface="" rx="" tx="" total_rx=0 total_tx=0 est=""
   clear || true
-  printf '\n  BANDWITH / BANDWIDTH [Menu]\n  ===========================\n'
+  printf '\n  Ancho de banda [Menú]\n  =====================\n'
   printf '\n== Tráfico por interfaz (desde el arranque del sistema) ==\n'
   if [[ -d /sys/class/net ]]; then
     for iface_path in /sys/class/net/*; do
@@ -1916,7 +2030,7 @@ adm_bandwith_menu() {
   local c="" ans=""
   while true; do
     clear || true
-    printf '\n  BANDWITH [Menu] (BANDWIDTH)\n  ===========================\n'
+    printf '\n  Ancho de banda [Menú]\n  =====================\n'
     printf '  1) Ver uso por interfaz\n'
     printf '  2) Resumen vnStat (instalar si falta)\n'
     printf '  3) Conexiones establecidas actuales\n'
@@ -1950,18 +2064,18 @@ adm_bandwith_menu() {
   done
 }
 
-# ── MENU THEME ────────────────────────────────────────────────────
+# ── Tema del menú ────────────────────────────────────────────────────
 adm_menu_theme_menu() {
   local c="" theme="" current=""
   while true; do
     ADM_BOX_W="$(adm_box_width)"; ADM_BOX_INNER=$((ADM_BOX_W - 2))
     clear || true
-    printf '\n  MENU THEME [Menu]\n  =================\n'
+    printf '\n  Tema del menú [Menú]\n  =================\n'
     current="$(adm_first_line_file /etc/socksdeck/menu-theme)"
     if [[ -z "$current" ]]; then current="azul"; fi
-    printf '  Tema actual: %s (ADM_THEME=%s)\n' "$current" "$ADM_THEME"
+    printf '  Tema actual: %s\n' "$current"
     adm_box_top "┌" "┐"
-    adm_box_row "THEME" "$ADM_THEME"
+    adm_box_row "Tema" "$ADM_THEME"
     adm_box_top "└" "┘"
     printf '\n  1) azul (como la foto)\n'
     printf '  2) verde\n'
@@ -1989,11 +2103,11 @@ adm_menu_theme_menu() {
   done
 }
 
-# ── INSTALL BOT (Telegram, Python stdlib + systemd) ───────────────
+# ── Instalar bot (Telegram, Python stdlib + systemd) ───────────────
 adm_bot_install() {
   local token="" admin_id="" pybin="" pybin_path=""
   clear || true
-  printf '\n  INSTALL BOT [Menu]\n  ==================\n'
+  printf '\n  Instalar bot [Menú]\n  ==================\n'
   read -r -s -p 'Token del bot de Telegram (@BotFather): ' token || token=""
   printf '\n'
   if [[ -z "$token" ]]; then echo 'Token vacío; instalación cancelada.'; adm_wait_enter; return; fi
@@ -2120,7 +2234,7 @@ EOF
   chmod 0644 /etc/systemd/system/socksdeck-bot.service 2>/dev/null || true
   systemctl daemon-reload >/dev/null 2>&1 || true
   if systemctl enable --now socksdeck-bot.service >/dev/null 2>&1; then
-    echo "Bot instalado y en marcha (estado: $(adm_service_state socksdeck-bot.service))."
+    echo "Bot instalado y en marcha (estado: $(adm_estado_es "$(adm_service_state socksdeck-bot.service)"))."
   else
     echo 'Bot escrito, pero el servicio no arrancó: revisa journalctl -u socksdeck-bot.'
   fi
@@ -2131,8 +2245,8 @@ adm_install_bot_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  INSTALL BOT [Menu]\n  ==================\n'
-    printf '  Bot: %s\n' "$(adm_service_state socksdeck-bot.service)"
+    printf '\n  Instalar bot [Menú]\n  ==================\n'
+    printf '  Bot de Telegram: %s\n' "$(adm_estado_es "$(adm_service_state socksdeck-bot.service)")"
     printf '  Config: %s\n' "$([[ -r /etc/socksdeck/bot.env ]] && echo /etc/socksdeck/bot.env || echo 'no instalada')"
     printf '\n  1) Instalar/configurar bot\n'
     printf '  2) Ver estado del servicio\n'
@@ -2161,7 +2275,7 @@ while true; do
   adm_main_menu_box
   adm_main_footer
   printf '\n'
-  read -r -p "${ADM_C_PROMPT}Select menu / Selecciona una opción: ${ADM_C_RESET}" choice || exit 0
+  read -r -p "${ADM_C_PROMPT}Selecciona una opción: ${ADM_C_RESET}" choice || exit 0
   case "$choice" in
     01) adm_ssh_menu ;;
     02) adm_protocol_menu vmess ;;
