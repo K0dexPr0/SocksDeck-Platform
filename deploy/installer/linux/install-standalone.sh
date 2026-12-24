@@ -4,6 +4,23 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/../../.." && pwd)"
+SD_LANG_ARG=""
+PREVIEW=0
+UNINSTALL=0
+SD_LOG_FILE=""
+SD_PHASE_TOTAL=11
+SD_I18N_FILE="$SCRIPT_DIR/lib/socksdeck-i18n.sh"
+if [[ -r "$SD_I18N_FILE" ]]; then source "$SD_I18N_FILE"; fi
+if ! declare -F sd_t >/dev/null 2>&1; then
+  SD_LANG="es"; SD_LANG_SOURCE="fallback"
+  sd_t() { printf '%s' "${1:-}"; }
+  sd_set_lang() { SD_LANG="es"; return 0; }
+  sd_lang_init() { SD_LANG="es"; SD_LANG_SOURCE="fallback"; return 0; }
+  sd_prompt_lang() { return 0; }
+  sd_progress_bar() { printf ''; }
+  sd_run_timed() { local _label="${1:-}"; shift; "$@"; }
+  sd_step_translate() { printf '%s' "${1:-}"; }
+fi
 DOMAIN=""
 PROFILE="full"
 DRY_RUN=0
@@ -30,6 +47,10 @@ Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
   --profile NAME  full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
   --dry-run       Validate platform, resources and ports without changing the VPS.
+  --preview       Temporary test mode (implies --dry-run): HUD marks simulation, no permanent files.
+  --ephemeral     Alias of --preview.
+  --lang es|en|pt UI language (or SOCKSDECK_LANG env); persisted to /etc/socksdeck/lang on install.
+  --uninstall     Cleanly remove everything SocksDeck installed (asks for explicit confirmation).
   --adm-key KEY   ADM license key (ADM-XXXX-XXXX-XXXX); activates against the license office before install.
   --api URL       License office API base URL (default https://api.socksdeck-dlc.online/v1).
   --help          Show this help.
@@ -48,6 +69,8 @@ cleanup() {
   if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR"; fi
 }
 trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 # ── UI multi‑modo (frame/line/plain/json) ──────────────────────────────────────
 # Detecta capacidades del terminal; nunca asume 78 columnas ni color.
@@ -66,38 +89,66 @@ ui_detect() {
 }
 
 ui_init() {
+  local ncol=0 access="" title=""
   ui_detect
-  if [ -z "${NO_COLOR:-}" ] && [ "$UI_MODE" = frame ] && [ -t 1 ] \
-     && [ "$(tput colors 2>/dev/null </dev/tty || printf '0')" -ge 16 ]; then
-    UI_COLOR=1
+  if [[ -z "${NO_COLOR:-}" && "$UI_MODE" == "frame" && -t 1 ]]; then
+    if [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || "${TERM:-}" == *256color* ]]; then
+      UI_COLOR=2
+    else
+      ncol="$(tput colors 2>/dev/null </dev/tty || printf '0')"
+      if [[ "$ncol" =~ ^[0-9]+$ ]] && (( ncol >= 16 )); then UI_COLOR=1; fi
+    fi
   fi
+  access="$(sd_t access_terminal)"
+  title="$(sd_t installer_title)"
   case "$UI_MODE" in
     json) printf '{"ev":"init","mode":"json"}\n' ;;
-    frame) printf '\n\033[1mSocksDeck ADM · instalador standalone\033[0m\n\n' ;;
-    *) printf 'SocksDeck ADM · instalador standalone\n' ;;
+    frame)
+      if (( UI_COLOR == 2 )); then
+        printf '\n\033[38;5;48m>> %s\033[0m\n\033[1m%s\033[0m\n' "$access" "$title"
+      elif (( UI_COLOR == 1 )); then
+        printf '\n\033[1;32m>> %s\033[0m\n\033[1m%s\033[0m\n' "$access" "$title"
+      else
+        printf '\n>> %s\n%s\n' "$access" "$title"
+      fi
+      if [[ "$PREVIEW" -eq 1 ]]; then printf '%s\n' "$(sd_t preview_mode)"; fi
+      printf '\n' ;;
+    *)
+      printf '%s\n' "$title"
+      if [[ "$PREVIEW" -eq 1 ]]; then printf '%s\n' "$(sd_t preview_mode)"; fi ;;
   esac
 }
 
 ui_step() {
+  local msg="" bar=""
   UI_N=$((UI_N+1))
+  msg="$(sd_step_translate "$1")"
+  bar="$(sd_progress_bar "$UI_N" "${SD_PHASE_TOTAL:-11}" 20)"
   case "$UI_MODE" in
-    json) printf '{"ev":"step","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
+    json) printf '{"ev":"step","i":%d,"s":"%s"}\n' "$UI_N" "${msg//\"/\\\"}" ;;
     frame)
-      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[1m▸ %s\033[0m\n' "$1"
-      else printf '▸ %s\n' "$1"; fi ;;
-    line) printf '>> %s\n' "$1" ;;
-    *) printf '==> %s\n' "$1" ;;
+      if (( UI_COLOR == 2 )); then printf '\033[38;5;48m>> %s [%s] (%d/%d)\033[0m\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"
+      elif (( UI_COLOR == 1 )); then printf '\033[1;32m>> %s [%s] (%d/%d)\033[0m\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"
+      else printf '>> %s [%s] (%d/%d)\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"; fi ;;
+    line) printf '>> %s [%s] (%d/%d)\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}" ;;
+    *) printf '==> %s\n' "$msg" ;;
   esac
+  if [[ -n "${SD_LOG_FILE:-}" && "$UI_MODE" != "json" ]]; then
+    printf '[%d/%d] %s\n' "$UI_N" "${SD_PHASE_TOTAL:-11}" "$msg" >>"$SD_LOG_FILE" 2>/dev/null || true
+  fi
 }
 
 ui_ok() {
+  local msg=""
+  msg="$(sd_step_translate "$1")"
   case "$UI_MODE" in
-    json) printf '{"ev":"ok","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
+    json) printf '{"ev":"ok","i":%d,"s":"%s"}\n' "$UI_N" "${msg//\"/\\\"}" ;;
     frame)
-      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[38;2;63;224;168m✔ %s\033[0m\n' "$1"
-      else printf 'OK  %s\n' "$1"; fi ;;
-    line) printf 'OK  %s\n' "$1" ;;
-    *) printf 'OK  %s\n' "$1" ;;
+      if (( UI_COLOR == 2 )); then printf '\033[38;2;63;224;168m✔ %s\033[0m\n' "$msg"
+      elif (( UI_COLOR == 1 )); then printf '\033[1;32m✔ %s\033[0m\n' "$msg"
+      else printf 'OK  %s\n' "$msg"; fi ;;
+    line) printf 'OK  %s\n' "$msg" ;;
+    *) printf 'OK  %s\n' "$msg" ;;
   esac
 }
 
@@ -105,7 +156,8 @@ ui_warn() {
   case "$UI_MODE" in
     json) printf '{"ev":"warn","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
     frame)
-      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[38;2;255;194;71m! %s\033[0m\n' "$1"
+      if (( UI_COLOR == 2 )); then printf '\033[38;2;255;194;71m! %s\033[0m\n' "$1"
+      elif (( UI_COLOR == 1 )); then printf '\033[1;33m! %s\033[0m\n' "$1"
       else printf '!!  %s\n' "$1"; fi ;;
     line) printf '!!  %s\n' "$1" ;;
     *) printf 'WARN %s\n' "$1" ;;
@@ -116,10 +168,101 @@ ui_note() {
   case "$UI_MODE" in
     json) printf '{"ev":"note","s":"%s"}\n' "${1//\"/\\\"}" ;;
     frame)
-      if [ "$UI_COLOR" -eq 1 ]; then printf '\033[38;2;111;125;156m· %s\033[0m\n' "$1"
+      if (( UI_COLOR == 2 )); then printf '\033[38;2;111;125;156m· %s\033[0m\n' "$1"
+      elif (( UI_COLOR == 1 )); then printf '\033[90m· %s\033[0m\n' "$1"
       else printf '    %s\n' "$1"; fi ;;
     *) printf '  %s\n' "$1" ;;
   esac
+}
+
+# ── Desinstalación limpia (--uninstall): solo lo creado por SocksDeck ─────────
+sd_uninstall() {
+  local confirm="" ts="" unit="" f="" u="" rc=0
+  local -a units=("socksdeck-api.service" "socksdeck-xray.service" "socksdeck-sing-box.service" "socksdeck-3proxy.service" "socksdeck-protocolctl.socket" "socksdeck-proxyctl.socket" "socksdeck-hostctl.socket" "socksdeck-bot.service")
+  local -a paths=("/usr/local/sbin/socksdeck-adm" "/usr/local/sbin/socksdeck-update" "/usr/local/sbin/socksdeck-bot" "/usr/local/share/socksdeck-autoscript" "/usr/local/share/socksdeck-menu" "/usr/local/share/xray" "/usr/local/bin/xray" "/usr/local/bin/sing-box" "/etc/socksdeck" "/etc/socksdeck-xray" "/etc/socksdeck-sing-box" "/etc/socksdeck-proxy" "/var/lib/socksdeck-api" "/var/lib/socksdeck-updater" "/var/log/socksdeck" "/var/log/socksdeck-xray" "/var/log/socksdeck-sing-box" "/var/backups/socksdeck" "/root/.adm" "/root/adm" "/etc/cron.d/socksdeck-reboot" "/etc/cron.d/adm-met" "/etc/caddy/socksdeck.Caddyfile")
+  local -a removed=() failed=() present_units=()
+  printf '\n>> %s\n' "$(sd_t uninstall_title)"
+  printf '%s\n' "$(sd_t uninstall_summary)"
+  printf '\n%s\n' "$(sd_t uninstall_services)"
+  for unit in "${units[@]}"; do
+    if command -v systemctl >/dev/null 2>&1 && systemctl cat "$unit" >/dev/null 2>&1; then
+      present_units+=("$unit")
+      printf '  - %s\n' "$unit"
+    fi
+  done
+  if (( ${#present_units[@]} == 0 )); then printf '  %s\n' "$(sd_t uninstall_none)"; fi
+  printf '\n%s\n' "$(sd_t uninstall_files)"
+  for f in "${paths[@]}"; do
+    if [[ -e "$f" ]]; then printf '  - %s\n' "$f"; fi
+  done
+  for f in /etc/systemd/system/socksdeck-*.service /etc/systemd/system/socksdeck-*.socket; do
+    if [[ -e "$f" ]]; then printf '  - %s\n' "$f"; fi
+  done
+  printf '  - %s\n' "$(sd_t uninstall_db)"
+  if [[ "$PREVIEW" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
+    printf '\n%s\n' "$(sd_t uninstall_preview_note)"
+    return 0
+  fi
+  read -r -p "$(sd_t uninstall_confirm_prompt) ($(sd_t uninstall_confirm_word)): " confirm || confirm=""
+  if [[ "$confirm" != "$(sd_t uninstall_confirm_word)" ]]; then
+    printf '%s\n' "$(sd_t uninstall_cancelled)"
+    return 0
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    for unit in "${units[@]}"; do
+      if systemctl cat "$unit" >/dev/null 2>&1; then
+        systemctl stop "$unit" >/dev/null 2>&1 || true
+        if systemctl disable "$unit" >/dev/null 2>&1; then removed+=("$unit"); else failed+=("$unit"); fi
+      fi
+    done
+  fi
+  for f in /etc/systemd/system/socksdeck-*.service /etc/systemd/system/socksdeck-*.socket /etc/systemd/system/socksdeck-*@.service /etc/systemd/system/socksdeck-*@.socket; do
+    if [[ -e "$f" ]]; then
+      if rm -f "$f"; then removed+=("$f"); else failed+=("$f"); fi
+    fi
+  done
+  if [[ -r /etc/caddy/Caddyfile && -r /etc/caddy/socksdeck.Caddyfile ]]; then
+    ts="$(date +%Y%m%d%H%M%S 2>/dev/null || printf '%s' "$$")"
+    if cp -a /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-uninstall-${ts}" 2>/dev/null; then
+      sed -i '/socksdeck\.Caddyfile/d' /etc/caddy/Caddyfile || true
+      if command -v caddy >/dev/null 2>&1 && ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+        cp -a "/etc/caddy/Caddyfile.bak-uninstall-${ts}" /etc/caddy/Caddyfile || true
+        failed+=("/etc/caddy/Caddyfile (import socksdeck.Caddyfile)")
+      else
+        rm -f "/etc/caddy/Caddyfile.bak-uninstall-${ts}"
+        removed+=("/etc/caddy/Caddyfile (import socksdeck.Caddyfile)")
+        systemctl reload caddy >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+  for f in "${paths[@]}"; do
+    if [[ -e "$f" ]]; then
+      if rm -rf "$f"; then removed+=("$f"); else failed+=("$f"); fi
+    fi
+  done
+  for u in socksdeck-xray socksdeck-sing-box socksdeck-proxy; do
+    if id "$u" >/dev/null 2>&1; then
+      if userdel "$u" >/dev/null 2>&1; then removed+=("user:${u}"); else failed+=("user:${u}"); fi
+    fi
+  done
+  if command -v psql >/dev/null 2>&1 && command -v su >/dev/null 2>&1; then
+    if su postgres -c "psql -tAc \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='socksdeck';\" >/dev/null 2>&1; psql -c 'DROP DATABASE IF EXISTS socksdeck;' >/dev/null 2>&1; psql -c 'DROP ROLE IF EXISTS socksdeck_api;' >/dev/null 2>&1"; then
+      removed+=("$(sd_t uninstall_db)")
+    else
+      failed+=("$(sd_t uninstall_db)")
+    fi
+  fi
+  if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+  printf '\n%s\n' "$(sd_t uninstall_removed)"
+  for f in "${removed[@]}"; do printf '  - %s\n' "$f"; done
+  if (( ${#failed[@]} > 0 )); then
+    printf '\n%s\n' "$(sd_t uninstall_failed)"
+    for f in "${failed[@]}"; do printf '  - %s\n' "$f"; done
+    rc=1
+  fi
+  printf '\n>> %s\n' "$(sd_t uninstall_done)"
+  printf '%s\n' "$(sd_t uninstall_done)" >>/var/log/socksdeck-uninstall.log 2>/dev/null || true
+  return "$rc"
 }
 
 # ── ADM: helpers de licencia (HMAC‑SHA256 sobre v1|accion|ip|ts|nonce) ─────────
@@ -165,6 +308,9 @@ while (($#)); do
     --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
     --profile) [[ $# -ge 2 ]] || fail profile_required 64; PROFILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --preview|--ephemeral) PREVIEW=1; DRY_RUN=1; shift ;;
+    --lang) [[ $# -ge 2 ]] || fail lang_required_use_es_en_pt 64; SD_LANG_ARG="$2"; shift 2 ;;
+    --uninstall) UNINSTALL=1; shift ;;
     --help|-h) usage; exit 0 ;;
     --adm-key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
     --api) [[ $# -ge 2 ]] || fail api_required 64; ADM_API="$2"; shift 2 ;;
@@ -172,8 +318,27 @@ while (($#)); do
   esac
 done
 
+# Idioma (primer paso): --lang / SOCKSDECK_LANG / /etc/socksdeck/lang / prompt / LANG.
+sd_lang_init "$SD_LANG_ARG" || fail "invalid_lang_use_es_en_pt" 64
+sd_prompt_lang
+if [[ "$DRY_RUN" -eq 1 ]]; then PREVIEW=1; fi
+if [[ "$PREVIEW" -eq 1 ]]; then
+  DRY_RUN=1
+  SD_LOG_FILE="/tmp/socksdeck-install.log"
+  if [[ -z "$TEMP_DIR" ]]; then
+    TEMP_DIR="$(mktemp -d /tmp/socksdeck-preview.XXXXXX)" || fail "mktemp_preview_failed" 3
+  fi
+else
+  SD_LOG_FILE="/var/log/socksdeck-install.log"
+fi
+if [[ "$UNINSTALL" -eq 1 ]]; then
+  ui_init
+  sd_uninstall
+  exit $?
+fi
+
 if [[ -z "$DOMAIN" && "$DRY_RUN" -eq 0 && -t 0 ]]; then
-  read -r -p "Dominio DNS público para el panel (ej. panel.example.com): " DOMAIN
+  read -r -p "$(sd_t domain_prompt)" DOMAIN
 fi
 [[ "$PROFILE" == "lite" || "$PROFILE" == "full" ]] || fail "profile_must_be_lite_or_full" 64
 [[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain_or_interactive_prompt" 64
@@ -192,7 +357,7 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   "$ROOT_DIR/database/migrations/007_stage_1k_agent_enrollment.sql" \
   "$ROOT_DIR/database/migrations/008_stage_1l_signed_agent_heartbeat.sql" \
   "$ROOT_DIR/database/migrations/009_stage_1w_node_telemetry.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/database/migrations/014_stage_2e_agent_commands.sql" "$ROOT_DIR/database/migrations/015_stage_2e_security_definer_search_path.sql" \
-   "$ROOT_DIR/database/migrations/016_stage_3_unified_dashboard.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example"; do
+   "$ROOT_DIR/database/migrations/016_stage_3_unified_dashboard.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-i18n.sh"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -229,6 +394,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     printf 'plan=install_xray_core=no\nplan=install_sing_box=no\nplan=protocol_config_manager=no\n'
   fi
   printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
+  if [[ "$PREVIEW" -eq 1 ]]; then ui_note "$(sd_t preview_menu_hint)"; fi
   exit 0
 fi
 
@@ -311,8 +477,8 @@ for unit in 3proxy.service socksdeck-3proxy.service; do
   fi
 done
 ui_step "Actualizando repositorios APT"
-apt-get update
-apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
+sd_run_timed "$(sd_t step_apt_update)" apt-get update
+sd_run_timed "$(sd_t step_dependencies)" apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
 ui_step "Instalando dependencias base (PostgreSQL, curl, openssl)"
 ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
@@ -342,8 +508,8 @@ curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' |
   gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' |
   tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
-apt-get update
-apt-get install -y caddy
+sd_run_timed "$(sd_t step_apt_update)" apt-get update
+sd_run_timed "$(sd_t step_caddy)" apt-get install -y caddy
 ui_ok "Caddy instalado"
 
 ui_step "Instalando 3proxy (BLAKE2b-crypt)"
@@ -563,6 +729,8 @@ install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py" \
   /usr/local/libexec/socksdeck-hostctl-server.py
 install -d -o root -g root -m 0755 /etc/socksdeck
+printf '%s\n' "${SD_LANG:-es}" > /etc/socksdeck/lang
+chmod 0644 /etc/socksdeck/lang
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket" \
   /etc/systemd/system/socksdeck-hostctl.socket
 install -o root -g root -m 0644 "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example" \
@@ -712,6 +880,10 @@ rm -rf /var/lib/apt/lists/*
 # Install the root-owned ADM menu and verified release updater.
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbin/socksdeck-update
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
+
+# Install the shared i18n/HUD library used by installer and ADM menu.
+install -d -o root -g root -m 0755 /usr/local/share/socksdeck-menu
+install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-i18n.sh" /usr/local/share/socksdeck-menu/socksdeck-i18n.sh
 
 # Install the VIP-Autoscript modules under /usr/local/share/socksdeck-autoscript
 # so the ADM menu option 6 can invoke them without hardcoded development paths.

@@ -6,19 +6,20 @@ if [[ "$EUID" -ne 0 ]]; then echo "Ejecuta: sudo socksdeck-adm" >&2; exit 77; fi
 adm_wait_enter() { read -r -p 'Pulsa Intro para continuar...' _ || true; }
 
 # ── Apariencia del menú principal: cajas, colores y datos reales ──
-# Tema persistente en /etc/socksdeck/menu-theme: azul|verde|ambar|rojo|mono
+# Tema persistente en /etc/socksdeck/menu-theme: neon|azul|verde|ambar|rojo|mono
 # (Tema del menú). Sin NO_COLOR, sin TERM=dumb y solo en terminal real; si no, vacío.
 ADM_C_RESET="" ADM_C_BORDER="" ADM_C_LABEL="" ADM_C_VALUE="" ADM_C_MENU=""
 ADM_C_NUM="" ADM_C_ON="" ADM_C_OFF="" ADM_C_UNK="" ADM_C_UNDER="" ADM_C_PROMPT=""
-ADM_THEME="azul"
+ADM_THEME="neon"
 adm_init_colors() {
-  local theme="azul"
+  local theme="neon" depth="16"
+  if [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || "${TERM:-}" == *256color* ]]; then depth="256"; fi
   if [[ -n "${SOCKSDECK_MENU_THEME:-}" ]]; then
     theme="$SOCKSDECK_MENU_THEME"
   elif [[ -r /etc/socksdeck/menu-theme ]]; then
     theme="$(head -n 1 /etc/socksdeck/menu-theme 2>/dev/null)" || true
   fi
-  if [[ -z "$theme" ]]; then theme="azul"; fi
+  if [[ -z "$theme" ]]; then theme="neon"; fi
   ADM_THEME="$theme"
   ADM_C_RESET=$'\e[0m'
   ADM_C_BORDER=$'\e[1;34m'
@@ -32,6 +33,15 @@ adm_init_colors() {
   ADM_C_UNDER=$'\e[4m'
   ADM_C_PROMPT=$'\e[1;32m'
   case "$theme" in
+    neon|neon-green|verde-neón)
+      if [[ "$depth" == "256" ]]; then
+        ADM_C_BORDER=$'\e[38;5;48m'; ADM_C_LABEL=$'\e[38;5;82m'; ADM_C_VALUE=$'\e[38;5;157m'
+        ADM_C_MENU=$'\e[38;5;82m'; ADM_C_NUM=$'\e[38;5;48m'; ADM_C_PROMPT=$'\e[38;5;82m'
+      else
+        ADM_C_BORDER=$'\e[1;32m'; ADM_C_LABEL=$'\e[1;92m'; ADM_C_VALUE=$'\e[1;97m'
+        ADM_C_MENU=$'\e[92m'; ADM_C_NUM=$'\e[1;92m'; ADM_C_PROMPT=$'\e[1;92m'
+      fi
+      ;;
     verde)
       ADM_C_BORDER=$'\e[1;32m'; ADM_C_LABEL=$'\e[1;92m'; ADM_C_VALUE=$'\e[33m'
       ADM_C_MENU=$'\e[92m'; ADM_C_NUM=$'\e[33m'; ADM_C_PROMPT=$'\e[1;36m'
@@ -55,6 +65,132 @@ adm_init_colors() {
   fi
 }
 adm_init_colors
+
+# ── i18n: librería compartida (instalada o del repo) con respaldo ──
+SD_I18N_LOADED=0
+for _sd_candidate in "${SOCKSDECK_I18N_LIB:-}" "/usr/local/share/socksdeck-menu/socksdeck-i18n.sh" "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/socksdeck-i18n.sh"; do
+  if [[ -n "$_sd_candidate" && -r "$_sd_candidate" ]]; then
+    source "$_sd_candidate"
+    SD_I18N_LOADED=1
+    break
+  fi
+done
+unset _sd_candidate
+if ! declare -F sd_t >/dev/null 2>&1; then
+  declare -A SD_I18N_ES=(
+    [access_terminal]="TERMINAL DE ACCESO" [system_word]="SISTEMA"
+    [preview_word]="vista previa" [preview_note]="solo exploración: las acciones que modifican el sistema están bloqueadas"
+    [no_available]="no disponible" [query_failed]="Fallo al consultar"
+    [os_label]="Sistema operativo" [domain_label]="Dominio"
+    [disk_label]="Disco" [reboot_label]="Reinicio"
+    [uptime_label]="Tiempo activo" [load_label]="Carga promedio"
+    [developer_label]="Desarrollador" [main_menu_title]="MENÚ PRINCIPAL (01-14, con cero inicial)"
+    [direct_title]="ACCESOS DIRECTOS (1-9, sin cero inicial)" [help_line]="01-14 menú · 1-9 directos · 05=Configuración · 5=Métodos · 0 Salir"
+    [menu_word]="Menú" [exit_label]="Salir"
+    [version_label]="Versión" [user_label]="Usuario"
+    [expires_label]="Expira en" [last_update]="última actualización"
+    [not_registered]="Sin registrar" [no_expiry]="Sin caducidad"
+    [expires_days]="%s días" [expired_days]="Venció hace %s días"
+    [active]="Activo" [inactive]="Inactivo"
+    [settings_label]="Configuración" [test_label]="Prueba"
+    [backup_label]="Respaldo" [add_domain_label]="Agregar dominio"
+    [domain_agents_label]="Dominio / CLOUDFLARE / NS" [running_label]="En ejecución"
+    [ws_port_label]="Puerto WS (OVPN)" [install_bot_label]="Instalar bot"
+    [bandwidth_label]="Ancho de banda" [theme_label]="Tema del menú"
+    [update_script_label]="Actualizar script" [language_label]="Idioma"
+    [theme_neon]="verde neón" [theme_blue]="azul"
+    [theme_green]="verde" [theme_amber]="ámbar"
+    [theme_red]="rojo" [theme_mono]="monocromo"
+    [back_label]="Volver"
+  )
+  declare -A SD_I18N_EN=(
+    [access_terminal]="ACCESS TERMINAL" [system_word]="SYSTEM"
+    [preview_word]="preview" [preview_note]="exploration only: system-changing actions are blocked"
+    [no_available]="not available" [query_failed]="Query failed"
+    [os_label]="Operating system" [domain_label]="Domain"
+    [disk_label]="Disk" [reboot_label]="Reboot"
+    [uptime_label]="Uptime" [load_label]="Average load"
+    [developer_label]="Developer" [main_menu_title]="MAIN MENU (01-14, with leading zero)"
+    [direct_title]="DIRECT SHORTCUTS (1-9, no leading zero)" [help_line]="01-14 menu · 1-9 shortcuts · 05=Settings · 5=Métodos · 0 Exit"
+    [menu_word]="Menu" [exit_label]="Exit"
+    [version_label]="Version" [user_label]="User"
+    [expires_label]="Expires in" [last_update]="last update"
+    [not_registered]="Not registered" [no_expiry]="No expiry"
+    [expires_days]="%s days" [expired_days]="Expired %s days ago"
+    [active]="Active" [inactive]="Inactive"
+    [settings_label]="Settings" [test_label]="Test"
+    [backup_label]="Backup" [add_domain_label]="Add domain"
+    [domain_agents_label]="Domain / CLOUDFLARE / NS" [running_label]="Running"
+    [ws_port_label]="WS Port (OVPN)" [install_bot_label]="Install bot"
+    [bandwidth_label]="Bandwidth" [theme_label]="Menu theme"
+    [update_script_label]="Update script" [language_label]="Language"
+    [theme_neon]="neon green" [theme_blue]="blue"
+    [theme_green]="green" [theme_amber]="amber"
+    [theme_red]="red" [theme_mono]="monochrome"
+    [back_label]="Back"
+  )
+  declare -A SD_I18N_PT=(
+    [access_terminal]="TERMINAL DE ACESSO" [system_word]="SISTEMA"
+    [preview_word]="pré-visualização" [preview_note]="apenas exploração: ações que alteram o sistema estão bloqueadas"
+    [no_available]="não disponível" [query_failed]="Falha na consulta"
+    [os_label]="Sistema operacional" [domain_label]="Domínio"
+    [disk_label]="Disco" [reboot_label]="Reinicialização"
+    [uptime_label]="Tempo ativo" [load_label]="Carga média"
+    [developer_label]="Desenvolvedor" [main_menu_title]="MENU PRINCIPAL (01-14, com zero inicial)"
+    [direct_title]="ACESSOS DIRETOS (1-9, sem zero inicial)" [help_line]="01-14 menu · 1-9 diretos · 05=Configuração · 5=Métodos · 0 Sair"
+    [menu_word]="Menu" [exit_label]="Sair"
+    [version_label]="Versão" [user_label]="Usuário"
+    [expires_label]="Expira em" [last_update]="última atualização"
+    [not_registered]="Não registrado" [no_expiry]="Sem validade"
+    [expires_days]="%s dias" [expired_days]="Expirou há %s dias"
+    [active]="Ativo" [inactive]="Inativo"
+    [settings_label]="Configuração" [test_label]="Teste"
+    [backup_label]="Cópia de segurança" [add_domain_label]="Adicionar domínio"
+    [domain_agents_label]="Domínio / CLOUDFLARE / NS" [running_label]="Em execução"
+    [ws_port_label]="Porta WS (OVPN)" [install_bot_label]="Instalar bot"
+    [bandwidth_label]="Largura de banda" [theme_label]="Tema do menu"
+    [update_script_label]="Atualizar script" [language_label]="Idioma"
+    [theme_neon]="verde néon" [theme_blue]="azul"
+    [theme_green]="verde" [theme_amber]="âmbar"
+    [theme_red]="vermelho" [theme_mono]="monocromático"
+    [back_label]="Voltar"
+  )
+  SD_LANG="es"
+  sd_t() {
+    local k="${1:-}" v=""
+    case "${SD_LANG:-es}" in
+      en) v="${SD_I18N_EN[$k]:-}" ;;
+      pt) v="${SD_I18N_PT[$k]:-}" ;;
+      *) v="${SD_I18N_ES[$k]:-}" ;;
+    esac
+    if [[ -z "$v" ]]; then v="${SD_I18N_ES[$k]:-$k}"; fi
+    printf '%s' "$v"
+  }
+fi
+SD_CLI_LANG=""
+while (($#)); do
+  case "$1" in
+    --lang) if [[ $# -ge 2 ]]; then SD_CLI_LANG="$2"; shift 2; else shift; fi ;;
+    --preview|--ephemeral) SOCKSDECK_PREVIEW=1; export SOCKSDECK_PREVIEW; shift ;;
+    *) shift ;;
+  esac
+done
+adm_pick_lang() {
+  case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
+    es*|español*|espanhol*) SD_LANG="es" ;;
+    en*|english*) SD_LANG="en" ;;
+    pt*|po*|português*|portugues*) SD_LANG="pt" ;;
+    *) return 1 ;;
+  esac
+}
+if ! adm_pick_lang "$SD_CLI_LANG"; then
+  if ! adm_pick_lang "${SOCKSDECK_LANG:-}"; then
+    adm_pick_lang "$(head -n 1 /etc/socksdeck/lang 2>/dev/null | tr -d '\r')" || SD_LANG="es"
+  fi
+fi
+export SOCKSDECK_LANG="$SD_LANG"
+unset -f adm_pick_lang
+
 ADM_BOX_W=80
 ADM_BOX_INNER=78
 ADM_SVC_PLAIN=""
@@ -117,9 +253,10 @@ adm_spaces() { # $1=cantidad -> ADM_SPACES
   if (( ${1:-0} > 0 )); then printf -v ADM_SPACES '%*s' "$1" ''; fi
 }
 
-# Vista previa: falta /proc o systemctl, o estamos en WSL/Windows.
+# Vista previa: --preview/SOCKSDECK_PREVIEW=1, falta /proc o systemctl, o WSL/Windows.
 # En ese entorno los datos "reales" serían engañosos (loadavg sintético...).
 adm_is_preview() {
+  if [[ "${SOCKSDECK_PREVIEW:-}" == "1" ]]; then return 0; fi
   if [[ ! -d /proc ]]; then return 0; fi
   if [[ ! -r /proc/uptime && ! -r /proc/stat && ! -r /proc/meminfo ]]; then return 0; fi
   if ! command -v systemctl >/dev/null 2>&1; then return 0; fi
@@ -128,10 +265,19 @@ adm_is_preview() {
   return 1
 }
 
-adm_estado_es() { # ON|OFF|— -> Activo|Inactivo|—
+# Guardián de vista previa: devuelve 0 (y avisa) si la acción debe bloquearse.
+adm_preview_guard() {
+  if adm_is_preview; then
+    printf '\n  %s: %s\n' "$(sd_t preview_word)" "$(sd_t preview_note)"
+    return 0
+  fi
+  return 1
+}
+
+adm_estado_es() { # ON|OFF|— -> Activo|Inactivo|— (localizado vía sd_t)
   case "${1:-}" in
-    ON) printf 'Activo' ;;
-    OFF) printf 'Inactivo' ;;
+    ON) printf '%s' "$(sd_t active)" ;;
+    OFF) printf '%s' "$(sd_t inactive)" ;;
     *) printf '—' ;;
   esac
 }
@@ -176,7 +322,7 @@ adm_box_row() { # $1=etiqueta $2=valor; columna de etiquetas de 19 (Sistema oper
 }
 
 adm_cpu_percent() {
-  if adm_is_preview; then printf 'N/D (vista previa)'; return; fi
+  if adm_is_preview; then printf 'N/D (%s)' "$(sd_t preview_word)"; return; fi
   [[ -r /proc/stat ]] || { printf 'N/D (no disponible)'; return; }
   local a="" b="" t1="" i1="" t2="" i2="" dt=0 di=0 pct=""
   a="$(awk '/^cpu / {t=0; for (i=2; i<=NF; i++) t+=$i; print t, $5}' /proc/stat 2>/dev/null)" || true
@@ -735,7 +881,7 @@ adm_license_expires_raw() {
   local v=""
   if [[ -n "${SOCKSDECK_LICENSE_EXPIRY:-}" ]]; then printf '%s' "$SOCKSDECK_LICENSE_EXPIRY"; return; fi
   if [[ -r /root/.adm/estado.json ]] && grep -qsE '"expires"[[:space:]]*:[[:space:]]*null' /root/.adm/estado.json; then
-    printf 'Sin caducidad'; return
+    printf '%s' "$(sd_t no_expiry)"; return
   fi
   v="$(adm_estado_field expires)"
   if [[ -n "$v" ]]; then printf '%s' "$v"; return; fi
@@ -747,9 +893,9 @@ adm_expiry_in() {
   raw="$(adm_license_expires_raw)"
   if [[ -z "$raw" ]]; then printf 'N/D'; return; fi
   case "$raw" in
-    null|NULL|Sin\ caducidad|sin\ caducidad|never) printf 'Sin caducidad'; return ;;
+    null|NULL|Sin\ caducidad|sin\ caducidad|never|No\ expiry|no\ expiry|Sem\ validade|sem\ validade) printf '%s' "$(sd_t no_expiry)"; return ;;
   esac
-  if [[ "$raw" =~ ^[0-9]+$ ]]; then printf '%s días' "$raw"; return; fi
+  if [[ "$raw" =~ ^[0-9]+$ ]]; then printf "$(sd_t expires_days)" "$raw"; return; fi
   if [[ "$raw" == *"días"* || "$raw" == *"dias"* || "$raw" == *"Days"* || "$raw" == *"days"* ]]; then
     printf '%s' "$raw"; return
   fi
@@ -757,7 +903,7 @@ adm_expiry_in() {
   if [[ -z "$exp" ]]; then printf '%s' "$raw"; return; fi
   now="$(date +%s 2>/dev/null)" || now=0
   days=$(( (exp - now) / 86400 ))
-  if (( days >= 0 )); then printf '%s días' "$days"; else printf 'Venció hace %s días' "$((-days))"; fi
+  if (( days >= 0 )); then printf "$(sd_t expires_days)" "$days"; else printf "$(sd_t expired_days)" "$((-days))"; fi
 }
 
 adm_license_user() {
@@ -777,7 +923,7 @@ adm_main_header() {
   ADM_BOX_INNER=$((ADM_BOX_W - 2))
   local os="N/D" cpu="N/D" domain="N/D" cloudflare="N/D" ns="N/D" reboot="N/D" host_s="N/D" ram="N/D" swap="N/D"
   local disk="N/D" ip="N/D" up="N/D" load="N/D" title="SocksDeck - VPS ADM - Dev: Joel DLC/KodexDev"
-  local left_pad=0 spaces="" title_plain="" title_colored=""
+  local left_pad=0 spaces="" title_plain="" title_colored="" preview_na="N/D ($(sd_t preview_word))"
   if [[ -r /etc/os-release ]]; then
     os="$( ( . /etc/os-release; printf '%s' "${PRETTY_NAME:-}" ) 2>/dev/null )" || true
   fi
@@ -808,43 +954,43 @@ adm_main_header() {
     if [[ -z "$up" ]]; then up="N/D"; fi
   fi
   if adm_is_preview; then
-    load="N/D (vista previa)"
+    load="$preview_na"
   elif [[ -r /proc/loadavg ]]; then
     load="$(awk '{printf "%s %s %s", $1, $2, $3}' /proc/loadavg 2>/dev/null)" || true
-    if [[ -z "$load" ]]; then load="Fallo al consultar"; fi
+    if [[ -z "$load" ]]; then load="$(sd_t query_failed)"; fi
   else
-    load="N/D (no disponible)"
+    load="N/D ($(sd_t no_available))"
   fi
   if adm_is_preview; then
-    if [[ "$ram" == "N/D" ]]; then ram="N/D (vista previa)"; fi
-    if [[ "$swap" == "N/D" ]]; then swap="N/D (vista previa)"; fi
-    if [[ "$up" == "N/D" ]]; then up="N/D (vista previa)"; fi
-    if [[ "$ip" == "N/D" ]]; then ip="N/D (vista previa)"; fi
-    if [[ "$os" == "N/D ("* ]]; then os="${os/N\/D/N\/D (vista previa)}"; fi
+    if [[ "$ram" == "N/D" ]]; then ram="$preview_na"; fi
+    if [[ "$swap" == "N/D" ]]; then swap="$preview_na"; fi
+    if [[ "$up" == "N/D" ]]; then up="$preview_na"; fi
+    if [[ "$ip" == "N/D" ]]; then ip="$preview_na"; fi
+    if [[ "$os" == "N/D ("* ]]; then os="${os/N\/D/$preview_na}"; fi
   fi
   left_pad=$(( (ADM_BOX_INNER - $(adm_visible_width "$title")) / 2 ))
   if (( left_pad < 0 )); then left_pad=0; fi
   printf -v spaces '%*s' "$left_pad" ''
   title_plain="${spaces}${title}"
   title_colored="${spaces}${ADM_C_UNDER}${ADM_C_LABEL}${title}${ADM_C_RESET}"
-  printf '\n'
+  printf '\n%s>> %s%s\n' "$ADM_C_PROMPT" "$(sd_t access_terminal)" "$ADM_C_RESET"
   adm_box_top "┌" "┐"
   adm_box_line "$title_plain" "$title_colored"
-  adm_box_row "Sistema operativo" "$os"
+  adm_box_row "$(sd_t os_label)" "$os"
   adm_box_row "CPU" "$cpu"
-  adm_box_row "Dominio" "$domain"
+  adm_box_row "$(sd_t domain_label)" "$domain"
   adm_box_row "CLOUDFLARE" "$cloudflare"
   adm_box_row "NS" "$ns"
   adm_box_row "RAM" "$ram"
   adm_box_row "SWAP RAM" "$swap"
   adm_box_row "IP VPS" "$ip"
-  adm_box_row "Disco" "$disk"
-  adm_box_row "Reinicio" "$reboot"
-  adm_box_row "Tiempo activo" "$up"
-  adm_box_row "Carga promedio" "$load"
-  adm_box_row "Desarrollador" "Joel DLC/KodexDev"
+  adm_box_row "$(sd_t disk_label)" "$disk"
+  adm_box_row "$(sd_t reboot_label)" "$reboot"
+  adm_box_row "$(sd_t uptime_label)" "$up"
+  adm_box_row "$(sd_t load_label)" "$load"
+  adm_box_row "$(sd_t developer_label)" "Joel DLC/KodexDev"
   adm_box_top "└" "┘"
-  printf '\n'
+  printf '\n%s>> %s%s\n' "$ADM_C_PROMPT" "$(sd_t system_word)" "$ADM_C_RESET"
   adm_protocol_counters_box
   printf '\n'
   adm_services_box
@@ -887,30 +1033,30 @@ adm_menu_pair() { # $1=entrada izquierda $2=entrada derecha (vacía = sin column
 
 adm_main_menu_box() {
   adm_box_top "┌" "┐"
-  adm_box_line "  MENÚ PRINCIPAL (01-14, con cero inicial)" "  ${ADM_C_LABEL}MENÚ PRINCIPAL${ADM_C_RESET} (01-14, con cero inicial)"
-  adm_menu_pair "[01] SSH [Menú]" "[08] Agregar dominio [Menú]"
-  adm_menu_pair "[02] VMESS [Menú]" "[09] En ejecución [Menú]"
-  adm_menu_pair "[03] VLESS [Menú]" "[10] Puerto WS (OVPN) [Menú]"
-  adm_menu_pair "[04] TROJAN [Menú]" "[11] Instalar bot [Menú]"
-  adm_menu_pair "[05] Configuración [Menú]" "[12] Ancho de banda [Menú]"
-  adm_menu_pair "[06] Prueba [Menú]" "[13] Tema del menú [Menú]"
-  adm_menu_pair "[07] Respaldo [Menú]" "[14] Actualizar script [Menú]"
+  adm_box_line "  $(sd_t main_menu_title)" "  ${ADM_C_LABEL}$(sd_t main_menu_title)${ADM_C_RESET}"
+  adm_menu_pair "[01] SSH [$(sd_t menu_word)]" "[08] $(sd_t add_domain_label) [$(sd_t menu_word)]"
+  adm_menu_pair "[02] VMESS [$(sd_t menu_word)]" "[09] $(sd_t running_label) [$(sd_t menu_word)]"
+  adm_menu_pair "[03] VLESS [$(sd_t menu_word)]" "[10] $(sd_t ws_port_label) [$(sd_t menu_word)]"
+  adm_menu_pair "[04] TROJAN [$(sd_t menu_word)]" "[11] $(sd_t install_bot_label) [$(sd_t menu_word)]"
+  adm_menu_pair "[05] $(sd_t settings_label) [$(sd_t menu_word)]" "[12] $(sd_t bandwidth_label) [$(sd_t menu_word)]"
+  adm_menu_pair "[06] $(sd_t test_label) [$(sd_t menu_word)]" "[13] $(sd_t theme_label) [$(sd_t menu_word)]"
+  adm_menu_pair "[07] $(sd_t backup_label) [$(sd_t menu_word)]" "[14] $(sd_t update_script_label) [$(sd_t menu_word)]"
   adm_box_top "└" "┘"
   printf '\n'
   adm_box_top "┌" "┐"
-  adm_box_line "  ACCESOS DIRECTOS (1-9, sin cero inicial)" "  ${ADM_C_LABEL}ACCESOS DIRECTOS${ADM_C_RESET} (1-9, sin cero inicial)"
+  adm_box_line "  $(sd_t direct_title)" "  ${ADM_C_LABEL}$(sd_t direct_title)${ADM_C_RESET}"
   adm_menu_pair "1) Estado del ADM y servicios" "6) Módulos VIP-Autoscript"
   adm_menu_pair "2) Actualizar ADM (panel + API)" "7) Optimizar VPS"
   adm_menu_pair "3) Ver logs del ADM" "8) Cambiar clave SSH"
   adm_menu_pair "4) Reiniciar ADM" "9) Prueba de host"
   adm_menu_pair "5) Métodos (aprovisionamiento VPS)" ""
-  adm_menu_pair "0) Salir" ""
-  adm_box_line "  01-14 menú · 1-9 directos · 05=Configuración · 5=Métodos · 0 Salir" "  ${ADM_C_PROMPT}01-14 menú · 1-9 directos · 05=Configuración · 5=Métodos · 0 Salir${ADM_C_RESET}"
+  adm_menu_pair "0) $(sd_t exit_label)" ""
+  adm_box_line "  $(sd_t help_line)" "  ${ADM_C_PROMPT}$(sd_t help_line)${ADM_C_RESET}"
   adm_box_top "└" "┘"
 }
 
 adm_main_footer() {
-  local version="dev" version_display="Sin registrar" plan="" user="" expiry="" f=""
+  local version="dev" version_display="$(sd_t not_registered)" plan="" user="" expiry="" f=""
   for f in /etc/socksdeck/version /usr/local/share/socksdeck-autoscript/VERSION /var/lib/socksdeck/version; do
     if [[ -r "$f" ]]; then
       version="$(head -n 1 "$f" 2>/dev/null)" || true
@@ -920,23 +1066,24 @@ adm_main_footer() {
   done
   plan="$(adm_estado_field plan)"
   if [[ "$version" == "dev" ]]; then
-    version_display="Sin registrar"
+    version_display="$(sd_t not_registered)"
   else
-    version_display="${version} (última actualización)"
+    version_display="$(printf '%s (%s)' "$version" "$(sd_t last_update)")"
   fi
   if [[ -n "$plan" ]]; then version_display="${version_display} (${plan})"; fi
   user="$(adm_license_user)"
   expiry="$(adm_expiry_in)"
   printf '\n'
   adm_box_top "┌" "┐"
-  adm_box_row "Versión" "$version_display"
-  adm_box_row "Usuario" "$user"
-  adm_box_row "Expira en" "$expiry"
+  adm_box_row "$(sd_t version_label)" "$version_display"
+  adm_box_row "$(sd_t user_label)" "$user"
+  adm_box_row "$(sd_t expires_label)" "$expiry"
   adm_box_top "└" "┘"
 }
 
 # ── Opción 7: Optimizar VPS (submenú) ─────────────────────────────
 adm_optimize_vps() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   while true; do
     clear || true
     printf '\n  OPTIMIZAR VPS\n'
@@ -960,6 +1107,7 @@ adm_optimize_vps() {
 
 # ── Opción 8: Cambiar clave SSH ───────────────────────────────────
 adm_change_ssh_key() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   clear || true
   printf '\n  CAMBIAR CLAVE SSH DEL HOST\n'
   printf '  ===========================\n'
@@ -988,6 +1136,7 @@ adm_host_test() {
 
 # ── Opción 10: Actualizar sistema operativo (submenú seguro) ──────
 adm_update_os() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   while true; do
     clear || true
     printf '\n  ACTUALIZAR SISTEMA OPERATIVO\n'
@@ -1033,6 +1182,7 @@ adm_update_os() {
 
 # ── Opción 11: Formatear VPS (asistente informativo, no destructivo) ─
 adm_format_vps() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   clear || true
   printf '\n  FORMATEAR VPS / CAMBIAR DE SISTEMA OPERATIVO\n'
   printf '  =============================================\n'
@@ -1062,6 +1212,7 @@ adm_format_vps() {
 
 # ── Opción 12: Paquetes y herramientas (submenú) ──────────────────
 adm_install_packages() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   while true; do
     clear || true
     printf '\n  PAQUETES Y HERRAMIENTAS PARA LA VPS\n'
@@ -1152,6 +1303,7 @@ adm_ssh_expiry_date() { # $1=trial|normal -> YYYY-MM-DD por stdout (prompts a st
 }
 
 adm_create_ssh_account() { # $1=trial|normal
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local kind="${1:-normal}" kind_es="normal" user="" expiry="" pass="" comment="SocksDeck SSH"
   clear || true
   if [[ "$kind" == "trial" ]]; then comment="SocksDeck Prueba"; kind_es="prueba"; fi
@@ -1211,6 +1363,7 @@ adm_list_ssh_accounts() { # $1=trial|all
 }
 
 adm_delete_ssh_account() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local user="" confirm=""
   clear || true
   printf '\n  ELIMINAR CUENTA SSH\n  =====================\n'
@@ -1238,6 +1391,7 @@ adm_delete_ssh_account() {
 }
 
 adm_reset_ssh_password() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local user="" pass=""
   clear || true
   printf '\n  CAMBIAR CONTRASEÑA SSH DE CUENTA\n  ==================================\n'
@@ -1259,7 +1413,7 @@ adm_ssh_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  SSH [Menú]\n  ==========\n'
+    printf '\n  SSH [%s]\n  ==========\n' "$(sd_t menu_word)"
     printf '  Cuentas SSH reales: %s\n\n' "$(adm_count_ssh_accounts)"
     printf '  1) Listar cuentas SSH\n'
     printf '  2) Crear cuenta SSH\n'
@@ -1288,7 +1442,7 @@ adm_trial_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  Prueba [Menú]\n  =============\n'
+    printf '\n  %s [%s]\n  =============\n' "$(sd_t test_label)" "$(sd_t menu_word)"
     printf '  Cuentas SSH de prueba: ver opción 2\n\n'
     printf '  1) Crear cuenta SSH de prueba (1 día por defecto)\n'
     printf '  2) Listar cuentas SSH de prueba\n'
@@ -1312,7 +1466,7 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
   upper="$(printf '%s' "$proto" | tr '[:lower:]' '[:upper:]')"
   while true; do
     clear || true
-    printf '\n  %s [Menú]\n  ==========\n' "$upper"
+    printf '\n  %s [%s]\n  ==========\n' "$upper" "$(sd_t menu_word)"
     printf '  Clientes %s reales: %s\n\n' "$upper" "$(adm_count_protocol "$proto")"
     printf '  1) Estado del servicio\n'
     printf '  2) Listar clientes\n'
@@ -1339,6 +1493,7 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
         adm_wait_enter
         ;;
       3)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         clear || true
         printf '\n  AÑADIR CLIENTE %s\n  =================\n' "$upper"
         read -r -p 'Nombre/email del cliente: ' name || name=""
@@ -1363,6 +1518,7 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
         adm_wait_enter
         ;;
       4)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         clear || true
         printf '\n  ELIMINAR CLIENTE %s\n  ===================\n' "$upper"
         read -r -p 'Nombre/email (o contraseña si es Trojan-Go) a eliminar: ' name || name=""
@@ -1375,6 +1531,7 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
         adm_wait_enter
         ;;
       5)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         case "$proto" in
           trojan) (systemctl restart trojan-go.service 2>/dev/null || systemctl restart trojan.service 2>/dev/null || systemctl restart socksdeck-xray.service 2>/dev/null || systemctl restart xray.service 2>/dev/null || echo 'Motor no encontrado.') || true ;;
           *) (systemctl restart socksdeck-xray.service 2>/dev/null || systemctl restart xray.service 2>/dev/null || echo 'Servicio Xray no encontrado.') || true ;;
@@ -1389,11 +1546,12 @@ adm_protocol_menu() { # $1=vmess|vless|trojan
 
 # ── Agregar dominio: DOMAIN / CLOUDFLARE / NS funcionales ────────────────
 adm_add_host() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local cur_domain="" cur_cf="" cur_ns="" new_domain="" new_cf="" new_ns=""
   local old_esc="" ts="" f="" i=0 valid=1
   local -a bak_files=() bak_paths=()
   clear || true
-  printf '\n  Agregar dominio [Menú]\n  ===============\n'
+  printf '\n  %s [%s]\n  ===============\n' "$(sd_t add_domain_label)" "$(sd_t menu_word)"
   cur_domain="$(adm_domain_value)"; cur_cf="$(adm_cloudflare_domain "$cur_domain")"; cur_ns="$(adm_ns_domain "$cur_domain")"
   printf '  Dominio:    %s\n  CLOUDFLARE: %s\n  NS:         %s\n\n' "$cur_domain" "$cur_cf" "$cur_ns"
   printf '  Enter sin escribir conserva el valor mostrado.\n'
@@ -1446,6 +1604,7 @@ adm_add_host() {
 }
 
 adm_schedule_reboot_menu() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local c="" ans=""
   while true; do
     clear || true
@@ -1493,15 +1652,17 @@ adm_license_settings() {
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
       1)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         read -r -p 'Usuario de licencia: ' v || v=""
         if [[ "$v" =~ ^[A-Za-z0-9@._-]{1,80}$ ]]; then
           install -d -m 0755 /etc/socksdeck || true
           printf '%s\n' "$v" > /etc/socksdeck/license-user || true
           chmod 0644 /etc/socksdeck/license-user 2>/dev/null || true
           echo 'Usuario guardado en /etc/socksdeck/license-user.'
-        else echo 'User no válido.'; fi
+        else echo 'Usuario no válido.'; fi
         adm_wait_enter ;;
       2)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         read -r -p 'Expiración YYYY-MM-DD (o sin = Sin caducidad): ' v || v=""
         install -d -m 0755 /etc/socksdeck || true
         if [[ "$v" == "sin" || "$v" == "Sin" || "$v" == "SIN" ]]; then
@@ -1519,7 +1680,7 @@ adm_license_settings() {
           printf '%s\n' "$masked"
         else echo '/root/.adm/estado.json no encontrado.'; fi
         adm_wait_enter ;;
-      4) adm_license_refresh ;;
+      4) if adm_preview_guard; then adm_wait_enter; else adm_license_refresh; fi ;;
       0|q|Q) break ;;
       *) echo 'Opción no válida.'; sleep 1 ;;
     esac
@@ -1621,7 +1782,7 @@ PY
   fi
   if (( merged == 0 )); then
     if grep -qsE '"expires"[[:space:]]*:[[:space:]]*null' "$out"; then
-      exp_raw="Sin caducidad"
+      exp_raw="$(sd_t no_expiry)"
     else
       exp_raw="$(sed -n 's/.*"expires"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$out" 2>/dev/null | head -n 1)"
     fi
@@ -1641,7 +1802,7 @@ adm_seting_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  Configuración [Menú]\n  =============\n'
+    printf '\n  %s [%s]\n  =============\n' "$(sd_t settings_label)" "$(sd_t menu_word)"
     printf '  1) Agregar dominio (Dominio / CLOUDFLARE / NS)\n'
     printf '  2) Optimizar VPS\n'
     printf '  3) Actualizar sistema operativo\n'
@@ -1710,7 +1871,7 @@ adm_running_menu() {
   local c="" i=0
   while true; do
     clear || true
-    printf '\n  En ejecución [Menú]\n  ==============\n'
+    printf '\n  %s [%s]\n  ==============\n' "$(sd_t running_label)" "$(sd_t menu_word)"
     for ((i = 0; i < ${#ADM_RUN_LABELS[@]}; i++)); do
       printf '  %-16s %s\n' "${ADM_RUN_LABELS[i]}" "$(adm_running_state "${ADM_RUN_LABELS[i]}" "${ADM_RUN_UNITS[i]}")"
     done
@@ -1731,9 +1892,10 @@ adm_running_menu() {
         fi
         adm_wait_enter ;;
       2)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         if adm_running_pick; then adm_running_restart_one "$ADM_PICK_INDEX"; fi
         adm_wait_enter ;;
-      3) systemctl restart socksdeck-api.service && echo 'ADM reiniciado.' || true; adm_wait_enter ;;
+      3) if adm_preview_guard; then adm_wait_enter; else systemctl restart socksdeck-api.service && echo 'ADM reiniciado.' || true; adm_wait_enter; fi ;;
       4) journalctl -u socksdeck-api.service -n 100 --no-pager || true; adm_wait_enter ;;
       0|q|Q) break ;;
       *) echo 'Opción no válida.'; sleep 1 ;;
@@ -1750,6 +1912,7 @@ adm_backup_list_files() {
 }
 
 adm_backup_create() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local dir="/var/backups/socksdeck" ts="" out="" manifest="" base=""
   local -a paths=()
   local p=""
@@ -1818,7 +1981,7 @@ adm_backup_menu() {
   local c="" ans="" unit=""
   while true; do
     clear || true
-    printf '\n  RESPALDO [Menú]\n  =============\n'
+    printf '\n  %s [%s]\n  =============\n' "$(sd_t backup_label)" "$(sd_t menu_word)"
     printf '  1) Crear respaldo\n'
     printf '  2) Listar respaldos\n'
     printf '  3) Verificar respaldo (tar -tzf)\n'
@@ -1843,6 +2006,7 @@ adm_backup_menu() {
         fi
         adm_wait_enter ;;
       4)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         clear || true
         printf '\n  RESTAURAR RESPALDO\n  =================\n'
         printf '  Esto sobrescribe la configuración de SocksDeck en / con el contenido del respaldo.\n'
@@ -1861,6 +2025,7 @@ adm_backup_menu() {
         fi
         adm_wait_enter ;;
       5)
+        if adm_preview_guard; then adm_wait_enter; continue; fi
         clear || true
         printf '\n  ELIMINAR RESPALDO\n  ===============\n'
         if adm_backup_pick; then
@@ -1878,7 +2043,7 @@ adm_backup_menu() {
 adm_ws_ports_show() {
   local cfg="" f=""
   clear || true
-  printf '\n  Puerto WS (OVPN) [Menú]\n  =====================\n'
+  printf '\n  %s [%s]\n  =====================\n' "$(sd_t ws_port_label)" "$(sd_t menu_word)"
   printf '\n== Puertos TCP en escucha ==\n'
   if command -v ss >/dev/null 2>&1; then ss -tlnp 2>/dev/null || true
   elif command -v netstat >/dev/null 2>&1; then netstat -tlnp 2>/dev/null || true
@@ -1958,7 +2123,7 @@ adm_ws_port_menu() {
   local c="" p="" url="" code=""
   while true; do
     clear || true
-    printf '\n  Puerto WS (OVPN) [Menú]\n  =====================\n'
+    printf '\n  %s [%s]\n  =====================\n' "$(sd_t ws_port_label)" "$(sd_t menu_word)"
     printf '  Puertos WS/OVPN y estado SSH-WS (ver opción 1)\n\n'
     printf '  1) Ver puertos en escucha y configuración\n'
     printf '  2) Probar puertos locales 80/443/8443/8388\n'
@@ -2001,7 +2166,7 @@ adm_human_bytes() {
 adm_bandwidth_show() {
   local iface_path="" iface="" rx="" tx="" total_rx=0 total_tx=0 est=""
   clear || true
-  printf '\n  Ancho de banda [Menú]\n  =====================\n'
+  printf '\n  %s [%s]\n  =====================\n' "$(sd_t bandwidth_label)" "$(sd_t menu_word)"
   printf '\n== Tráfico por interfaz (desde el arranque del sistema) ==\n'
   if [[ -d /sys/class/net ]]; then
     for iface_path in /sys/class/net/*; do
@@ -2030,7 +2195,7 @@ adm_bandwith_menu() {
   local c="" ans=""
   while true; do
     clear || true
-    printf '\n  Ancho de banda [Menú]\n  =====================\n'
+    printf '\n  %s [%s]\n  =====================\n' "$(sd_t bandwidth_label)" "$(sd_t menu_word)"
     printf '  1) Ver uso por interfaz\n'
     printf '  2) Resumen vnStat (instalar si falta)\n'
     printf '  3) Conexiones establecidas actuales\n'
@@ -2046,6 +2211,7 @@ adm_bandwith_menu() {
         else
           read -r -p 'vnStat no instalado. ¿Instalarlo ahora? (s/N): ' ans || ans=""
           if [[ "$ans" =~ ^[Ss]$ ]]; then
+            if adm_preview_guard; then adm_wait_enter; continue; fi
             apt-get update >/dev/null 2>&1 || true
             apt-get install -y vnstat || true
             systemctl enable --now vnstat >/dev/null 2>&1 || true
@@ -2070,44 +2236,51 @@ adm_menu_theme_menu() {
   while true; do
     ADM_BOX_W="$(adm_box_width)"; ADM_BOX_INNER=$((ADM_BOX_W - 2))
     clear || true
-    printf '\n  Tema del menú [Menú]\n  =================\n'
+    printf '\n  %s [%s]\n  =================\n' "$(sd_t theme_label)" "$(sd_t menu_word)"
     current="$(adm_first_line_file /etc/socksdeck/menu-theme)"
-    if [[ -z "$current" ]]; then current="azul"; fi
+    if [[ -z "$current" ]]; then current="neon"; fi
     printf '  Tema actual: %s\n' "$current"
     adm_box_top "┌" "┐"
     adm_box_row "Tema" "$ADM_THEME"
     adm_box_top "└" "┘"
-    printf '\n  1) azul (como la foto)\n'
-    printf '  2) verde\n'
-    printf '  3) ambar\n'
-    printf '  4) rojo\n'
-    printf '  5) mono (sin color)\n'
+    printf '\n  1) %s\n' "$(sd_t theme_neon)"
+    printf '  2) %s\n' "$(sd_t theme_blue)"
+    printf '  3) %s\n' "$(sd_t theme_green)"
+    printf '  4) %s\n' "$(sd_t theme_amber)"
+    printf '  5) %s\n' "$(sd_t theme_red)"
+    printf '  6) %s\n' "$(sd_t theme_mono)"
     printf '  0) Volver al menú principal\n'
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
-      1) theme="azul" ;;
-      2) theme="verde" ;;
-      3) theme="ambar" ;;
-      4) theme="rojo" ;;
-      5) theme="mono" ;;
+      1) theme="neon" ;;
+      2) theme="azul" ;;
+      3) theme="verde" ;;
+      4) theme="ambar" ;;
+      5) theme="rojo" ;;
+      6) theme="mono" ;;
       0|q|Q) break ;;
       *) echo 'Opción no válida.'; sleep 1; continue ;;
     esac
-    install -d -m 0755 /etc/socksdeck || true
-    printf '%s\n' "$theme" > /etc/socksdeck/menu-theme || true
-    chmod 0644 /etc/socksdeck/menu-theme 2>/dev/null || true
     export SOCKSDECK_MENU_THEME="$theme"
     adm_init_colors
-    printf 'Tema aplicado: %s (guardado en /etc/socksdeck/menu-theme)\n' "$theme"
+    if adm_is_preview; then
+      printf '%s: %s (%s)\n' "$(sd_t preview_word)" "$(sd_t preview_note)" "$theme"
+    else
+      install -d -m 0755 /etc/socksdeck || true
+      printf '%s\n' "$theme" > /etc/socksdeck/menu-theme || true
+      chmod 0644 /etc/socksdeck/menu-theme 2>/dev/null || true
+      printf 'Tema aplicado: %s (guardado en /etc/socksdeck/menu-theme)\n' "$theme"
+    fi
     adm_wait_enter
   done
 }
 
 # ── Instalar bot (Telegram, Python stdlib + systemd) ───────────────
 adm_bot_install() {
+  if adm_preview_guard; then adm_wait_enter; return; fi
   local token="" admin_id="" pybin="" pybin_path=""
   clear || true
-  printf '\n  Instalar bot [Menú]\n  ==================\n'
+  printf '\n  %s [%s]\n  ==================\n' "$(sd_t install_bot_label)" "$(sd_t menu_word)"
   read -r -s -p 'Token del bot de Telegram (@BotFather): ' token || token=""
   printf '\n'
   if [[ -z "$token" ]]; then echo 'Token vacío; instalación cancelada.'; adm_wait_enter; return; fi
@@ -2245,7 +2418,7 @@ adm_install_bot_menu() {
   local c=""
   while true; do
     clear || true
-    printf '\n  Instalar bot [Menú]\n  ==================\n'
+    printf '\n  %s [%s]\n  ==================\n' "$(sd_t install_bot_label)" "$(sd_t menu_word)"
     printf '  Bot de Telegram: %s\n' "$(adm_estado_es "$(adm_service_state socksdeck-bot.service)")"
     printf '  Config: %s\n' "$([[ -r /etc/socksdeck/bot.env ]] && echo /etc/socksdeck/bot.env || echo 'no instalada')"
     printf '\n  1) Instalar/configurar bot\n'
