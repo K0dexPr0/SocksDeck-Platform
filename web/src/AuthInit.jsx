@@ -1,18 +1,28 @@
 import React, { useEffect, useState } from 'react';
 
-const SocksDeckAuth = window.SocksDeckAuth;
-
-function AuthInit({children}) {
+function AuthInit({ children }) {
   const [status, setStatus] = useState('loading');
 
   useEffect(() => {
     (async () => {
       try {
+        // Step 1: load /app-config.json (OIDC config)
         const res = await fetch('/app-config.json');
         if (!res.ok) throw new Error('No se pudo leer /app-config.json');
         const config = await res.json();
         window.SocksDeckAuth.configure(config);
+
+        // Step 2: check local session
         if (await window.SocksDeckAuth.checkLocalSession()) {
+          // Step 3: load tenants and set the global tenant id
+          const tenants = await fetch('/api/v1/me/tenants');
+          if (tenants.ok && tenants.data) {
+            const tenantList = Array.isArray(tenants.data) ? tenants.data : [];
+            if (tenantList.length > 0) {
+              // Set first tenant as default
+              window.__SOCKSDECK_TENANT_ID = tenantList[0].tenantId;
+            }
+          }
           setStatus('authenticated');
         } else {
           setStatus('unauthenticated');
@@ -51,6 +61,7 @@ function LocalLoginForm() {
       setError(null);
       try {
         await window.SocksDeckAuth.loginLocal(email, password);
+        // After login, reload to re-check session
         window.location.reload();
       } catch (err) {
         setError(err.message);

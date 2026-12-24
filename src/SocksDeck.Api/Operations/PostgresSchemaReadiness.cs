@@ -385,6 +385,10 @@ public static class PostgresSchemaReadiness
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'SELECT')
             AND NOT has_table_privilege('socksdeck_runtime', to_regclass('public.socksdeck_local_accounts'), 'INSERT')
             AND NOT has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'password_hash', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'email_normalized', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'is_enabled', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'is_enabled', 'UPDATE')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_local_accounts', 'tenant_id', 'SELECT')
             AND has_function_privilege('socksdeck_runtime',
                 to_regprocedure('public.socksdeck_validate_local_session(uuid, character varying, character varying, uuid)'), 'EXECUTE')
             AND has_function_privilege('socksdeck_runtime',

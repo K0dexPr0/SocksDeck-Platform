@@ -77,6 +77,7 @@ public static class PostgresPersistenceServiceCollectionExtensions
         services.AddSingleton<HostServiceAuditWriter>();
         services.AddSingleton<ThreeProxyExecutor>();
         services.AddSingleton<ThreeProxyService>();
+        services.AddSingleton<DashboardUserService>();
         services.AddHostedService<ThreeProxyConfigReconciler>();
         services.AddSingleton<ProtocolEngineExecutor>();
         services.AddSingleton<ProtocolEngineService>();

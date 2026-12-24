@@ -1,46 +1,43 @@
 // Minimal API client for the SocksDeck dashboard (same-origin).
-// Supports OIDC Bearer token or local auth cookie + CSRF header.
+// Delegates to window.SocksDeckAuth.apiFetch which handles:
+//   - OIDC Bearer token (when authenticated via OIDC)
+//   - Local auth cookie + X-SocksDeck-CSRF header (when authenticated locally)
+// Uses global window.__SOCKSDECK_TENANT_ID set by AuthInit after tenant selection.
 
-const config = (window.__SOCKSDECK_CONFIG || {});
-
-async function getConfig() {
-  const res = await fetch('/app-config.json');
-  return res.json();
-}
-
-export async function apiFetch(path, options = {}, token = null, tenantId = null) {
-  const headers = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    'credentials': 'same-origin',
-  };
-  if (options.csrf) {
-    // fetch CSRF token from /api/v1/local-auth/csrf
-    const csrfRes = await fetch('/api/v1/local-auth/csrf');
-    if (csrfRes.ok) {
-      const data = await csrfRes.json();
-      headers['X-SocksDeck-CSRF'] = data.token || data.csrfToken || '';
-    }
+export async function apiFetch(path, options = {}, tenantId = null) {
+  if (!tenantId && typeof window !== 'undefined' && window.__SOCKSDECK_TENANT_ID) {
+    tenantId = window.__SOCKSDECK_TENANT_ID;
   }
-  if (token) headers['Authorization'] = 'Bearer ' + token;
-  if (tenantId) headers['X-SocksDeck-Tenant'] = tenantId;
-
-  const res = await fetch(path, {
-    ...options,
-    headers,
-  });
-  if (res.status === 204) return null;
-  const text = await res.text();
+  if (!window.SocksDeckAuth) {
+    throw new Error('El módulo de autenticación (auth.js) aún no está disponible.');
+  }
+  const response = await window.SocksDeckAuth.apiFetch(path, options, tenantId);
+  if (response.status === 401) {
+    // Session expired — redirect to login
+    if (typeof window !== 'undefined') window.location.replace('/');
+    throw new Error('Sesión expirada. Inicia sesión nuevamente.');
+  }
+  if (response.status === 204) return null;
+  let data = null;
   try {
-    return { status: res.status, data: text ? JSON.parse(text) : null };
+    const text = await response.text();
+    data = text ? JSON.parse(text) : null;
   } catch {
-    return { status: res.status, data: text };
+    data = null;
   }
+  if (!response.ok) {
+    const message = data && data.error
+      ? data.error
+      : `La solicitud no pudo completarse (HTTP ${response.status}).`;
+    throw new Error(message);
+  }
+  return data;
 }
 
-export async function initAuth() {
-  const config = await getConfig();
-  return config;
+export function setTenantId(id) {
+  if (typeof window !== 'undefined') window.__SOCKSDECK_TENANT_ID = id;
 }
 
-export { apiFetch };
+export async function loadTenants() {
+  return apiFetch('/api/v1/me/tenants');
+}

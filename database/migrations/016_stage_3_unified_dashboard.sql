@@ -61,3 +61,9 @@ CREATE POLICY socksdeck_user_quotas_tenant_scope
 -- Dashboard view read access for runtime; no direct access for configurator role.
 REVOKE ALL ON TABLE public.vw_dashboard_user_quotas FROM PUBLIC;
 GRANT SELECT ON TABLE public.vw_dashboard_user_quotas TO socksdeck_runtime;
+
+-- socksdeck:statement
+-- Runtime column grants on local accounts for dashboard user management
+-- (is_enabled enable/disable, tenant_id tenant scoping).
+GRANT SELECT (account_id, email_normalized, is_enabled, tenant_id) ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;
+GRANT UPDATE (is_enabled, updated_at) ON TABLE public.socksdeck_local_accounts TO socksdeck_runtime;

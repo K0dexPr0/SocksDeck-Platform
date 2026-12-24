@@ -619,6 +619,7 @@ if (authentication.Configured && persistence.Configured)
 
     tenantApi.MapThreeProxyEndpoints();
     tenantApi.MapProtocolEngineEndpoints();
+    tenantApi.MapDashboardEndpoints();
 
     tenantApi.MapGet("/context", (TenantRequestContext tenant) => Results.Ok(new
     {
