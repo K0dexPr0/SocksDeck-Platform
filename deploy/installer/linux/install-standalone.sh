@@ -41,7 +41,7 @@ usage() {
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install.sh [--profile full|lite] [--domain panel.example.com] [--adm-key KEY] [--api URL]
+  sudo bash install-standalone.sh [--profile full|lite] [--domain panel.example.com] [--adm-key KEY] [--api URL]
 
 Options:
   --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
