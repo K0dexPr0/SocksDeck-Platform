@@ -20,6 +20,22 @@ public static class PostgresSchemaReadiness
             )
             AND to_regclass('public.socksdeck_local_auth_bootstrap') IS NOT NULL
             AND to_regclass('public.socksdeck_local_accounts') IS NOT NULL
+            AND to_regclass('public.socksdeck_user_quotas') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_class
+                 WHERE oid = to_regclass('public.socksdeck_user_quotas')
+                   AND relrowsecurity AND relforcerowsecurity
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_policies
+                 WHERE schemaname = 'public' AND tablename = 'socksdeck_user_quotas'
+                   AND policyname = 'socksdeck_user_quotas_tenant_scope'
+            )
+            AND to_regclass('public.vw_dashboard_user_quotas') IS NOT NULL
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_user_quotas', 'max_connections', 'SELECT')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_user_quotas', 'max_connections', 'UPDATE')
+            AND has_column_privilege('socksdeck_runtime', 'public.socksdeck_user_quotas', 'user_id', 'INSERT')
+            AND NOT has_column_privilege('socksdeck_runtime', 'public.socksdeck_user_quotas', 'quota_id', 'UPDATE')
             AND to_regclass('public.socksdeck_host_service_audit') IS NOT NULL
             AND to_regclass('public.socksdeck_proxy_users') IS NOT NULL
             AND EXISTS (
