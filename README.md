@@ -365,14 +365,14 @@ The ADM menu provides service status, panel/API update, logs and restart. The up
 The repository also ships a standalone installer under `deploy/installer/linux/install-standalone.sh` for local development and validation. This installer does not require a GitHub Release; it works from the source tree and supports the new i18n, preview and uninstall features.
 
 ```bash
-sudo bash deploy/installer/linux/install-standalone.sh --domain panel.example.com
+sudo bash deploy/installer/linux/install-standalone.sh --domain panel.tu-dominio.com
 ```
 
 ### Command options
 
 | Option | Description |
 |---|---|
-| `--domain FQDN` | Public DNS name for the HTTPS panel (required). |
+| `--domain FQDN` | **Public DNS name for the HTTPS panel** (required). Ejemplo: `panel.tu-dominio.com`. Debe ser un nombre que apunte a la IP pública de tu VPS mediante un registro A/AAAA. |
 | `--profile full|lite` | Full installs all proxy engines; Lite defers Xray/sing-box. |
 | `--dry-run` | Validate platform, resources and ports without changing the VPS. |
 | `--preview` / `--ephemeral` | Temporary test mode (implies `--dry-run`). HUD marks simulation, no permanent files, `SOCKSDECK_PREVIEW=1` and all system‑changing actions are blocked with a localized note. |
@@ -386,12 +386,13 @@ sudo bash deploy/installer/linux/install-standalone.sh --domain panel.example.co
 
 - SocksDeck API and web panel, PostgreSQL, Caddy HTTPS ingress, 3proxy (SOCKS5/HTTP CONNECT), Xray and sing-box (profile‑dependent), local authentication, host/proxy management services, and the ADM menu.
 - PostgreSQL listens only on loopback with TLS/SCRAM; API binds to `127.0.0.1:5080`; Caddy is the public HTTPS entry point.
+- Caddy automatically issues the TLS certificate for the domain you pass via `--domain`. That domain must have a public DNS A/AAAA record pointing to the VPS IP **before** running the installer; otherwise the certificate cannot be issued.
 - Supports Debian 12/13 and Ubuntu 22.04/24.04/26.04 on x86_64 and ARM64.
 - Advisories for RAM (≥2 GB), CPU (≥2 cores) and disk (≥10 GB); low‑resource VPS may succeed with the `lite` profile.
 
 ### After installation
 
-- Open `https://panel.example.com` (replace with your hostname).
+- Open `https://panel.tu-dominio.com` (replace with the hostname you configured).
 - Administer the VPS with:
 
   ```bash
