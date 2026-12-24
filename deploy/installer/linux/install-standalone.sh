@@ -196,6 +196,11 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
+# Autoload: los módulos del autoscript VIP-Autoscript deben estar en el bundle.
+for f in "$ROOT_DIR"/scripts/autoscript/*.sh "$ROOT_DIR"/scripts/autoscript/socksdeck-adm; do
+  [[ -f "$f" ]] || fail "release_bundle_incomplete:$f" 2
+done
+
 ui_step "Detectando plataforma y arquitectura"
 PLATFORM_OUTPUT="$(sh "$SCRIPT_DIR/detect-platform.sh")" || fail "unsupported_linux_platform_or_architecture" 2
 printf '%s\n' "$PLATFORM_OUTPUT"
@@ -707,6 +712,14 @@ rm -rf /var/lib/apt/lists/*
 # Install the root-owned ADM menu and verified release updater.
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbin/socksdeck-update
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
+
+# Install the VIP-Autoscript modules under /usr/local/share/socksdeck-autoscript
+# so the ADM menu option 6 can invoke them without hardcoded development paths.
+install -d -o root -g root -m 0755 /usr/local/share/socksdeck-autoscript
+for f in "$ROOT_DIR"/scripts/autoscript/*.sh "$ROOT_DIR"/scripts/autoscript/socksdeck-adm; do
+  install -o root -g root -m 0755 "$f" /usr/local/share/socksdeck-autoscript/
+done
+
 install -d -o root -g root -m 0700 /var/lib/socksdeck-updater /var/backups/socksdeck
 
 # Install the ADM methods (metodos) provisioning package when bundled with the release.
@@ -738,6 +751,7 @@ printf 'firewall=unchanged\n'
 printf 'adm_menu=socksdeck-adm\n'
 printf 'adm_update=socksdeck-update\n'
 printf 'adm_panel=adm\n'
+printf 'autoscript=/usr/local/share/socksdeck-autoscript/socksdeck-adm\n'
 if [[ "$ADM_METODOS_INSTALLED" == "yes" ]]; then
   printf 'adm_metodos=installed\n'
 fi

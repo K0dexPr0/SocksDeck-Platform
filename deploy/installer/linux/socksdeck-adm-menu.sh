@@ -195,7 +195,7 @@ while true; do
         sleep 2
       fi
       ;;
-    6) bash /c/Users/premier/Desktop/SocksDeck/SocksDeck-Platform/scripts/autoscript/socksdeck-adm ;;
+    6) bash /usr/local/share/socksdeck-autoscript/socksdeck-adm ;;
     7) adm_optimize_vps ;;
     8) adm_change_ssh_key ;;
     9) adm_host_test ;;
