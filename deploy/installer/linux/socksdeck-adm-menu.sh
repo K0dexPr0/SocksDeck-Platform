@@ -25,6 +25,9 @@ while true; do
         sleep 2
       fi
       ;;
+    6)
+      bash /c/Users/premier/Desktop/SocksDeck/SocksDeck-Platform/scripts/autoscript/socksdeck-adm
+      ;;
     0|q|Q) exit 0 ;;
     *) echo 'Opción no válida.'; sleep 1 ;;
   esac

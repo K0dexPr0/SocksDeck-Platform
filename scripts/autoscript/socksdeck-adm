@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # socksdeck-adm — Single entrypoint for the SocksDeck autoscript
 # Usage: socksdeck-adm [--dry-run] <module> [subcommand] [args...]
+# With no module: shows a module selection menu.
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -22,7 +23,7 @@ Modules:
   xray      Xray (VLESS) provisioning
   trojango  Trojan-Go provisioning
   dns       DNS configuration
-  acct      Account / quota management
+  acct      Account & quota management
   sys       System utilities (systemd)
   lic       License management
   ui        UI helpers (no logic)
@@ -51,7 +52,7 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
-    -*)
+    -*)  # unknown option
       LOG ERR "Unknown option: $1"
       usage
       exit 10
@@ -62,9 +63,57 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# ---------------------------------------------------------------------------
+# Interactive module selection (when no module given)
+# ---------------------------------------------------------------------------
 if [[ $# -eq 0 ]]; then
-  usage
-  exit 10
+  while true; do
+    printf '\n  VIP-Autoscript Modules\n'
+    printf '  Select a module:\n'
+    printf '   1) core   (status helpers)\n'
+    printf '   2) pkg    (apt package management)\n'
+    printf '   3) net    (network / firewall)\n'
+    printf '   4) ssh    (SSH configuration)\n'
+    printf '   5) web    (web server / Caddy)\n'
+    printf '   6) xray   (Xray VLESS provisioning)\n'
+    printf '   7) trojango  (Trojan-Go provisioning)\n'
+    printf '   8) dns    (DNS configuration)\n'
+    printf '   9) acct   (account & quota management)\n'
+    printf '  10) sys    (system utilities / systemd)\n'
+    printf '  11) lic    (license management)\n'
+    printf '  12) ui     (UI helpers)\n'
+    printf '  0) Exit\n'
+    printf 'Module number: '
+    read -r choice
+    case "$choice" in
+      0) exit 0 ;;
+      1) MODULE=core ;;
+      2) MODULE=pkg ;;
+      3) MODULE=net ;;
+      4) MODULE=ssh ;;
+      5) MODULE=web ;;
+      6) MODULE=xray ;;
+      7) MODULE=trojango ;;
+      8) MODULE=dns ;;
+      9) MODULE=acct ;;
+      10) MODULE=sys ;;
+      11) MODULE=lic ;;
+      12) MODULE=ui ;;
+      *) LOG WARN "Invalid selection: ${choice}"; continue ;;
+    esac
+    MODULE_FILE="${SCRIPT_DIR}/${MODULE}.sh"
+    if [[ -f "${MODULE_FILE}" ]]; then
+      source "${MODULE_FILE}"
+      if declare -F "${MODULE}_main" >/dev/null 2>&1; then
+        "${MODULE}_main"
+      else
+        LOG ERR "Module ${MODULE} does not define ${MODULE}_main"
+      fi
+    else
+      LOG ERR "Module file not found: ${MODULE_FILE}"
+    fi
+    # loop back to module selection (supports multiple invocations)
+  done
 fi
 
 MODULE="$1"
@@ -91,11 +140,6 @@ if [[ -f "${MODULE_FILE}" ]]; then
     exit 12
   fi
 else
-  # Fallback: core module is handled directly
-  if [[ "${MODULE}" == "core" ]]; then
-    LOG INFO "core module loaded (no subcommand handler yet)"
-    exit 0
-  fi
   LOG ERR "Module file not found: ${MODULE_FILE}"
   exit 12
 fi
