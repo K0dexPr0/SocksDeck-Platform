@@ -57,6 +57,27 @@ sdu_init_colors() {
   fi
 }
 
+# Detecta el ancho real de la terminal y lo ajusta a los anchos soportados
+# (50, 80 o 120 columnas). SOCKSDECK_WIDTH permite forzar el ancho.
+sdu_set_width() {
+  local w="${SOCKSDECK_WIDTH:-}" c=""
+  if [[ -z "$w" ]]; then
+    if [[ -n "${COLUMNS:-}" && "${COLUMNS}" =~ ^[0-9]+$ ]]; then
+      w="$COLUMNS"
+    else
+      c="$(tput cols 2>/dev/null </dev/tty || printf '80')"
+      w="$c"
+    fi
+  fi
+  w="${w//[^0-9]/}"
+  (( ${#w} > 0 )) || w=80
+  (( w >= 115 )) && w=120
+  (( w >= 70 && w < 115 )) && w=80
+  (( w < 70 )) && w=50
+  SDU_W="$w"
+  SDU_INNER=$(( SDU_W - 2 ))
+}
+
 sdu_w() {
   local s="${1:-}"
   # strip ANSI CSI sequences (e.g., \e[0;31m)
@@ -263,22 +284,62 @@ sdu_read_tty() {
   REPLY="${line//$'\r'/}"
 }
 
+sdu_prompt() { # sdu_prompt <prompt> [default] -> REPLY
+  local prompt="$1" def="${2:-}" line="" reply_color=""
+  if (( SDU_NO_COLOR )); then
+    printf '%s [%s]: ' "$prompt" "$def" >&2
+  else
+    printf '%s%s%s [%s]%s: ' "${SDU_BOLD}${SDU_CYAN}" "$prompt" "${SDU_RESET}" "$def" "${SDU_RESET}" >&2
+  fi
+  if [[ -r /dev/tty ]]; then
+    IFS= read -r line < /dev/tty || true
+  else
+    IFS= read -r line || true
+  fi
+  line="${line//$'\r'/}"
+  [[ -z "${line//[[:space:]]/}" ]] && line="$def"
+  REPLY="$line"
+}
+
+sdu_confirm() { # sdu_confirm <prompt> [default yes|no] -> 0=yes 1=no
+  local prompt="$1" def="${2:-yes}" d_up="Y" d_txt="Y/n"
+  [[ "${def,,}" == "no" ]] && { d_up="N"; d_txt="y/N"; }
+  local ans=""
+  sdu_prompt "$prompt [$d_txt]" ""
+  ans="${REPLY,,}"
+  if [[ -z "$ans" ]]; then
+    [[ "$def" == "yes" ]] && return 0 || return 1
+  fi
+  case "$ans" in
+    y|yes|s|si|sí) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 sdu_summary_box() {
   local title="$1"; shift
   sdu_init_colors; sdu_set_width
+  local inner_box_width="$SDU_INNER"
   sdu_box_top "╔" "╗"
   if (( SDU_NO_COLOR )); then sdu_box_center "$title" ; else sdu_box_center "$title" "${SDU_BOLD}${SDU_MAGENTA}${title}${SDU_RESET}" ; fi
   sdu_box_sep
+  local k v state plain pad sp
   while (( $# >= 2 )); do
-    local k="$1" v="$2"; shift 2
-    local plain="  $(sdu_pad "$k" 24) : $v"
-    local pad=$(( SDU_INNER - 2 - $(sdu_w "$plain") ))
+    k="$1"; v="$2"; state="${3:-}"; shift "$(( state ? 3 : 2 ))"
+    plain="  $(sdu_pad "$k" 24) : $v"
+    pad=$(( inner_box_width - 2 - $(sdu_w "$plain") ))
     (( pad < 0 )) && pad=0
     printf -v sp '%*s' "$pad" ''
     if (( SDU_NO_COLOR )); then
       printf '║ %s%s ║\n' "$plain" "$sp"
     else
-      printf '║ %s%s%s ║\n' "  ${SDU_CYAN}$(sdu_pad "$k" 24)${SDU_RESET} : ${SDU_WHITE}${v}${SDU_RESET}" "$sp"
+      case "$state" in
+        ok)   vcol="${SDU_EMERALD}${SDU_BOLD}${v}${SDU_RESET}" ;;
+        warn) vcol="${SDU_AMBER}${SDU_BOLD}${v}${SDU_RESET}" ;;
+        bad)  vcol="${SDU_CRIMSON}${SDU_BOLD}${v}${SDU_RESET}" ;;
+        *)    vcol="${SDU_WHITE}${v}${SDU_RESET}" ;;
+      esac
+      printf '║ %s%s%s : %s%s ║\n' "  ${SDU_CYAN}$(sdu_pad "$k" 24)${SDU_RESET}" "" "$vcol" "$sp"
     fi
   done
   sdu_box_bottom "╚" "╝"

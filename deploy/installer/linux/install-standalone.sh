@@ -119,10 +119,13 @@ ui_init() {
   case "$UI_MODE" in
     json) printf '{"ev":"init","mode":"json"}\n' ;;
     frame)
-      if (( UI_COLOR == 2 )); then
-        printf '\n\033[38;5;48m>> %s\033[0m\n\033[1m%s\033[0m\n' "$access" "$title"
-      elif (( UI_COLOR == 1 )); then
-        printf '\n\033[1;32m>> %s\033[0m\n\033[1m%s\033[0m\n' "$access" "$title"
+      if declare -F sdu_banner >/dev/null 2>&1; then
+        sdu_init_colors
+        sdu_set_width
+        sdu_banner "$title" "$access" "Joel DLC / KodexDev"
+      elif (( UI_COLOR == 2 )); then
+        printf '\n\033[38;5;45m╔══════════════════════════════════════════════════════════════════════════════╗\033[0m\n'
+        printf '\033[38;5;45m║\033[0m  \033[1m%s\033[0m\n\033[38;5;45m║\033[0m  \033[38;5;48m%s\033[0m\n\033[38;5;45m╚══════════════════════════════════════════════════════════════════════════════╝\033[0m\n' "$title" "$access"
       else
         printf '\n>> %s\n%s\n' "$access" "$title"
       fi
@@ -142,7 +145,9 @@ ui_step() {
   case "$UI_MODE" in
     json) printf '{"ev":"step","i":%d,"s":"%s"}\n' "$UI_N" "${msg//\"/\\\"}" ;;
     frame)
-      if (( UI_COLOR == 2 )); then printf '\033[38;5;48m>> %s [%s] (%d/%d)\033[0m\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"
+      if declare -F sdu_step_bar >/dev/null 2>&1; then
+        sdu_step_bar "$UI_N" "${SD_PHASE_TOTAL:-11}" "$msg"
+      elif (( UI_COLOR == 2 )); then printf '\033[38;5;48m>> %s [%s] (%d/%d)\033[0m\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"
       elif (( UI_COLOR == 1 )); then printf '\033[1;32m>> %s [%s] (%d/%d)\033[0m\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"
       else printf '>> %s [%s] (%d/%d)\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}"; fi ;;
     line) printf '>> %s [%s] (%d/%d)\n' "$msg" "$bar" "$UI_N" "${SD_PHASE_TOTAL:-11}" ;;
@@ -159,7 +164,9 @@ ui_ok() {
   case "$UI_MODE" in
     json) printf '{"ev":"ok","i":%d,"s":"%s"}\n' "$UI_N" "${msg//\"/\\\"}" ;;
     frame)
-      if (( UI_COLOR == 2 )); then printf '\033[38;2;63;224;168m✔ %s\033[0m\n' "$msg"
+      if declare -F sdu_ok >/dev/null 2>&1; then
+        sdu_ok "$msg"
+      elif (( UI_COLOR == 2 )); then printf '\033[38;2;63;224;168m✔ %s\033[0m\n' "$msg"
       elif (( UI_COLOR == 1 )); then printf '\033[1;32m✔ %s\033[0m\n' "$msg"
       else printf 'OK  %s\n' "$msg"; fi ;;
     line) printf 'OK  %s\n' "$msg" ;;
@@ -171,7 +178,9 @@ ui_warn() {
   case "$UI_MODE" in
     json) printf '{"ev":"warn","i":%d,"s":"%s"}\n' "$UI_N" "${1//\"/\\\"}" ;;
     frame)
-      if (( UI_COLOR == 2 )); then printf '\033[38;2;255;194;71m! %s\033[0m\n' "$1"
+      if declare -F sdu_warn >/dev/null 2>&1; then
+        sdu_warn "$1"
+      elif (( UI_COLOR == 2 )); then printf '\033[38;2;255;194;71m! %s\033[0m\n' "$1"
       elif (( UI_COLOR == 1 )); then printf '\033[1;33m! %s\033[0m\n' "$1"
       else printf '!!  %s\n' "$1"; fi ;;
     line) printf '!!  %s\n' "$1" ;;
@@ -183,7 +192,9 @@ ui_note() {
   case "$UI_MODE" in
     json) printf '{"ev":"note","s":"%s"}\n' "${1//\"/\\\"}" ;;
     frame)
-      if (( UI_COLOR == 2 )); then printf '\033[38;2;111;125;156m· %s\033[0m\n' "$1"
+      if declare -F sdu_note >/dev/null 2>&1; then
+        sdu_note "$1"
+      elif (( UI_COLOR == 2 )); then printf '\033[38;2;111;125;156m· %s\033[0m\n' "$1"
       elif (( UI_COLOR == 1 )); then printf '\033[90m· %s\033[0m\n' "$1"
       else printf '    %s\n' "$1"; fi ;;
     *) printf '  %s\n' "$1" ;;
@@ -1008,6 +1019,7 @@ install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/s
 # Install the shared i18n/HUD library used by installer and ADM menu.
 install -d -o root -g root -m 0755 /usr/local/share/socksdeck-menu
 install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-i18n.sh" /usr/local/share/socksdeck-menu/socksdeck-i18n.sh
+install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-ui.sh" /usr/local/share/socksdeck-menu/socksdeck-ui.sh
 
 # Install the VIP-Autoscript modules under /usr/local/share/socksdeck-autoscript
 # so the ADM menu option 6 can invoke them without hardcoded development paths.
@@ -1059,4 +1071,13 @@ fi
 if [[ -n "$ADM_KEY" ]]; then
   printf 'adm_license=activated\n'
   printf 'adm_license_state=/root/.adm/estado.json\n'
+fi
+
+if [[ "$UI_MODE" == "frame" ]] && declare -F sdu_summary_box >/dev/null 2>&1; then
+  sdu_summary_box "SocksDeck — Instalación completada" \
+    "Dominio" "https://$DOMAIN" \
+    "Perfil" "$PROFILE" \
+    "SOCKS5" "$SOCKS_PORT" \
+    "HTTP CONNECT" "$HTTP_PORT" \
+    "Panel ADM" "socksdeck-adm"
 fi

@@ -37,6 +37,7 @@ SHADOWSOCKS_PORT=""
 DRY_RUN=0
 PREVIEW=0
 NON_INTERACTIVE=0
+YES=0
 PROMPT_FD=""
 ASK_EOF=0
 T=""
@@ -68,11 +69,22 @@ Opciones:
   --dry-run                 Comprueba plataforma/recursos/puertos sin instalar
   --preview                 Igual que --dry-run en modo vista previa
   --non-interactive         No preguntar; usar valores por defecto faltantes
+  --yes                     No pedir confirmación tras el resumen (usa el plan completo)
   --help                    Mostrar esta ayuda
 EOF
 }
 
 die() { printf '\n\033[1;31m✖ %s\033[0m\n\n' "$2" >&2; exit "$1"; }
+
+# Máscara la clave mostrada: ADM-XXXX-XXXX-****
+mask_key() {
+  local k="$1"
+  if [[ "$k" =~ ^ADM-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})$ ]]; then
+    printf 'ADM-****-****-%s' "${BASH_REMATCH[3]}"
+  else
+    printf '%s' "****"
+  fi
+}
 
 while (($#)); do
   case "$1" in
@@ -111,6 +123,7 @@ while (($#)); do
     --dry-run) DRY_RUN=1; shift ;;
     --preview|--ephemeral) PREVIEW=1; DRY_RUN=1; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
+    --yes|-y) YES=1; shift ;;
     --help|-h) usage; exit 0 ;;
     -*) die 64 "argumento desconocido: $1" ;;
     *)
@@ -268,6 +281,13 @@ t() {
     pt) v="${M_PT[$k]:-}" ;;
     *) v="${M_ES[$k]:-}" ;;
   esac
+  if [[ -z "$v" && "$k" == "prompt_confirm" ]]; then
+    case "$LANG_CODE" in
+      en) v='Continue? [Y/n]' ;;
+      pt) v='Continuar? [Y/n]' ;;
+      *) v='¿Continuar? [Y/n]' ;;
+    esac
+  fi
   [[ -n "$v" ]] || v="$k"
   # shellcheck disable=SC2059
   printf "$v" "$@"
@@ -351,7 +371,10 @@ if [[ "$DRY_RUN" -eq 0 ]]; then
   plan="$(sed -n 's/.*"plan"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$activate_out" 2>/dev/null || true)"
   expires="$(sed -n 's/.*"expires"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$activate_out" 2>/dev/null || true)"
   [[ -n "$expires" ]] || expires="null"
-  printf '\n  \033[38;2;45;212;232mADM\033[0m — %s\n' "$(t license_ok "${plan:-?}" "$expires" "$ADM_IP")"
+  printf '\n\033[38;2;45;212;232m╔═════════════════════════════════════════════════════════════════════════════════════╗\033[0m\n'
+  printf '\033[38;2;45;212;232m║\033[0m  \033[38;2;63;224;168m●\033[0m %s\033[0m\n' "$(t license_ok "${plan:-?}" "$expires" "$ADM_IP")"
+  printf '\033[38;2;45;212;232m║\033[0m  Clave: %s\n' "$(mask_key "$KEY")"
+  printf '\033[38;2;45;212;232m╚═════════════════════════════════════════════════════════════════════════════════════╝\033[0m\n\n'
 else
   if [[ -n "$KEY" ]]; then
     KEY="$(printf '%s' "$KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
@@ -448,6 +471,35 @@ for p in "$SOCKS_PORT" "$HTTP_PORT" "$XRAY_PORT" "$SHADOWSOCKS_PORT"; do
   esac
   seen_ports="${seen_ports}${p} "
 done
+
+# ---------------------------------------------------------------------------
+# Mostrar resumen de elecciones y pedir confirmación (a menos que --yes o --non-interactive)
+# ---------------------------------------------------------------------------
+if [[ "$NON_INTERACTIVE" -eq 0 && -r /dev/tty ]]; then
+  printf '\n\033[38;2;45;212;232m╔═════════════════════════════════════════════════════════════════════════════════════╗\033[0m\n'
+  printf '\033[38;2;45;212;232m║\033[0m  Dominio: %s\033[0m\n' "$DOMAIN"
+  printf '\033[38;2;45;212;232m║\033[0m  Perfil: %s\033[0m\n' "$PROFILE"
+  printf '\033[38;2;45;212;232m║\033[0m  SOCKS5: %s\033[0m\n' "$SOCKS_PORT"
+  printf '\033[38;2;45;212;232m║\033[0m  HTTP: %s\033[0m\n' "$HTTP_PORT"
+  printf '\033[38;2;45;212;232m║\033[0m  Xray: %s\033[0m\n' "$XRAY_PORT"
+  printf '\033[38;2;45;212;232m║\033[0m  Shadowsocks: %s\033[0m\n' "$SHADOWSOCKS_PORT"
+  printf '\033[38;2;45;212;232m║\033[0m  Idioma: %s\033[0m\n' "$LANG_CODE"
+  printf '\033[38;2;45;212;232m╚═════════════════════════════════════════════════════════════════════════════════════╝\033[0m\n\n'
+  if [[ "$NON_INTERACTIVE" -eq 0 && "$YES" -eq 0 ]]; then
+    confirm_ans=""
+    if [[ -n "$PROMPT_FD" ]]; then
+      printf '%s ' "$(t prompt_confirm)" >&2
+      if ! IFS= read -r -u "$PROMPT_FD" confirm_ans; then confirm_ans=""; fi
+    else
+      printf '%s ' "$(t prompt_confirm)" >&2
+      if ! IFS= read -r confirm_ans; then confirm_ans=""; fi
+    fi
+    confirm_ans="$(printf '%s' "$confirm_ans" | tr '[:upper:]' '[:lower:]')"
+    case "$confirm_ans" in
+      n|no|nope|cancelar) { printf '\n\033[1;31mInstalación cancelada por el usuario.\033[0m\n\n'; exit 64; } ;;
+    esac
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # Manifest firmado + bundle completo de la arquitectura detectada.
