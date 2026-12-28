@@ -76,6 +76,35 @@ front controller en `server/public/index.php` y la base SQLite en `server/db.sql
 >
 > `/v1/manifest` devuelve `503 {"ok":false,"error":"sin_release"}` hasta que existan los artefactos de release en `server/store/`; es lo esperado antes de publicar una release.
 
+### Alternativa sin Docker (Debian 13 trixie / Ubuntu)
+
+En Debian no existe el paquete `docker-compose-plugin` (es del repositorio oficial de Docker). Si no quieres instalar Docker, usa Caddy + PHP-FPM del sistema:
+
+```bash
+apt-get update
+apt-get install -y caddy php-fpm php-sqlite3 python3
+ufw allow 80/tcp && ufw allow 443/tcp
+
+# El paquete de licencias debe estar copiado en /opt/socksdeck-licencia
+PHP_SOCK=$(ls /run/php/php*-fpm.sock | head -n1)
+cat >/etc/caddy/Caddyfile <<EOF
+api.socksdeck-jdlc.online {
+    encode zstd gzip
+    root * /opt/socksdeck-licencia/server/public
+    php_fastcgi unix/${PHP_SOCK}
+    file_server
+}
+EOF
+systemctl enable --now php-fpm caddy 2>/dev/null || systemctl enable --now "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-fpm" caddy
+systemctl reload caddy
+
+cd /opt/socksdeck-licencia
+bash new-key.sh --plan full --slots 1 --expires 2027-12-31
+chown -R www-data:www-data server   # PHP-FPM del host corre como www-data (UID 33)
+```
+
+Si prefieres Docker, instálalo desde el repositorio oficial (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`) en lugar de `docker.io` + `docker-compose-plugin`.
+
 ## Instalación del nodo SocksDeck
 
 Con la clave real generada en el paso anterior (sustituye `<TU-KEY>`):
