@@ -918,6 +918,25 @@ adm_license_user() {
   printf '%s@%s' "${SUDO_USER:-${USER:-$(id -un 2>/dev/null || printf 'N/D')}}" "$(hostname 2>/dev/null || printf 'N/D')"
 }
 
+adm_print_banner() {
+  local -a art=(
+    '  ____             _        ____            _    '
+    ' / ___|  ___   ___| | _____|  _ \  ___  ___| | __'
+    ' \___ \ / _ \ / __| |/ / __| | | |/ _ \/ __| |/ /'
+    '  ___) | (_) | (__|   <\__ \ |_| |  __/ (__|   < '
+    ' |____/ \___/ \___|_|\_\___/____/ \___|\___|_|\_\'
+    '          VPS ADM · Joel DLC/KodexDev           '
+  )
+  local line w pad
+  for line in "${art[@]}"; do
+    w="$(adm_visible_width "$line")"
+    pad=$(( (ADM_BOX_W - w) / 2 ))
+    (( pad < 0 )) && pad=0
+    adm_spaces "$pad"
+    printf '%s%s%s%s\n' "$ADM_SPACES" "$ADM_C_LABEL" "$line" "$ADM_C_RESET"
+  done
+}
+
 adm_main_header() {
   ADM_BOX_W="$(adm_box_width)"
   ADM_BOX_INNER=$((ADM_BOX_W - 2))
@@ -974,8 +993,8 @@ adm_main_header() {
   title_plain="${spaces}${title}"
   title_colored="${spaces}${ADM_C_UNDER}${ADM_C_LABEL}${title}${ADM_C_RESET}"
   printf '\n%s>> %s%s\n' "$ADM_C_PROMPT" "$(sd_t access_terminal)" "$ADM_C_RESET"
+  adm_print_banner
   adm_box_top "┌" "┐"
-  adm_box_line "$title_plain" "$title_colored"
   adm_box_row "$(sd_t os_label)" "$os"
   adm_box_row "CPU" "$cpu"
   adm_box_row "$(sd_t domain_label)" "$domain"
