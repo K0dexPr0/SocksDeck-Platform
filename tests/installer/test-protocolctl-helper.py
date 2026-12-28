@@ -134,6 +134,31 @@ class ProtocolCtlHelperTests(unittest.TestCase):
             MODULE.apply_xray({"operation": "apply-xray-vless", "clients": [], "path": "/tmp/evil"})
         with self.assertRaises(ValueError):
             MODULE.apply_singbox({"operation": "apply-singbox-shadowsocks", "users": [], "service": "sshd"})
+        with self.assertRaises(ValueError):
+            MODULE.apply_xray({"operation": "apply-xray-vless", "clients": [], "port": 80})
+        with self.assertRaises(ValueError):
+            MODULE.apply_singbox({"operation": "apply-singbox-shadowsocks", "users": [], "port": 70000})
+
+    def test_custom_ports_are_applied(self):
+        clients = [{"id": "f0f0f0f0-1111-4222-8333-444444444444", "email": "tenant.client01"}]
+        users = [{"name": "tenant.client01", "password": SS_PASSWORD}]
+        material = {"privateKey": PRIVATE_KEY, "publicKey": PUBLIC_KEY, "shortId": SHORT_ID}
+        server_password = "BBBBBBBBBBBBBBBBBBBBBB=="
+        with mock.patch.object(MODULE, "get_reality_material", return_value=material), \
+             mock.patch.object(MODULE, "get_singbox_server_password", return_value=server_password), \
+             mock.patch.object(MODULE, "ensure_directory"), \
+             mock.patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=os.getgid())), \
+             mock.patch.object(MODULE.os, "chown"), \
+             mock.patch.object(MODULE, "run_check"), \
+             mock.patch.object(MODULE, "activate_service", return_value=True):
+            xray_result = MODULE.apply_xray({"operation": "apply-xray-vless", "clients": clients, "port": 9443})
+            singbox_result = MODULE.apply_singbox({"operation": "apply-singbox-shadowsocks", "users": users, "port": 9399})
+        xray_config = json.loads(pathlib.Path(MODULE.XRAY_CONFIG).read_text(encoding="utf-8"))
+        singbox_config = json.loads(pathlib.Path(MODULE.SINGBOX_CONFIG).read_text(encoding="utf-8"))
+        self.assertEqual(xray_config["inbounds"][0]["port"], 9443)
+        self.assertEqual(xray_result["port"], 9443)
+        self.assertEqual(singbox_config["inbounds"][0]["listen_port"], 9399)
+        self.assertEqual(singbox_result["port"], 9399)
 
     def test_systemd_protocol_executor_is_socket_scoped_and_sandboxed(self):
         socket_unit = (ROOT / "deploy" / "systemd" / "socksdeck-protocolctl.socket").read_text(encoding="utf-8")

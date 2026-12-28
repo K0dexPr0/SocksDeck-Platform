@@ -234,16 +234,25 @@ def validate_xray_clients(clients):
     return result
 
 
+def validate_listener_port(value, default, error):
+    if value is None:
+        return default
+    if not isinstance(value, int) or isinstance(value, bool) or not 1024 <= value <= 65535:
+        raise ValueError(error)
+    return value
+
+
 def apply_xray(request):
-    if set(request) != {"operation", "clients"}:
+    if set(request) not in ({"operation", "clients"}, {"operation", "clients", "port"}):
         raise ValueError("invalid_xray_request_shape")
+    port = validate_listener_port(request.get("port"), XRAY_PORT, "invalid_xray_listener_port")
     clients = validate_xray_clients(request["clients"])
     material = get_reality_material()
     config = {
         "log": {"loglevel": "warning"},
         "inbounds": [{
             "listen": "0.0.0.0",
-            "port": XRAY_PORT,
+            "port": port,
             "protocol": "vless",
             "settings": {"clients": clients, "decryption": "none"},
             "streamSettings": {
@@ -275,7 +284,7 @@ def apply_xray(request):
             stderr=subprocess.DEVNULL, timeout=15, check=False,
         ).returncode == 0
         return {
-            "active": active, "changed": False, "port": XRAY_PORT,
+            "active": active, "changed": False, "port": port,
             "configuredClients": len(clients), "publicKey": material["publicKey"],
             "shortId": material["shortId"], "serverName": XRAY_SERVER_NAME,
         }
@@ -309,7 +318,7 @@ def apply_xray(request):
             os.unlink(temporary)
 
     return {
-        "active": active, "changed": True, "port": XRAY_PORT,
+        "active": active, "changed": True, "port": port,
         "configuredClients": len(clients), "publicKey": material["publicKey"],
         "shortId": material["shortId"], "serverName": XRAY_SERVER_NAME,
     }
@@ -342,8 +351,9 @@ def validate_singbox_users(users):
 
 
 def apply_singbox(request):
-    if set(request) != {"operation", "users"}:
+    if set(request) not in ({"operation", "users"}, {"operation", "users", "port"}):
         raise ValueError("invalid_singbox_request_shape")
+    port = validate_listener_port(request.get("port"), SINGBOX_PORT, "invalid_singbox_listener_port")
     users = validate_singbox_users(request["users"])
     server_password = get_singbox_server_password()
     config = {
@@ -352,7 +362,7 @@ def apply_singbox(request):
             "type": "shadowsocks",
             "tag": "socksdeck-shadowsocks",
             "listen": "0.0.0.0",
-            "listen_port": SINGBOX_PORT,
+            "listen_port": port,
             "method": "2022-blake3-aes-128-gcm",
             "password": server_password,
             "users": users,
@@ -374,7 +384,7 @@ def apply_singbox(request):
             stderr=subprocess.DEVNULL, timeout=15, check=False,
         ).returncode == 0
         return {
-            "active": active, "changed": False, "port": SINGBOX_PORT,
+            "active": active, "changed": False, "port": port,
             "configuredClients": len(users), "serverPassword": server_password,
         }
 
@@ -407,7 +417,7 @@ def apply_singbox(request):
             os.unlink(temporary)
 
     return {
-        "active": active, "changed": True, "port": SINGBOX_PORT,
+        "active": active, "changed": True, "port": port,
         "configuredClients": len(users), "serverPassword": server_password,
     }
 

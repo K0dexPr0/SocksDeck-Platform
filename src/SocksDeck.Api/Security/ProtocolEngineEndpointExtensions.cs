@@ -16,6 +16,7 @@ public static class ProtocolEngineEndpointExtensions
 
         group.MapGet("/status", async (
             HostServiceManager hostServices,
+            ProtocolEngineService protocols,
             CancellationToken cancellationToken) =>
         {
             try
@@ -25,8 +26,8 @@ public static class ProtocolEngineEndpointExtensions
                 var singBox = services.SingleOrDefault(item => item.Service == "socksdeck-sing-box.service");
                 return Results.Ok(new
                 {
-                    xray = new { service = "socksdeck-xray.service", status = xray?.ActiveState ?? "not_installed", port = 8443 },
-                    singBox = new { service = "socksdeck-sing-box.service", status = singBox?.ActiveState ?? "not_installed", port = 8388 }
+                    xray = new { service = "socksdeck-xray.service", status = xray?.ActiveState ?? "not_installed", port = protocols.XrayPort },
+                    singBox = new { service = "socksdeck-sing-box.service", status = singBox?.ActiveState ?? "not_installed", port = protocols.SingBoxPort }
                 });
             }
             catch (HostServiceExecutorUnavailableException)

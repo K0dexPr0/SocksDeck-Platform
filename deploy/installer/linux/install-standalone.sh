@@ -11,6 +11,8 @@ SD_LOG_FILE=""
 SD_PHASE_TOTAL=11
 SD_I18N_FILE="$SCRIPT_DIR/lib/socksdeck-i18n.sh"
 if [[ -r "$SD_I18N_FILE" ]]; then source "$SD_I18N_FILE"; fi
+SD_UI_FILE="$SCRIPT_DIR/lib/socksdeck-ui.sh"
+if [[ -r "$SD_UI_FILE" ]]; then source "$SD_UI_FILE"; fi
 if ! declare -F sd_t >/dev/null 2>&1; then
   SD_LANG="es"; SD_LANG_SOURCE="fallback"
   sd_t() { printf '%s' "${1:-}"; }
@@ -22,7 +24,7 @@ if ! declare -F sd_t >/dev/null 2>&1; then
   sd_step_translate() { printf '%s' "${1:-}"; }
 fi
 DOMAIN=""
-PROFILE="full"
+PROFILE=""
 DRY_RUN=0
 TEMP_DIR=""
 PG_VERSION=""
@@ -30,7 +32,13 @@ PG_CLUSTER=""
 PG_PORT="5432"
 DB_PASSWORD=""
 ADM_KEY=""
-ADM_API=""
+ADM_API="${ADM_API:-https://api.socksdeck-jdlc.online/v1}"
+SOCKS_PORT=""
+HTTP_PORT=""
+XRAY_PORT=""
+SHADOWSOCKS_PORT=""
+NON_INTERACTIVE="${NON_INTERACTIVE:-0}"
+LICENSE_READY=0
 UI_MODE="${ADM_MODE:-auto}"
 UI_W=80
 UI_N=0
@@ -42,22 +50,28 @@ SocksDeck standalone VPS ADM installer
 
 Usage:
   sudo bash install-standalone.sh [--profile full|lite] [--domain panel.example.com] [--adm-key KEY] [--api URL]
+                                  [--socks-port PORT] [--http-port PORT] [--xray-port PORT] [--shadowsocks-port PORT]
 
 Options:
-  --domain FQDN   Public DNS name for the HTTPS panel (prompted if omitted).
-  --profile NAME  full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
-  --dry-run       Validate platform, resources and ports without changing the VPS.
-  --preview       Temporary test mode (implies --dry-run): HUD marks simulation, no permanent files.
-  --ephemeral     Alias of --preview.
-  --lang es|en|pt UI language (or SOCKSDECK_LANG env); persisted to /etc/socksdeck/lang on install.
-  --uninstall     Cleanly remove everything SocksDeck installed (asks for explicit confirmation).
-  --adm-key KEY   ADM license key (format ADM-XXXX-XXXX-XXXX, each X is A-Z or 0-9).
-                  Optional. Generate a real key with: bash licencia/new-key.sh
-  --api URL       License office API base URL (default https://api.socksdeck-jdlc.online/v1).
-  --help          Show this help.
+  --domain FQDN       Public DNS name for the HTTPS panel (prompted if omitted).
+  --profile NAME      full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
+  --dry-run           Validate platform, resources and ports without changing the VPS.
+  --preview           Temporary test mode (implies --dry-run): HUD marks simulation, no permanent files.
+  --ephemeral         Alias of --preview.
+  --lang es|en|pt     UI language (or SOCKSDECK_LANG env); persisted to /etc/socksdeck/lang on install.
+  --uninstall         Cleanly remove everything SocksDeck installed (asks for explicit confirmation).
+  --adm-key KEY       ADM license key (format ADM-XXXX-XXXX-XXXX, each X is A-Z or 0-9).
+                      Required for real installs; validated and activated before APT changes.
+  --api URL           License office API base URL (default https://api.socksdeck-jdlc.online/v1).
+  --socks-port PORT   SOCKS5 listener port (default 1080).
+  --http-port PORT    HTTP CONNECT listener port (default 3128).
+  --xray-port PORT    Xray VLESS/REALITY listener port (default 8443).
+  --shadowsocks-port PORT  Shadowsocks 2022 listener port (default 8388).
+  --non-interactive   Never prompt; missing license key fails real installs.
+  --help              Show this help.
 
 Supported platform candidates:
-  Debian 12/13 and Ubuntu 22.04/24.04/26.04, x86_64 or aarch64, systemd.
+  Debian 12/13 and Ubuntu 20.04/22.04/24.04/26.04, x86_64 or aarch64, systemd.
 
 The installer provisions PostgreSQL, standalone local authentication, the
 SocksDeck API/panel, Caddy HTTPS, and the 3proxy SOCKS5/HTTP CONNECT engine.
@@ -314,7 +328,20 @@ while (($#)); do
     --uninstall) UNINSTALL=1; shift ;;
     --help|-h) usage; exit 0 ;;
     --adm-key|--key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
-    --api) [[ $# -ge 2 ]] || fail api_required 64; ADM_API="$2"; shift 2 ;;
+    --api)
+      [[ $# -ge 2 ]] || fail api_required 64
+      ADM_API="${2%/}"
+      while [[ "$ADM_API" == */ ]]; do ADM_API="${ADM_API%/}"; done
+      case "$ADM_API" in
+        */v1) ;;
+        *) ADM_API="${ADM_API}/v1" ;;
+      esac
+      shift 2 ;;
+    --socks-port) [[ $# -ge 2 ]] || fail socks_port_required 64; SOCKS_PORT="$2"; shift 2 ;;
+    --http-port) [[ $# -ge 2 ]] || fail http_port_required 64; HTTP_PORT="$2"; shift 2 ;;
+    --xray-port) [[ $# -ge 2 ]] || fail xray_port_required 64; XRAY_PORT="$2"; shift 2 ;;
+    --shadowsocks-port|--ss-port) [[ $# -ge 2 ]] || fail shadowsocks_port_required 64; SHADOWSOCKS_PORT="$2"; shift 2 ;;
+    --non-interactive) NON_INTERACTIVE=1; shift ;;
     *) fail "unknown_argument:$1" 64 ;;
   esac
 done
@@ -338,14 +365,102 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   exit $?
 fi
 
-if [[ -z "$DOMAIN" && "$DRY_RUN" -eq 0 && -t 0 ]]; then
+INTERACTIVE=0
+if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then INTERACTIVE=1; fi
+
+port_valid() {
+  local p="$1"
+  [[ "$p" =~ ^[1-9][0-9]{3,4}$ ]] || return 1
+  (( p >= 1024 && p <= 65535 )) || return 1
+  case "$p" in
+    80|443|5080|5432) return 1 ;;
+  esac
+  return 0
+}
+
+prompt_port() { # prompt_port <i18n-key> <default> -> stdout
+  local key="$1" def="$2" val="" prompt=""
+  if [[ "$INTERACTIVE" -eq 1 ]]; then
+    prompt="$(sd_t "$key")"
+    while true; do
+      read -r -p "$(printf "$prompt" "$def")" val || val=""
+      val="$(printf '%s' "$val" | tr -d '[:space:]')"
+      [[ -n "$val" ]] || val="$def"
+      if port_valid "$val"; then printf '%s' "$val"; return 0; fi
+      printf '%s\n' "$(sd_t port_invalid)" >&2
+    done
+  fi
+  printf '%s' "$def"
+}
+
+# Licencia ADM: se pide y valida el formato antes de cualquier cambio en la VPS.
+if [[ "$DRY_RUN" -eq 0 ]]; then
+  if [[ -z "$ADM_KEY" && "$INTERACTIVE" -eq 1 ]]; then
+    while true; do
+      read -r -p "$(sd_t adm_key_prompt)" ADM_KEY || ADM_KEY=""
+      ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+      [[ -n "$ADM_KEY" ]] && break
+      printf '%s\n' "$(sd_t key_required)" >&2
+    done
+  fi
+  [[ -n "$ADM_KEY" ]] || fail adm_key_required 64
+  ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+  [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
+else
+  if [[ -n "$ADM_KEY" ]]; then
+    ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+    [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
+  fi
+fi
+
+if [[ -z "$DOMAIN" && "$INTERACTIVE" -eq 1 ]]; then
   read -r -p "$(sd_t domain_prompt)" DOMAIN
+fi
+if [[ -z "$PROFILE" ]]; then
+  if [[ "$INTERACTIVE" -eq 1 ]]; then
+    read -r -p "$(sd_t profile_prompt)" PROFILE || PROFILE=""
+    PROFILE="$(printf '%s' "$PROFILE" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+    case "$PROFILE" in
+      ""|1|full) PROFILE="full" ;;
+      2|lite) PROFILE="lite" ;;
+    esac
+  else
+    PROFILE="full"
+  fi
 fi
 [[ "$PROFILE" == "lite" || "$PROFILE" == "full" ]] || fail "profile_must_be_lite_or_full" 64
 [[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain_or_interactive_prompt" 64
-DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
+DOMAIN="$(printf '%s' "$DOMAIN" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
 [[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
+
+if [[ -z "$SOCKS_PORT" ]]; then
+  if [[ "$INTERACTIVE" -eq 1 ]]; then SOCKS_PORT="$(prompt_port socks_port_prompt 1080)"; else SOCKS_PORT=1080; fi
+fi
+if [[ -z "$HTTP_PORT" ]]; then
+  if [[ "$INTERACTIVE" -eq 1 ]]; then HTTP_PORT="$(prompt_port http_port_prompt 3128)"; else HTTP_PORT=3128; fi
+fi
+if [[ "$PROFILE" == "full" ]]; then
+  if [[ -z "$XRAY_PORT" ]]; then
+    if [[ "$INTERACTIVE" -eq 1 ]]; then XRAY_PORT="$(prompt_port xray_port_prompt 8443)"; else XRAY_PORT=8443; fi
+  fi
+  if [[ -z "$SHADOWSOCKS_PORT" ]]; then
+    if [[ "$INTERACTIVE" -eq 1 ]]; then SHADOWSOCKS_PORT="$(prompt_port ss_port_prompt 8388)"; else SHADOWSOCKS_PORT=8388; fi
+  fi
+else
+  [[ -n "$XRAY_PORT" ]] || XRAY_PORT=8443
+  [[ -n "$SHADOWSOCKS_PORT" ]] || SHADOWSOCKS_PORT=8388
+fi
+for p in "$SOCKS_PORT" "$HTTP_PORT" "$XRAY_PORT" "$SHADOWSOCKS_PORT"; do
+  port_valid "$p" || fail invalid_proxy_or_protocol_port 64
+done
+seen_ports=" "
+for p in "$SOCKS_PORT" "$HTTP_PORT" "$XRAY_PORT" "$SHADOWSOCKS_PORT"; do
+  case "$seen_ports" in
+    *" $p "*) fail duplicate_listener_ports 64 ;;
+  esac
+  seen_ports="${seen_ports}${p} "
+done
 
 ui_init
 
@@ -380,8 +495,8 @@ RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")
 printf '%s\n' "$RESOURCE_OUTPUT"
 ui_ok "Recursos del host verificados"
 ui_step "Verificando disponibilidad de puertos"
-PORTS=(tcp:80 tcp:443 tcp:5080 tcp:5432 tcp:1080 tcp:3128)
-if [[ "$PROFILE" == "full" ]]; then PORTS+=(tcp:8443 tcp:8388 udp:8388); fi
+PORTS=(tcp:80 tcp:443 tcp:5080 tcp:5432 "tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
+if [[ "$PROFILE" == "full" ]]; then PORTS+=("tcp:$XRAY_PORT" "tcp:$SHADOWSOCKS_PORT" "udp:$SHADOWSOCKS_PORT"); fi
 PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || fail "required_port_conflict_or_inventory_error" 2
 printf '%s\n' "$PORT_OUTPUT"
 ui_ok "Puertos disponibles"
@@ -390,11 +505,11 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=profile=%s\nplan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-016\n' "$PROFILE"
   printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
   if [[ "$PROFILE" == "full" ]]; then
-    printf 'plan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=xray_vless_port=8443\nplan=sing_box_shadowsocks_port=8388\n'
+    printf 'plan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=xray_vless_port=%s\nplan=sing_box_shadowsocks_port=%s\n' "$XRAY_PORT" "$SHADOWSOCKS_PORT"
   else
     printf 'plan=install_xray_core=no\nplan=install_sing_box=no\nplan=protocol_config_manager=no\n'
   fi
-  printf 'plan=start_api=yes\nplan=start_socks5_port=1080\nplan=start_http_connect_port=3128\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n'
+  printf 'plan=start_api=yes\nplan=start_socks5_port=%s\nplan=start_http_connect_port=%s\nplan=change_firewall=no\nplan=deploy_to_external_vps=no\n' "$SOCKS_PORT" "$HTTP_PORT"
   if [[ "$PREVIEW" -eq 1 ]]; then ui_note "$(sd_t preview_menu_hint)"; fi
   exit 0
 fi
@@ -477,6 +592,25 @@ for unit in 3proxy.service socksdeck-3proxy.service; do
     fail "existing_vendor_3proxy_service_enabled_refusing_to_modify_it" 4
   fi
 done
+# ── ADM: puerta de licencia firmada (activación contra la oficina) ──────────
+# Se ejecuta ANTES de tocar APT: una clave ausente, inválida, vencida o sin
+# cupo detiene la instalación sin modificar paquetes ni servicios del host.
+for dep in curl openssl od date awk; do
+  command -v "$dep" >/dev/null 2>&1 || fail "missing_license_dependency:$dep" 3
+done
+ui_step "Validando licencia ADM contra la oficina de licencias"
+install -d -o root -g root -m 0700 /root/.adm
+ADM_ACTIVATE_OUT="$TEMP_DIR/adm-activate.json"
+adm_license_call activate "$ADM_ACTIVATE_OUT"
+umask 077
+printf '%s\n' "$ADM_KEY" > /root/.adm/key
+printf '{"api":"%s","key":"%s","ip":"%s","activada":"%s"}\n' \
+  "$ADM_API" "$ADM_KEY" "$ADM_IP" "$(date -u +%FT%TZ)" > /root/.adm/estado.json
+date -u +%FT%TZ > /root/.adm/ultimo-hb
+umask 022
+LICENSE_READY=1
+ui_ok "Licencia ADM activada para $ADM_IP"
+
 ui_step "Actualizando repositorios APT"
 sd_run_timed "$(sd_t step_apt_update)" apt-get update
 sd_run_timed "$(sd_t step_dependencies)" apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
@@ -484,23 +618,6 @@ ui_step "Instalando dependencias base (PostgreSQL, curl, openssl)"
 ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
-
-# ── ADM: puerta de licencia firmada (activación contra la oficina) ──────────
-if [[ -n "$ADM_KEY" ]]; then
-  [[ -n "$ADM_API" ]] || ADM_API="https://api.socksdeck-jdlc.online/v1"
-  [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
-  ui_step "Validando licencia ADM contra la oficina de licencias"
-  install -d -o root -g root -m 0700 /root/.adm
-  ADM_ACTIVATE_OUT="$TEMP_DIR/adm-activate.json"
-  adm_license_call activate "$ADM_ACTIVATE_OUT"
-  umask 077
-  printf '%s\n' "$ADM_KEY" > /root/.adm/key
-  printf '{"api":"%s","key":"%s","ip":"%s","activada":"%s"}\n' \
-    "$ADM_API" "$ADM_KEY" "$ADM_IP" "$(date -u +%FT%TZ)" > /root/.adm/estado.json
-  date -u +%FT%TZ > /root/.adm/ultimo-hb
-  umask 022
-  ui_ok "Licencia ADM activada para $ADM_IP"
-fi
 
 # Install Caddy from its maintained upstream Debian repository.
 ui_step "Instalando Caddy (HTTPS)"
@@ -705,6 +822,10 @@ cat > "$TEMP_DIR/control-plane.env" <<EOF
 SocksDeck__Database__ConnectionString="$CONNECTION_STRING"
 SocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys
 SocksDeck__PublicHost="$DOMAIN"
+SocksDeck__Proxy__SocksPort="$SOCKS_PORT"
+SocksDeck__Proxy__HttpPort="$HTTP_PORT"
+SocksDeck__ProtocolEngines__XrayPort="$XRAY_PORT"
+SocksDeck__ProtocolEngines__SingBoxPort="$SHADOWSOCKS_PORT"
 EOF
 chmod 0600 "$TEMP_DIR/control-plane.env"
 
@@ -812,8 +933,9 @@ if [[ "$PROFILE" == "full" ]]; then systemctl enable --now socksdeck-protocolctl
 
 if [[ "$PROFILE" == "full" ]]; then
 # Create initial protocol configurations with no tenant credentials.
-python3 - <<'PY'
+XRAY_PORT="$XRAY_PORT" SHADOWSOCKS_PORT="$SHADOWSOCKS_PORT" python3 - <<'PY'
 import json
+import os
 import socket
 
 def invoke(payload):
@@ -832,24 +954,25 @@ def invoke(payload):
     if not result.get("ok"):
         raise SystemExit("SocksDeck protocol engine initialization failed: " + str(result.get("error")))
 
-invoke({"operation": "apply-xray-vless", "clients": []})
-invoke({"operation": "apply-singbox-shadowsocks", "users": []})
+invoke({"operation": "apply-xray-vless", "port": int(os.environ["XRAY_PORT"]), "clients": []})
+invoke({"operation": "apply-singbox-shadowsocks", "port": int(os.environ["SHADOWSOCKS_PORT"]), "users": []})
 PY
 systemctl enable socksdeck-xray.service socksdeck-sing-box.service
 
 fi
 
 # Create an initial locked-down configuration with no usable tenant credentials.
-python3 - <<'PY'
+SOCKS_PORT="$SOCKS_PORT" HTTP_PORT="$HTTP_PORT" python3 - <<'PY'
 import json
+import os
 import socket
 client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 client.settimeout(30)
 client.connect("/run/socksdeck-proxyctl.sock")
 client.sendall(json.dumps({
     "operation": "apply-config",
-    "socksPort": 1080,
-    "httpPort": 3128,
+    "socksPort": int(os.environ["SOCKS_PORT"]),
+    "httpPort": int(os.environ["HTTP_PORT"]),
     "users": []
 }, separators=(",", ":")).encode("utf-8") + b"\n")
 response = b""
@@ -917,8 +1040,12 @@ printf 'authentication=local_cookie_session\n'
 printf 'service=socksdeck-api.service\n'
 printf 'host_executor=socksdeck-hostctl.socket\n'
 printf 'proxy_engine=3proxy\n'
-printf 'proxy_socks5_port=1080\n'
-printf 'proxy_http_connect_port=3128\n'
+printf 'proxy_socks5_port=%s\n' "$SOCKS_PORT"
+printf 'proxy_http_connect_port=%s\n' "$HTTP_PORT"
+if [[ "$PROFILE" == "full" ]]; then
+  printf 'xray_vless_port=%s\n' "$XRAY_PORT"
+  printf 'sing_box_shadowsocks_port=%s\n' "$SHADOWSOCKS_PORT"
+fi
 printf 'proxy_executor=socksdeck-proxyctl.socket\n'
 printf 'firewall=unchanged\n'
 printf 'adm_menu=socksdeck-adm\n'

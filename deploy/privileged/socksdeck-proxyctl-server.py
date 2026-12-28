@@ -173,7 +173,7 @@ def apply_config(request):
             not 1024 <= socks_port <= 65535 or
             not isinstance(http_port, int) or isinstance(http_port, bool) or
             not 1024 <= http_port <= 65535 or
-            socks_port != 1080 or http_port != 3128):
+            socks_port == http_port):
         raise ValueError("invalid_proxy_listener_ports")
 
     users = validate_users(request["users"])

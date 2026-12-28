@@ -68,11 +68,6 @@ public sealed class ThreeProxyExecutor(IConfiguration configuration)
         return response.PasswordHash;
     }
 
-    public Task<ThreeProxyConfigApplyResult> ApplyConfigAsync(
-        IReadOnlyList<ThreeProxyConfigCredential> users,
-        CancellationToken cancellationToken = default) =>
-        ApplyConfigAsync(users, 1080, 3128, cancellationToken);
-
     public async Task<ThreeProxyConfigApplyResult> ApplyConfigAsync(
         IReadOnlyList<ThreeProxyConfigCredential> users,
         int socksPort, int httpPort,
@@ -148,15 +143,47 @@ public sealed class ThreeProxyExecutor(IConfiguration configuration)
 /// to the browser; the only global read is the narrowly scoped config snapshot
 /// function used to rebuild the shared 3proxy process configuration.
 /// </summary>
-public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbConnectionFactory connections)
+public sealed class ThreeProxyService
 {
     private static readonly Regex UsernamePattern = new(
         "^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    public const int SocksPort = 1080;
-    public const int HttpPort = 3128;
+    public const int DefaultSocksPort = 1080;
+    public const int DefaultHttpPort = 3128;
     public const string ServiceName = "socksdeck-3proxy.service";
+
+    private readonly ThreeProxyExecutor _executor;
+    private readonly ISocksDeckDbConnectionFactory _connections;
+
+    /// <summary>Configured public SOCKS5 listener port for 3proxy.</summary>
+    public int SocksPort { get; }
+
+    /// <summary>Configured public HTTP CONNECT listener port for 3proxy.</summary>
+    public int HttpPort { get; }
+
+    public ThreeProxyService(
+        ThreeProxyExecutor executor,
+        ISocksDeckDbConnectionFactory connections,
+        IConfiguration configuration)
+    {
+        _executor = executor;
+        _connections = connections;
+        SocksPort = ReadPort(configuration, "SocksDeck:Proxy:SocksPort", DefaultSocksPort);
+        HttpPort = ReadPort(configuration, "SocksDeck:Proxy:HttpPort", DefaultHttpPort);
+        if (SocksPort == HttpPort)
+            throw new InvalidOperationException("The SOCKS5 and HTTP CONNECT proxy ports must differ.");
+    }
+
+    private static int ReadPort(IConfiguration configuration, string key, int fallback)
+    {
+        var raw = configuration[key];
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+        if (!int.TryParse(raw, out var port) || port is < 1024 or > 65535)
+            throw new InvalidOperationException($"Configuration value {key} must be a TCP port between 1024 and 65535.");
+        return port;
+    }
 
     public async Task<IReadOnlyList<ThreeProxyUser>> ListAsync(
         TenantDatabaseSession session, CancellationToken cancellationToken = default)
@@ -203,7 +230,7 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
         if (proxyUsername.Length > 96)
             throw new ArgumentException("The generated proxy username exceeds the supported length.");
 
-        var passwordHash = await executor.HashPasswordAsync(request.Password, cancellationToken);
+        var passwordHash = await _executor.HashPasswordAsync(request.Password, cancellationToken);
         var userId = Guid.NewGuid();
         await using var command = session.Connection.CreateCommand();
         command.Transaction = session.Transaction;
@@ -253,7 +280,7 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
         if (string.IsNullOrEmpty(newPassword) || newPassword.Length is < 16 or > 128 ||
             newPassword.Any(char.IsControl))
             throw new ArgumentException("Proxy password must contain 16–128 non-control characters.");
-        var passwordHash = await executor.HashPasswordAsync(newPassword, cancellationToken);
+        var passwordHash = await _executor.HashPasswordAsync(newPassword, cancellationToken);
         await using var command = session.Connection.CreateCommand();
         command.Transaction = session.Transaction;
         command.CommandText = """
@@ -291,11 +318,11 @@ public sealed class ThreeProxyService(ThreeProxyExecutor executor, ISocksDeckDbC
             while (await reader.ReadAsync(cancellationToken))
                 users.Add(new ThreeProxyConfigCredential(reader.GetString(0), reader.GetString(1)));
         }
-        await executor.ApplyConfigAsync(users, cancellationToken);
+        await _executor.ApplyConfigAsync(users, SocksPort, HttpPort, cancellationToken);
     }
 
     private Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken) =>
-        connections.OpenConnectionAsync(cancellationToken);
+        _connections.OpenConnectionAsync(cancellationToken);
 
     private static async Task<ThreeProxyUser> ReadOneAsync(
         DbCommand command, CancellationToken cancellationToken)

@@ -2138,14 +2138,29 @@ PY
   done
 }
 
+adm_cfg_env_port() {
+  local key="$1" def="$2" file="/etc/socksdeck/control-plane.env" line="" val=""
+  if [[ -r "$file" ]]; then
+    line="$(grep -m1 "^${key}=" "$file" 2>/dev/null || true)"
+    val="${line#*=}"
+    val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
+    if [[ "$val" =~ ^[0-9]+$ ]] && (( val >= 1024 && val <= 65535 )); then
+      printf '%s' "$val"; return 0
+    fi
+  fi
+  printf '%s' "$def"
+}
+
 adm_ws_port_menu() {
-  local c="" p="" url="" code=""
+  local c="" p="" url="" code="" xray_port="" ss_port=""
+  xray_port="$(adm_cfg_env_port SocksDeck__ProtocolEngines__XrayPort 8443)"
+  ss_port="$(adm_cfg_env_port SocksDeck__ProtocolEngines__SingBoxPort 8388)"
   while true; do
     clear || true
     printf '\n  %s [%s]\n  =====================\n' "$(sd_t ws_port_label)" "$(sd_t menu_word)"
     printf '  Puertos WS/OVPN y estado SSH-WS (ver opción 1)\n\n'
     printf '  1) Ver puertos en escucha y configuración\n'
-    printf '  2) Probar puertos locales 80/443/8443/8388\n'
+    printf '  2) Probar puertos locales 80/443/%s/%s\n' "$xray_port" "$ss_port"
     printf '  3) Estado nginx / caddy / xray / stunnel\n'
     printf '  0) Volver al menú principal\n'
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
@@ -2155,7 +2170,7 @@ adm_ws_port_menu() {
         clear || true
         printf '\n  PRUEBA DE PUERTOS LOCALES\n  =========================\n'
         if command -v curl >/dev/null 2>&1; then
-          for p in 80 443 8443 8388; do
+          for p in 80 443 "$xray_port" "$ss_port"; do
             if [[ "$p" == "80" ]]; then url="http://127.0.0.1:${p}/"; else url="https://127.0.0.1:${p}/"; fi
             code="$(curl -sk --connect-timeout 2 --max-time 4 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" || code="sin respuesta"
             if [[ -z "$code" ]]; then code="sin respuesta"; fi

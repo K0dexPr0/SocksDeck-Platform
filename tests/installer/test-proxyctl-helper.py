@@ -107,13 +107,33 @@ class ProxyCtlHelperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.apply_config(request)
 
-        request["socksPort"] = 1081
+        request["socksPort"] = 1080
+        request["httpPort"] = 1080
         with self.assertRaises(ValueError):
             MODULE.apply_config(request)
-        request["socksPort"] = 1080
+        request["httpPort"] = 3128
         request["users"] = [{"username": "tenant.client01", "passwordHash": "plaintext"}]
         with self.assertRaises(ValueError):
             MODULE.apply_config(request)
+
+    def test_custom_listener_ports_are_applied(self):
+        request = {
+            "operation": "apply-config",
+            "socksPort": 11080,
+            "httpPort": 13128,
+            "users": [],
+        }
+        with mock.patch.object(MODULE, "ensure_config_directory"), \
+             mock.patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=os.getgid())), \
+             mock.patch.object(MODULE.os, "chown"), \
+             mock.patch.object(MODULE, "get_dummy_hash", return_value=VALID_HASH), \
+             mock.patch.object(MODULE.run_systemctl, return_value=SimpleNamespace(returncode=0)):
+            result = MODULE.apply_config(request)
+        self.assertEqual(result["socksPort"], 11080)
+        self.assertEqual(result["httpPort"], 13128)
+        config = pathlib.Path(MODULE.CONFIG_PATH).read_text(encoding="utf-8")
+        self.assertIn("socks -p11080", config)
+        self.assertIn("proxy -p13128", config)
 
     def test_duplicate_or_malformed_usernames_are_rejected(self):
         with self.assertRaises(ValueError):

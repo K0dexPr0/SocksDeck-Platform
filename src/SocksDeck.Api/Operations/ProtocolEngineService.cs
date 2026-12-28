@@ -25,6 +25,7 @@ public sealed record ProtocolEngineApplyResult(
 
 internal sealed record ProtocolEngineExecutorRequest(
     string Operation,
+    int? Port = null,
     IReadOnlyList<XrayVlessClientConfig>? Clients = null,
     IReadOnlyList<SingBoxShadowsocksUserConfig>? Users = null);
 
@@ -43,14 +44,16 @@ public sealed class ProtocolEngineExecutor(IConfiguration configuration)
 
     public Task<ProtocolEngineApplyResult> ApplyXrayVlessAsync(
         IReadOnlyList<XrayVlessClientConfig> clients,
+        int port,
         CancellationToken cancellationToken = default) =>
-        SendAsync(new ProtocolEngineExecutorRequest("apply-xray-vless", Clients: clients),
+        SendAsync(new ProtocolEngineExecutorRequest("apply-xray-vless", Port: port, Clients: clients),
             cancellationToken);
 
     public Task<ProtocolEngineApplyResult> ApplySingBoxShadowsocksAsync(
         IReadOnlyList<SingBoxShadowsocksUserConfig> users,
+        int port,
         CancellationToken cancellationToken = default) =>
-        SendAsync(new ProtocolEngineExecutorRequest("apply-singbox-shadowsocks", Users: users),
+        SendAsync(new ProtocolEngineExecutorRequest("apply-singbox-shadowsocks", Port: port, Users: users),
             cancellationToken);
 
     private async Task<ProtocolEngineApplyResult> SendAsync(
@@ -139,6 +142,8 @@ public sealed class ProtocolEngineService
     private const string ShadowsocksProtocol = "shadowsocks-2022";
     private const string ShadowsocksMethod = "2022-blake3-aes-128-gcm";
     private const long MaximumActiveClients = 1000;
+    public const int DefaultXrayPort = 8443;
+    public const int DefaultSingBoxPort = 8388;
     private static readonly Regex DisplayNamePattern = new(
         "^[A-Za-z0-9][A-Za-z0-9_.-]{2,47}$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -152,6 +157,12 @@ public sealed class ProtocolEngineService
     private readonly string _publicHost;
     private readonly SemaphoreSlim _reconcileGate = new(1, 1);
 
+    /// <summary>Configured public Xray VLESS/REALITY listener port.</summary>
+    public int XrayPort { get; }
+
+    /// <summary>Configured public sing-box Shadowsocks listener port.</summary>
+    public int SingBoxPort { get; }
+
     public ProtocolEngineService(
         ISocksDeckDbConnectionFactory connections,
         ProtocolEngineExecutor executor,
@@ -164,6 +175,20 @@ public sealed class ProtocolEngineService
         _publicHost = configuration["SocksDeck:PublicHost"]?.Trim() ?? string.Empty;
         if (!PublicHostPattern.IsMatch(_publicHost))
             _publicHost = string.Empty;
+        XrayPort = ReadPort(configuration, "SocksDeck:ProtocolEngines:XrayPort", DefaultXrayPort);
+        SingBoxPort = ReadPort(configuration, "SocksDeck:ProtocolEngines:SingBoxPort", DefaultSingBoxPort);
+        if (XrayPort == SingBoxPort)
+            throw new InvalidOperationException("The Xray and sing-box protocol ports must differ.");
+    }
+
+    private static int ReadPort(IConfiguration configuration, string key, int fallback)
+    {
+        var raw = configuration[key];
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+        if (!int.TryParse(raw, out var port) || port is < 1024 or > 65535)
+            throw new InvalidOperationException($"Configuration value {key} must be a TCP port between 1024 and 65535.");
+        return port;
     }
 
     public async Task<IReadOnlyList<ProtocolClientRecord>> ListAsync(
@@ -388,8 +413,8 @@ public sealed class ProtocolEngineService
                 }
             }
 
-            var xrayResult = await _executor.ApplyXrayVlessAsync(xray, cancellationToken);
-            var singBoxResult = await _executor.ApplySingBoxShadowsocksAsync(singBox, cancellationToken);
+            var xrayResult = await _executor.ApplyXrayVlessAsync(xray, XrayPort, cancellationToken);
+            var singBoxResult = await _executor.ApplySingBoxShadowsocksAsync(singBox, SingBoxPort, cancellationToken);
             return new ProtocolEngineRuntimeInfo(xrayResult, singBoxResult);
         }
         finally
@@ -411,7 +436,9 @@ public sealed class ProtocolEngineService
                 string.IsNullOrWhiteSpace(info.ShortId) ||
                 string.IsNullOrWhiteSpace(info.ServerName))
                 throw new ProtocolEngineExecutorException("Xray REALITY public parameters are unavailable.");
-            return $"vless://{credential}@{_publicHost}:8443?type=tcp&encryption=none&security=reality" +
+            if (info.Port is < 1024 or > 65535)
+                throw new ProtocolEngineExecutorException("Xray REALITY listener port is invalid.");
+            return $"vless://{credential}@{_publicHost}:{info.Port}?type=tcp&encryption=none&security=reality" +
                 $"&sni={Uri.EscapeDataString(info.ServerName)}&fp=chrome" +
                 $"&pbk={Uri.EscapeDataString(info.PublicKey)}&sid={info.ShortId}&spx=%2F" +
                 $"&flow=xtls-rprx-vision&support-x25519mlkem768=true#{Uri.EscapeDataString(client.DisplayName)}";
@@ -421,11 +448,13 @@ public sealed class ProtocolEngineService
         {
             if (string.IsNullOrWhiteSpace(runtime.SingBox.ServerPassword))
                 throw new ProtocolEngineExecutorException("sing-box server password is unavailable.");
+            if (runtime.SingBox.Port is < 1024 or > 65535)
+                throw new ProtocolEngineExecutorException("sing-box Shadowsocks listener port is invalid.");
             var combinedPassword = runtime.SingBox.ServerPassword + ":" + credential;
             var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(
                 ShadowsocksMethod + ":" + combinedPassword)).TrimEnd('=')
                 .Replace('+', '-').Replace('/', '_');
-            return $"ss://{encoded}@{_publicHost}:8388#{Uri.EscapeDataString(client.DisplayName)}";
+            return $"ss://{encoded}@{_publicHost}:{runtime.SingBox.Port}#{Uri.EscapeDataString(client.DisplayName)}";
         }
 
         throw new InvalidOperationException("Unsupported protocol client share-link format.");

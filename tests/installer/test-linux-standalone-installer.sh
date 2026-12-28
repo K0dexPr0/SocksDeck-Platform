@@ -27,6 +27,27 @@ if bash "$INSTALL" --profile invalid --domain panel.example.test --dry-run >/dev
   exit 1
 fi
 
+if bash "$INSTALL" --domain panel.example.test --dry-run --socks-port 80 >/dev/null 2>&1; then
+  echo "Standalone installer accepted a privileged/reserved port." >&2
+  exit 1
+fi
+
+if bash "$INSTALL" --domain panel.example.test --dry-run --socks-port 11080 --http-port 11080 >/dev/null 2>&1; then
+  echo "Standalone installer accepted duplicate listener ports." >&2
+  exit 1
+fi
+
+# Real installs require a valid license key before touching APT or the host.
+if bash "$INSTALL" --domain panel.example.test --non-interactive >/dev/null 2>&1; then
+  echo "Standalone installer allowed a real install without a license key." >&2
+  exit 1
+fi
+
+if bash "$INSTALL" --domain panel.example.test --non-interactive --key ADM-12 >/dev/null 2>&1; then
+  echo "Standalone installer accepted an invalid license key format." >&2
+  exit 1
+fi
+
 # Full is the default and includes all bundled engines.
 PLAN="$(bash "$INSTALL" --domain panel.example.test --dry-run)"
 assert_plan() {
@@ -40,7 +61,7 @@ assert_plan() {
 assert_plan "plan=profile=full"
 assert_plan "plan=install_postgresql=yes"
 assert_plan "plan=install_caddy=yes"
-assert_plan "plan=apply_migrations=001-015"
+assert_plan "plan=apply_migrations=001-016"
 assert_plan "plan=authentication=local_cookie_session"
 assert_plan "plan=host_service_executor=yes"
 assert_plan "plan=proxy_executor=yes"
@@ -54,6 +75,13 @@ assert_plan "plan=start_socks5_port=1080"
 assert_plan "plan=start_http_connect_port=3128"
 assert_plan "plan=change_firewall=no"
 assert_plan "plan=deploy_to_external_vps=no"
+
+CUSTOM_PLAN="$(bash "$INSTALL" --domain panel.example.test --dry-run \
+  --socks-port 11080 --http-port 13128 --xray-port 19443 --shadowsocks-port 19388)"
+grep -Fqx "plan=start_socks5_port=11080" <<<"$CUSTOM_PLAN"
+grep -Fqx "plan=start_http_connect_port=13128" <<<"$CUSTOM_PLAN"
+grep -Fqx "plan=xray_vless_port=19443" <<<"$CUSTOM_PLAN"
+grep -Fqx "plan=sing_box_shadowsocks_port=19388" <<<"$CUSTOM_PLAN"
 
 # Explicit Lite remains available, but is never selected implicitly.
 LITE_PLAN="$(bash "$INSTALL" --profile lite --domain panel.example.test --dry-run)"
@@ -71,7 +99,8 @@ grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$
 grep -Fq 'systemctl show --no-pager --property=LoadState' "$STANDALONE"
 grep -Fq "grep -qx 'LoadState=loaded'" "$STANDALONE"
 grep -Fq '015_stage_2e_security_definer_search_path.sql' "$STANDALONE"
-grep -Fq "printf '015\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
+grep -Fq '016_stage_3_unified_dashboard.sql' "$STANDALONE"
+grep -Fq "printf '016\\n' > /var/lib/socksdeck-updater/schema-version" "$STANDALONE"
 # The API database password must be applied via a protected SQL file.
 # psql does not interpolate variables inside -c SQL arguments.
 grep -Fq 'DB_PASSWORD_SQL="$TEMP_DIR/set-api-password.sql"' "$STANDALONE"

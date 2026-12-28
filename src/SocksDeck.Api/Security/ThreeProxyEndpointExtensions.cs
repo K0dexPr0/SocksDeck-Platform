@@ -17,6 +17,7 @@ public static class ThreeProxyEndpointExtensions
 
         group.MapGet("/status", async (
             HostServiceManager hostServices,
+            ThreeProxyService proxy,
             CancellationToken cancellationToken) =>
         {
             try
@@ -27,8 +28,8 @@ public static class ThreeProxyEndpointExtensions
                 {
                     engine = "3proxy",
                     service = ThreeProxyService.ServiceName,
-                    socks5Port = ThreeProxyService.SocksPort,
-                    httpConnectPort = ThreeProxyService.HttpPort,
+                    socks5Port = proxy.SocksPort,
+                    httpConnectPort = proxy.HttpPort,
                     status = status?.ActiveState ?? "not_installed",
                     subState = status?.SubState ?? "unknown"
                 });

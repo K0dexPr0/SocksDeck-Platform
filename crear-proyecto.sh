@@ -32,7 +32,7 @@ EOF
 w "$DEST/keys/allowed_signers" <<'EOF'
 # Pegá acá tu clave PÚBLICA de firma, en una línea:
 # adm-release@socksdeck-jdlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
-adm-release@socksdeck-jdlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJbH7oK8mFfnja2GdHldzB1Vo/IRFpnfyEYKNaFRWFz
+adm-release@socksdeck-jdlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF0i+EXadshllS2NfgWqE+Okr1pX8F7yVcGqXMdpo2gz
 EOF
 
 # --- schema.sql ---------------------------------------------------------
@@ -156,11 +156,12 @@ if ($path === '/v1/manifest' || $path === '/v1/manifest.sig') {
     readfile($f);
     exit;
 }
-if ($path === '/v1/blob/installer.tgz' || $path === '/v1/blob/payload.tgz') {
+if (preg_match('#^/v1/blob/[A-Za-z0-9][A-Za-z0-9._-]*\.tgz$#', $path) === 1) {
     $f = dirname(__DIR__) . '/store/' . basename($path);
     if (!is_file($f)) out(['ok' => false, 'error' => 'sin_release'], 503);
     header('Content-Type: application/gzip');
     header('Content-Length: ' . filesize($f));
+    header('Cache-Control: no-store');
     readfile($f);
     exit;
 }
