@@ -86,7 +86,8 @@ apt-get install -y caddy php-fpm php-sqlite3 python3
 ufw allow 80/tcp && ufw allow 443/tcp
 
 # El paquete de licencias debe estar copiado en /opt/socksdeck-licencia
-PHP_SOCK=$(ls /run/php/php*-fpm.sock | head -n1)
+PHP_VER=$(ls /etc/php | sort -V | tail -n1)          # p. ej. 8.4
+PHP_SOCK="/run/php/php${PHP_VER}-fpm.sock"
 cat >/etc/caddy/Caddyfile <<EOF
 api.socksdeck-jdlc.online {
     encode zstd gzip
@@ -95,7 +96,7 @@ api.socksdeck-jdlc.online {
     file_server
 }
 EOF
-systemctl enable --now php-fpm caddy 2>/dev/null || systemctl enable --now "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-fpm" caddy
+systemctl enable --now "php${PHP_VER}-fpm" caddy
 systemctl reload caddy
 
 cd /opt/socksdeck-licencia
