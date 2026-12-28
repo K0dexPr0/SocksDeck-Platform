@@ -339,7 +339,7 @@ sdu_summary_box() {
         bad)  vcol="${SDU_CRIMSON}${SDU_BOLD}${v}${SDU_RESET}" ;;
         *)    vcol="${SDU_WHITE}${v}${SDU_RESET}" ;;
       esac
-      printf '║ %s%s%s : %s%s ║\n' "  ${SDU_CYAN}$(sdu_pad "$k" 24)${SDU_RESET}" "" "$vcol" "$sp"
+      printf '║ %s : %s%s ║\n' "  ${SDU_CYAN}$(sdu_pad "$k" 24)${SDU_RESET}" "$vcol" "$sp"
     fi
   done
   sdu_box_bottom "╚" "╝"

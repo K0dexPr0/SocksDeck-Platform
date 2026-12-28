@@ -293,6 +293,12 @@ t() {
   printf "$v" "$@"
 }
 
+# Banner visual de inicio
+printf '\n\033[38;2;45;212;232m╔═════════════════════════════════════════════════════════════════════════════════════╗\033[0m\n'
+printf '\033[38;2;45;212;232m║\033[0m  \033[1mSocksDeck ADM — Instalador de un comando\033[0m\n'
+printf '\033[38;2;45;212;232m║\033[0m  \033[38;2;48;255;205mLicencia validada antes de tocar el sistema\033[0m\n'
+printf '\033[38;2;45;212;232m╚═════════════════════════════════════════════════════════════════════════════════════╝\033[0m\n\n'
+
 for d in curl ssh-keygen sha256sum tar openssl od awk sed grep tr uname mktemp; do
   command -v "$d" >/dev/null 2>&1 || die 10 "$(t missing_dep "$d")"
 done
