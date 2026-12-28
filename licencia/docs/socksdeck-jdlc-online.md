@@ -1,14 +1,21 @@
 # ADM · Dominio de producción (socksdeck-jdlc.online)
 
-Registros A configurados en Namecheap (TTL Automatic) apuntando a `207.246.117.82`:
+Registros DNS requeridos en Namecheap (nameservers BasicDNS: `dns1/dns2.registrar-servers.com`, TTL Automatic). Apuntan a la IP pública de la VPS correspondiente (ejemplo: `207.246.117.82`):
 
-| Host | FQDN | Uso |
-|------|------|-----|
-| `@` | `socksdeck-jdlc.online` | Panel web + API de SocksDeck (`--domain socksdeck-jdlc.online`) |
-| `panel` | `panel.socksdeck-jdlc.online` | Panel web alternativo (`--domain panel.socksdeck-jdlc.online`) |
-| `api` | `api.socksdeck-jdlc.online` | Oficina de licencias: `/i`, `/v1/manifest`, `/v1/activate`, etc. |
-| `docs` | `docs.socksdeck-jdlc.online` | Documentación |
-| `status` | `status.socksdeck-jdlc.online` | Estado del servicio |
+| Host | Tipo | Valor | Uso |
+|------|------|-------|-----|
+| `@` | A | `207.246.117.82` | Panel web + API de SocksDeck (`--domain socksdeck-jdlc.online`) |
+| `www` | CNAME | `socksdeck-jdlc.online` | Redirección al dominio raíz |
+| `api` | A | `207.246.117.82` | Oficina de licencias: `/i`, `/v1/manifest`, `/v1/activate`, etc. |
+| `panel` | A | `207.246.117.82` | Panel web alternativo (`--domain panel.socksdeck-jdlc.online`) |
+| `docs` | A | `207.246.117.82` | Documentación |
+| `status` | A | `207.246.117.82` | Estado del servicio |
+
+> **Si Namecheap no deja guardar el registro `@`:** borra antes cualquier `URL Redirect Record`, `CNAME` o `ALIAS` existente en el host `@` (los dominios nuevos suelen traer un redirect de parking a `www`). Un `CNAME`/redirect en `@` no puede convivir con un `A` en `@`.
+>
+> `api` y `panel` pueden apuntar a la VPS maestra de licencias, pero `@` debe apuntar a la VPS donde se instale el panel SocksDeck. Si el panel y la oficina de licencias van en la **misma** VPS, ambos Caddy pelearían por los puertos 80/443: usa VPS distintas o un único reverse proxy.
+>
+> Comprobación desde cualquier equipo: `nslookup socksdeck-jdlc.online 1.1.1.1` y `nslookup api.socksdeck-jdlc.online 1.1.1.1` deben devolver la IP de la VPS (un SOA sin dirección A significa que el registro aún no existe o no ha propagado).
 
 ## Variables y endpoints por defecto
 
@@ -52,14 +59,22 @@ Las claves se guardan en la base SQLite de la oficina (`licencia/server/db.sqlit
 
 ## Despliegue rápido de la oficina (Docker)
 
+Antes de desplegar, comprueba que `api.socksdeck-jdlc.online` resuelve a la IP de la VPS y que los puertos **80/tcp y 443/tcp** están abiertos tanto en el firewall del proveedor (p. ej. Vultr Firewall) como en la VPS (`ufw allow 80/tcp && ufw allow 443/tcp`). Un timeout en esos puertos impide que Caddy emita el certificado TLS y que `https://api.socksdeck-jdlc.online` responda.
+
 ```bash
 cd licencia
 cp Caddyfile.example Caddyfile
 docker compose up -d
+docker compose ps
+curl -fsS https://api.socksdeck-jdlc.online/i | head   # debe devolver bootstrap.sh
 ```
 
 El tráfico entra por Caddy (`80/443`) hacia PHP-FPM (`api:9000`), con el
 front controller en `server/public/index.php` y la base SQLite en `server/db.sqlite`.
+
+> **Permisos de SQLite en Docker:** el contenedor `api` corre PHP-FPM como `www-data` (UID `82` en Alpine). Si generas la base como `root` con `new-key.sh`, ajusta la propiedad para que la oficina pueda escribir en `db.sqlite` (WAL, tabla `acts`): `chown -R 82:82 server/`. Si no, las activaciones fallarán con error de base de datos de solo lectura.
+>
+> `/v1/manifest` devuelve `503 {"ok":false,"error":"sin_release"}` hasta que existan los artefactos de release en `server/store/`; es lo esperado antes de publicar una release.
 
 ## Instalación del nodo SocksDeck
 
