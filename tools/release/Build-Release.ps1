@@ -134,6 +134,18 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     foreach ($Name in $LinuxInstallerFiles) {
         Copy-RequiredFile "deploy/installer/linux/$Name" (Join-Path $PackageRoot 'deploy/installer/linux')
     }
+    New-Item -ItemType Directory -Path (Join-Path $PackageRoot 'deploy/installer/linux/lib') -Force | Out-Null
+    Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-i18n.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
+
+    $AutoscriptSource = Join-Path $RepoRoot 'scripts/autoscript'
+    if (-not (Test-Path -LiteralPath $AutoscriptSource -PathType Container)) {
+        throw 'Missing autoscript directory: scripts/autoscript'
+    }
+    $AutoscriptDestination = Join-Path $PackageRoot 'scripts/autoscript'
+    New-Item -ItemType Directory -Path $AutoscriptDestination -Force | Out-Null
+    foreach ($AutoscriptFile in @(Get-ChildItem -LiteralPath $AutoscriptSource -File)) {
+        Copy-Item -LiteralPath $AutoscriptFile.FullName -Destination $AutoscriptDestination -Force
+    }
 
     $SystemdFiles = @(
         'socksdeck-api.service.example','socksdeck-hostctl.socket','socksdeck-hostctl@.service.example',
