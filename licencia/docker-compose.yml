@@ -6,7 +6,7 @@ services:
       - ./server:/var/www/html
       - ./db:/db
     environment:
-      - ADM_API=https://api.socksdeck-dlc.online/v1
+      - ADM_API=https://api.socksdeck-jdlc.online/v1
     command: php-fpm
 
   caddy:

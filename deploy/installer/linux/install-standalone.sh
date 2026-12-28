@@ -51,8 +51,9 @@ Options:
   --ephemeral     Alias of --preview.
   --lang es|en|pt UI language (or SOCKSDECK_LANG env); persisted to /etc/socksdeck/lang on install.
   --uninstall     Cleanly remove everything SocksDeck installed (asks for explicit confirmation).
-  --adm-key KEY   ADM license key (ADM-XXXX-XXXX-XXXX); activates against the license office before install.
-  --api URL       License office API base URL (default https://api.socksdeck-dlc.online/v1).
+  --adm-key KEY   ADM license key (format ADM-XXXX-XXXX-XXXX, each X is A-Z or 0-9).
+                  Optional. Generate a real key with: bash licencia/new-key.sh
+  --api URL       License office API base URL (default https://api.socksdeck-jdlc.online/v1).
   --help          Show this help.
 
 Supported platform candidates:
@@ -312,7 +313,7 @@ while (($#)); do
     --lang) [[ $# -ge 2 ]] || fail lang_required_use_es_en_pt 64; SD_LANG_ARG="$2"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
     --help|-h) usage; exit 0 ;;
-    --adm-key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
+    --adm-key|--key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
     --api) [[ $# -ge 2 ]] || fail api_required 64; ADM_API="$2"; shift 2 ;;
     *) fail "unknown_argument:$1" 64 ;;
   esac
@@ -486,7 +487,7 @@ DB_PASSWORD="$(openssl rand -hex 32)"
 
 # ── ADM: puerta de licencia firmada (activación contra la oficina) ──────────
 if [[ -n "$ADM_KEY" ]]; then
-  [[ -n "$ADM_API" ]] || ADM_API="https://api.socksdeck-dlc.online/v1"
+  [[ -n "$ADM_API" ]] || ADM_API="https://api.socksdeck-jdlc.online/v1"
   [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
   ui_step "Validando licencia ADM contra la oficina de licencias"
   install -d -o root -g root -m 0700 /root/.adm

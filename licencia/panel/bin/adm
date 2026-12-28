@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 . /root/adm/lib/net.sh
-ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://api.socksdeck-dlc.online/v1")
+ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://api.socksdeck-jdlc.online/v1")
 KEY=$(cat /root/.adm/key)
 IP=$(net_ip) || exit 30
 

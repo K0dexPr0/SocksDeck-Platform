@@ -31,8 +31,8 @@ EOF
 # --- keys/allowed_signers -----------------------------------------------
 w "$DEST/keys/allowed_signers" <<'EOF'
 # Pegá acá tu clave PÚBLICA de firma, en una línea:
-# adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
-adm-release@socksdeck-dlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJbH7oK8mFfnja2GdHldzB1Vo/IRFpnfyEYKNaFRWFz
+# adm-release@socksdeck-jdlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
+adm-release@socksdeck-jdlc.online ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJbH7oK8mFfnja2GdHldzB1Vo/IRFpnfyEYKNaFRWFz
 EOF
 
 # --- schema.sql ---------------------------------------------------------
@@ -243,7 +243,7 @@ w "$DEST/panel/bin/adm" <<'BASHEOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 . /root/adm/lib/net.sh
-ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://api.socksdeck-dlc.online/v1")
+ADM_API=$(sed -n 's/.*"api":"\([^"]*\)".*/\1/p' /root/.adm/estado.json 2>/dev/null || echo "https://api.socksdeck-jdlc.online/v1")
 KEY=$(cat /root/.adm/key)
 IP=$(net_ip) || exit 30
 
@@ -268,23 +268,25 @@ w "$DEST/install.sh" <<'INSTALL_EOF'
 #!/usr/bin/env bash
 # =============================================================================
 # ADM · install.sh — instalador del proyecto (oficina de licencias + panel + métodos)
-# Uso: sudo bash install.sh [--key ADM-XXXX-XXXX-XXXX] [--api URL]
+# Uso: sudo bash install.sh [--key KEY] [--api URL]
 # =============================================================================
 set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 KEY=""
-API="${ADM_API:-https://api.socksdeck-dlc.online/v1}"
+API="${ADM_API:-https://api.socksdeck-jdlc.online/v1}"
 
 usage() {
   cat <<'EOF'
 ADM SocksDeck install
 
 Usage:
-  sudo bash install.sh [--key ADM-XXXX-XXXX-XXXX] [--api URL]
+  sudo bash install.sh [--key KEY] [--api URL]
 
 Options:
-  --key KEY   ADM license key to store in /root/.adm/key
-  --api URL   License office API base URL (default https://api.socksdeck-dlc.online/v1)
+  --key KEY   ADM license key to store in /root/.adm/key.
+              Format: ADM-XXXX-XXXX-XXXX (each X is A-Z or 0-9).
+              Generate a real key with: bash licencia/new-key.sh
+  --api URL   License office API base URL (default https://api.socksdeck-jdlc.online/v1)
   --help      Show this help
 EOF
 }
@@ -370,7 +372,7 @@ services:
       - ./server:/var/www/html
       - ./db:/db
     environment:
-      - ADM_API=https://api.socksdeck-dlc.online/v1
+      - ADM_API=https://api.socksdeck-jdlc.online/v1
     command: php-fpm
 DOCKER_EOF
 

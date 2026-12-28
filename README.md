@@ -385,9 +385,37 @@ sudo bash deploy/installer/linux/install-standalone.sh --domain panel.tu-dominio
 | `--preview` / `--ephemeral` | Temporary test mode (implies `--dry-run`). HUD marks simulation; no permanent files. `SOCKSDECK_PREVIEW=1` and all system‑changing actions are blocked with a localized note. |
 | `--lang es\|en\|pt` | UI language. Resolution priority: `--lang` > `SOCKSDECK_LANG` > `/etc/socksdeck/lang` > prompt > `es`. Persisted on successful install. |
 | `--uninstall` | Cleanly remove everything SocksDeck installed (stops/disables systemd units, removes binaries, configs, cronjobs, users, database, Caddy with `caddy validate`+rollback, reports removed/failed, log at `/var/log/socksdeck-uninstall.log`). Confirmation word is language‑specific: `BORRAR`/`DELETE`/`APAGAR`. |
-| `--adm-key KEY` | ADM license key (`ADM-XXXX-XXXX-XXXX`); activates against the license office before install. |
-| `--api URL` | License office API base URL (default `https://api.socksdeck-dlc.online/v1`). |
+| `--adm-key KEY` | ADM license key. Format: `ADM-XXXX-XXXX-XXXX` where each `X` is `A-Z` or `0-9` (this is a **format**, not a literal key). Optional; generate a real key with `bash licencia/new-key.sh`. Activates against the license office before install. |
+| `--api URL` | License office API base URL (default `https://api.socksdeck-jdlc.online/v1`). |
 | `--help` | Show help. |
+
+### License keys (KEYS)
+
+Keys are stored in the license office SQLite database (`licencia/server/db.sqlite`, table `keys`). Generate a new key from the repository root on the license office host:
+
+```bash
+bash licencia/new-key.sh --plan full --slots 1 --expires 2027-12-31
+```
+
+Example output (generated randomly on each run; do not reuse this example):
+
+```text
+ADM-A1B2-C3D4-E5F6
+```
+
+Then pass the real key to the installer:
+
+```bash
+sudo bash deploy/installer/linux/install-standalone.sh \
+  --profile full --domain socksdeck-jdlc.online \
+  --adm-key <TU-KEY> --api https://api.socksdeck-jdlc.online/v1
+```
+
+`--adm-key` is optional if you do not need license activation. If you need to revoke a key manually, run:
+
+```bash
+sqlite3 licencia/server/db.sqlite "UPDATE keys SET revoked=1 WHERE key='<TU-KEY>';"
+```
 
 ### What it deploys
 

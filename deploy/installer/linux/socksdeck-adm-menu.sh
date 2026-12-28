@@ -1738,7 +1738,7 @@ adm_license_refresh() {
     adm_wait_enter; return
   fi
   api="$(adm_estado_field api)"
-  if [[ -z "$api" ]]; then api="https://api.socksdeck-dlc.online/v1"; fi
+  if [[ -z "$api" ]]; then api="https://api.socksdeck-jdlc.online/v1"; fi
   api="${api%/}"
   ip="$(adm_public_ip)" || ip=""
   if [[ -z "$ip" ]]; then
