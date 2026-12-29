@@ -60,4 +60,9 @@ sd_task_init "$TMP/killed" 1
 sd_task_add killed 1 - - bash -c 'kill -KILL "$PPID"'
 if sd_task_run_all; then echo "SIGKILLed task unexpectedly succeeded" >&2; exit 1; fi
 [[ "${SD_TASK_STATE[killed]}" == failed ]]
+# A worker interrupted by TERM must not be reported as successful by its EXIT trap.
+sd_task_init "$TMP/terminated" 1
+sd_task_add terminated 1 - - bash -c 'kill -TERM "$PPID"'
+if sd_task_run_all; then echo "TERM-interrupted task unexpectedly succeeded" >&2; exit 1; fi
+[[ "${SD_TASK_STATE[terminated]}" == failed ]]
 echo "SocksDeck task orchestrator tests passed."
