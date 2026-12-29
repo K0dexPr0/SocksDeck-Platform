@@ -50,7 +50,7 @@ sd_task_add cycle_b 1 cycle_a - true
 if sd_task_run_all; then echo "cyclic task graph unexpectedly succeeded" >&2; exit 1; fi
 [[ "${SD_TASK_STATE[cycle_a]}" == skipped && "${SD_TASK_STATE[cycle_b]}" == skipped ]]
 sd_task_init "$TMP/killed" 1
-sd_task_add killed 1 - - bash -c 'kill -KILL "$"'
+sd_task_add killed 1 - - bash -c 'kill -KILL "$PPID"'
 if sd_task_run_all; then echo "SIGKILLed task unexpectedly succeeded" >&2; exit 1; fi
 [[ "${SD_TASK_STATE[killed]}" == failed ]]
 echo "SocksDeck task orchestrator tests passed."
