@@ -84,7 +84,7 @@ sd_task_start() {
   printf 'event=task_started id=%s pid=%s resource=%s\n' "$id" "${SD_TASK_PID[$id]}" "${SD_TASK_RESOURCE[$id]}"
 }
 sd_task_finish_ready() {
-  local id pid rc wait_rc=0
+  local id pid rc
   local -a running_pids=()
   SD_TASK_FINISHED=0
 
@@ -115,12 +115,12 @@ sd_task_finish_ready() {
     for id in "${SD_TASK_IDS[@]}"; do
       [[ "${SD_TASK_STATE[$id]}" == running ]] && running_pids+=("${SD_TASK_PID[$id]}")
     done
-    wait -n "${running_pids[@]}" 2>/dev/null || wait_rc=$?
+    wait -n "${running_pids[@]}" 2>/dev/null || true
     for id in "${SD_TASK_IDS[@]}"; do
       [[ "${SD_TASK_STATE[$id]}" == running ]] || continue
       pid="${SD_TASK_PID[$id]}"
       if ! kill -0 "$pid" 2>/dev/null; then
-        rc="$wait_rc"
+        rc=1
         if [[ -r "${SD_TASK_RCFILE[$id]}" ]]; then
           IFS= read -r rc <"${SD_TASK_RCFILE[$id]}" || rc=1
         fi
