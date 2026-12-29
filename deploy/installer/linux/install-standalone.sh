@@ -691,14 +691,31 @@ ui_ok "Licencia ADM activada para $ADM_IP"
 
 ui_step "Actualizando repositorios APT"
 sd_run_timed "$(sd_t step_apt_update)" apt-get update
-# Toolchain completo: utilidades de red/diagnóstico, compilación y base de datos.
-# No se instalan ni caddy ni 3proxy aquí: el preflight rechaza paquetes preexistentes.
-sd_run_timed "$(sd_t step_deps_core)" apt-get install -y \
-  ca-certificates curl wget gnupg openssl jq unzip qrencode dnsutils iproute2 lsof cron bash-completion sudo
-sd_run_timed "$(sd_t step_deps_build)" apt-get install -y \
-  build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv
-sd_run_timed "$(sd_t step_deps_db)" apt-get install -y postgresql postgresql-client
-ui_step "Instalando dependencias base (PostgreSQL, curl, openssl)"
+# Package provisioning is a declarative task graph. Every package mutation
+# shares the "apt" resource lock: the graph exposes independent phases and
+# per-phase logs without allowing concurrent dpkg/apt transactions.
+# Caddy and 3proxy remain later, separate service modules with their own
+# repository/signature/version checks.
+ui_step "Instalando dependencias base mediante el orquestador"
+APT_TASK_LOG_DIR="$TEMP_DIR/apt-tasks"
+sd_task_init "$APT_TASK_LOG_DIR" 3 || fail "apt_task_runner_init_failed" 3
+sd_task_add deps_core 3 - apt apt-get install -y \
+  ca-certificates curl wget gnupg openssl jq unzip qrencode dnsutils iproute2 lsof cron bash-completion sudo || fail "apt_core_task_declaration_failed" 3
+sd_task_add deps_build 2 - apt apt-get install -y \
+  build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv || fail "apt_build_task_declaration_failed" 3
+sd_task_add deps_postgresql 4 - apt apt-get install -y postgresql postgresql-client || fail "apt_postgresql_task_declaration_failed" 3
+APT_TASK_EVENTS="$(sd_task_run_all)" || {
+  printf '%s\\n' "$APT_TASK_EVENTS" >&2
+  for apt_task in "${SD_TASK_IDS[@]}"; do
+    if [[ "${SD_TASK_STATE[$apt_task]}" != "succeeded" ]]; then
+      printf '\\n--- APT task %s (%s) ---\\n' "$apt_task" "${SD_TASK_STATE[$apt_task]}" >&2
+      cat "${SD_TASK_LOG[$apt_task]}" >&2 || true
+    fi
+  done
+  fail "apt_dependency_provisioning_failed" 3
+}
+printf '%s\\n' "$APT_TASK_EVENTS" >>"$SD_LOG_FILE"
+sd_task_print_summary
 ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3
