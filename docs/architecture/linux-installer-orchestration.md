@@ -3,10 +3,10 @@
 ## Purpose
 
 `lib/socksdeck-task-runner.sh` provides a bounded dependency-graph runner for
-installer work that is safe to execute as independent tasks. It is a foundation
-for the next installer refactor; the current standalone installer remains
-sequential until its side effects and dependency graph have been mapped and
-validated.
+installer work that is safe to execute as independent tasks. The standalone
+installer uses it for independent, read-only host preflight checks. Mutating
+installation phases remain sequential until their side effects and dependency
+graph have been mapped and validated.
 
 ## Task declaration
 
