@@ -10,6 +10,10 @@ ALLOWLIST="$ROOT/deploy/privileged/managed-services.allowlist.example"
 # Syntax and CLI contract.
 bash -n "$INSTALL"
 bash -n "$STANDALONE"
+if grep -Fq 'eval' "$STANDALONE"; then
+  echo "Standalone installer must not evaluate parsed preflight output." >&2
+  exit 1
+fi
 bash "$INSTALL" --help >/dev/null
 
 if bash "$INSTALL" --dry-run >/dev/null 2>&1; then
