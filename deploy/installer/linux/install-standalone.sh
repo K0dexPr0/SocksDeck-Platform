@@ -545,8 +545,13 @@ TASK_LOG_DIR="$(mktemp -d "${SD_LOG_FILE}.tasks.XXXXXX")" || fail "installer_tas
 sd_task_init "$TASK_LOG_DIR" 2 || fail "installer_task_runner_init_failed" 2
 sd_task_add resource_preflight 2 - - sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE" || fail "resource_preflight_task_declaration_failed" 2
 sd_task_add port_preflight 2 - - sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}" || fail "port_preflight_task_declaration_failed" 2
-TASK_RUNNER_OUTPUT="$(sd_task_run_all)" || true
-printf '%s\n' "$TASK_RUNNER_OUTPUT" >>"$SD_LOG_FILE"
+TASK_RUNNER_EVENTS_FILE="$TASK_LOG_DIR/events.log"
+if sd_task_run_all >"$TASK_RUNNER_EVENTS_FILE"; then
+  :
+else
+  :
+fi
+cat "$TASK_RUNNER_EVENTS_FILE" >>"$SD_LOG_FILE"
 RESOURCE_OUTPUT="$(cat "${SD_TASK_LOG[resource_preflight]}")"
 PORT_OUTPUT="$(cat "${SD_TASK_LOG[port_preflight]}")"
 if [[ "${SD_TASK_STATE[resource_preflight]}" != "succeeded" ]]; then
@@ -704,17 +709,18 @@ sd_task_add deps_core 3 - apt apt-get install -y \
 sd_task_add deps_build 2 deps_core apt apt-get install -y \
   build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv || fail "apt_build_task_declaration_failed" 3
 sd_task_add deps_postgresql 4 deps_build apt apt-get install -y postgresql postgresql-client || fail "apt_postgresql_task_declaration_failed" 3
-APT_TASK_EVENTS="$(sd_task_run_all)" || {
-  printf '%s\\n' "$APT_TASK_EVENTS" >&2
+APT_TASK_EVENTS_FILE="$APT_TASK_LOG_DIR/events.log"
+if ! sd_task_run_all >"$APT_TASK_EVENTS_FILE"; then
+  cat "$APT_TASK_EVENTS_FILE" >&2
   for apt_task in "${SD_TASK_IDS[@]}"; do
     if [[ "${SD_TASK_STATE[$apt_task]}" != "succeeded" ]]; then
-      printf '\\n--- APT task %s (%s) ---\\n' "$apt_task" "${SD_TASK_STATE[$apt_task]}" >&2
+      printf '\n--- APT task %s (%s) ---\n' "$apt_task" "${SD_TASK_STATE[$apt_task]}" >&2
       cat "${SD_TASK_LOG[$apt_task]}" >&2 || true
     fi
   done
   fail "apt_dependency_provisioning_failed" 3
-}
-printf '%s\\n' "$APT_TASK_EVENTS" >>"$SD_LOG_FILE"
+fi
+cat "$APT_TASK_EVENTS_FILE" >>"$SD_LOG_FILE"
 sd_task_print_summary
 ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
