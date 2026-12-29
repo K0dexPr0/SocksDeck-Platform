@@ -8,6 +8,10 @@ SD_TASK_TOTAL_WEIGHT=0 SD_TASK_COMPLETED_WEIGHT=0 SD_TASK_LOG_DIR="" SD_TASK_MAX
 
 sd_task_init() {
   local log_dir="${1:-}" max_jobs="${2:-2}"
+  if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) )); then
+    printf 'bash_version_4_3_or_newer_required\\n' >&2
+    return 69
+  fi
   [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || { printf 'invalid_max_jobs=%s\n' "$max_jobs" >&2; return 64; }
   [[ -n "$log_dir" ]] || log_dir="${TMPDIR:-/tmp}/socksdeck-tasks.$$"
   install -d -m 0700 -- "$log_dir" || return
@@ -81,6 +85,7 @@ sd_task_start() {
 }
 sd_task_finish_ready() {
   local id pid rc wait_rc=0
+  local -a running_pids=()
   SD_TASK_FINISHED=0
 
   # First collect workers that have already published their exit status.
@@ -106,7 +111,11 @@ sd_task_finish_ready() {
   # If no worker reported completion, wait for any child. This also reaps
   # children killed before their EXIT trap could write the status file.
   if (( SD_TASK_FINISHED == 0 )); then
-    wait -n 2>/dev/null || wait_rc=$?
+    running_pids=()
+    for id in "${SD_TASK_IDS[@]}"; do
+      [[ "${SD_TASK_STATE[$id]}" == running ]] && running_pids+=("${SD_TASK_PID[$id]}")
+    done
+    wait -n "${running_pids[@]}" 2>/dev/null || wait_rc=$?
     for id in "${SD_TASK_IDS[@]}"; do
       [[ "${SD_TASK_STATE[$id]}" == running ]] || continue
       pid="${SD_TASK_PID[$id]}"
