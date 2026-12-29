@@ -11,6 +11,7 @@ sd_task_init() {
   [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || { printf 'invalid_max_jobs=%s\n' "$max_jobs" >&2; return 64; }
   [[ -n "$log_dir" ]] || log_dir="${TMPDIR:-/tmp}/socksdeck-tasks.$$"
   install -d -m 0700 -- "$log_dir" || return
+  chmod 0700 -- "$log_dir" || return
   SD_TASK_IDS=(); SD_TASK_WEIGHT=(); SD_TASK_DEPS=(); SD_TASK_RESOURCE=()
   SD_TASK_STATE=(); SD_TASK_PID=(); SD_TASK_RC=(); SD_TASK_LOG=(); SD_TASK_RCFILE=()
   SD_TASK_TOTAL_WEIGHT=0; SD_TASK_COMPLETED_WEIGHT=0
@@ -79,7 +80,7 @@ sd_task_finish_ready() {
   for id in "${SD_TASK_IDS[@]}"; do
     [[ "${SD_TASK_STATE[$id]}" == running ]] || continue
     pid="${SD_TASK_PID[$id]}"
-    if ! kill -0 "$pid" 2>/dev/null; then
+    if [[ -r "${SD_TASK_RCFILE[$id]}" ]]; then
       wait "$pid" 2>/dev/null || true; rc=1
       [[ -r "${SD_TASK_RCFILE[$id]}" ]] && { IFS= read -r rc <"${SD_TASK_RCFILE[$id]}" || rc=1; }
       if [[ "$rc" == 0 ]]; then SD_TASK_STATE["$id"]="succeeded"; printf 'event=task_succeeded id=%s log=%s\n' "$id" "${SD_TASK_LOG[$id]}"
