@@ -47,9 +47,9 @@ usage() {
   cat <<EOF
 SocksDeck ADM — instalador de un comando
 
-Uso:
-  sudo bash <(curl -fsSL https://api.socksdeck-jdlc.online/i)
-  sudo bash <(curl -fsSL https://api.socksdeck-jdlc.online/i) [opciones]
+Uso (recomendado: descargar a fichero; evita el error /dev/fd/63 con sudo):
+  curl -fsSL https://api.socksdeck-jdlc.online/i -o /tmp/socksdeck-bootstrap.sh
+  sudo bash /tmp/socksdeck-bootstrap.sh [opciones]
 
 Sin opciones pregunta por terminal: idioma, clave ADM, dominio, perfil de
 protocolos y puertos. La clave se valida contra la oficina de licencias ANTES
@@ -133,12 +133,12 @@ while (($#)); do
 done
 
 if [[ "$(id -u)" -ne 0 ]]; then
-  printf 'Root required / Se requiere root. Run:\n  sudo bash <(curl -fsSL %s)\n' "$ADM_BOOTSTRAP_URL" >&2
+  printf 'Root required / Se requiere root. Run:\n  curl -fsSL %s -o /tmp/socksdeck-bootstrap.sh\n  sudo bash /tmp/socksdeck-bootstrap.sh\n' "$ADM_BOOTSTRAP_URL" >&2
   exit 20
 fi
 
-# Prompts always come from the controlling terminal so both
-# "curl ... | sudo bash" and "sudo bash <(curl ...)" work interactively.
+# Prompts always come from the controlling terminal so the recommended
+# "curl ... -o file && sudo bash file" flow works interactively.
 if [[ "$NON_INTERACTIVE" -eq 0 && -r /dev/tty ]]; then
   if { exec 3</dev/tty; } 2>/dev/null; then PROMPT_FD=3; fi
 fi

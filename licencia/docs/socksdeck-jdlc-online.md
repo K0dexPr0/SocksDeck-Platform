@@ -20,7 +20,7 @@ Registros DNS requeridos en Namecheap (nameservers BasicDNS: `dns1/dns2.registra
 ## Variables y endpoints por defecto
 
 - `ADM_API=https://api.socksdeck-jdlc.online/v1`
-- Bootstrap (`/i`): `sudo bash <(curl -fsSL https://api.socksdeck-jdlc.online/i) <TU-KEY>`
+- Bootstrap (`/i`): `curl -fsSL https://api.socksdeck-jdlc.online/i -o /tmp/socksdeck-bootstrap.sh && sudo bash /tmp/socksdeck-bootstrap.sh <TU-KEY>`
 - Firma de manifest: `adm-release@socksdeck-jdlc.online`, namespace `adm-release`.
 - Verificación del bootstrap: `ssh-keygen -Y verify -f allowed_signers -I adm-release@socksdeck-jdlc.online -n adm-release -s manifest.sig < manifest`.
 
