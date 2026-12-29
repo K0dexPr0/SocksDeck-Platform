@@ -155,5 +155,7 @@ grep -Fq 'socksdeck-ssh-login.sh" /etc/profile.d/socksdeck-adm.sh' "$STANDALONE"
 grep -Fq 'socksdeck-ssh-menu disable' "$SSH_MENU"
 grep -Fq 'socksdeck-ssh-menu enable' "$SSH_MENU"
 grep -Fq 'socksdeck-ssh-menu status' "$SSH_MENU"
+grep -Fq '/usr/local/sbin/socksdeck-ssh-menu' "$STANDALONE"
+grep -Fq '/etc/profile.d/socksdeck-adm.sh' "$STANDALONE"
 
 echo "Linux standalone installer dry-run contract tests passed."
