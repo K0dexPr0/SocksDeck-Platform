@@ -701,9 +701,9 @@ APT_TASK_LOG_DIR="$TEMP_DIR/apt-tasks"
 sd_task_init "$APT_TASK_LOG_DIR" 3 || fail "apt_task_runner_init_failed" 3
 sd_task_add deps_core 3 - apt apt-get install -y \
   ca-certificates curl wget gnupg openssl jq unzip qrencode dnsutils iproute2 lsof cron bash-completion sudo || fail "apt_core_task_declaration_failed" 3
-sd_task_add deps_build 2 - apt apt-get install -y \
+sd_task_add deps_build 2 deps_core apt apt-get install -y \
   build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv || fail "apt_build_task_declaration_failed" 3
-sd_task_add deps_postgresql 4 - apt apt-get install -y postgresql postgresql-client || fail "apt_postgresql_task_declaration_failed" 3
+sd_task_add deps_postgresql 4 deps_build apt apt-get install -y postgresql postgresql-client || fail "apt_postgresql_task_declaration_failed" 3
 APT_TASK_EVENTS="$(sd_task_run_all)" || {
   printf '%s\\n' "$APT_TASK_EVENTS" >&2
   for apt_task in "${SD_TASK_IDS[@]}"; do
