@@ -1148,6 +1148,20 @@ install -d -o root -g root -m 0755 /usr/local/share/socksdeck-menu
 install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-i18n.sh" /usr/local/share/socksdeck-menu/socksdeck-i18n.sh
 install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-ui.sh" /usr/local/share/socksdeck-menu/socksdeck-ui.sh
 
+# Install the SocksDeck CLI, scripts directory, and profile hooks.
+install -d -o root -g root -m 0755 /opt/socksdeck/scripts /opt/socksdeck/services /opt/socksdeck/data
+for sd_script in "$ROOT_DIR/scripts/common/utils.sh" "$ROOT_DIR/scripts/install.sh" "$ROOT_DIR/scripts/menu.sh" \
+                 "$ROOT_DIR/scripts/status.sh" "$ROOT_DIR/scripts/update.sh" "$ROOT_DIR/scripts/uninstall.sh" \
+                 "$ROOT_DIR/scripts/restart.sh" "$ROOT_DIR/scripts/apply_configs.sh" \
+                 "$ROOT_DIR/scripts/socksdeck-completion.bash" "$ROOT_DIR/scripts/socksdeck-profile.sh"; do
+  [[ -f "$sd_script" ]] && install -o root -g root -m 0755 "$sd_script" /opt/socksdeck/scripts/
+done
+install -o root -g root -m 0755 "$ROOT_DIR/scripts/socksdeck" /usr/bin/socksdeck
+install -o root -g root -m 0644 /opt/socksdeck/scripts/socksdeck-profile.sh /etc/profile.d/socksdeck.sh
+
+# Enable SSH auto-login for root
+printf '1\n' > /etc/socksdeck/ssh-adm-auto 2>/dev/null || true
+
 # Install the automatic SSH ADM login hook (/etc/profile.d/socksdeck-adm.sh).
 if [[ -f "$SCRIPT_DIR/install-ssh-menu.sh" ]]; then
   bash "$SCRIPT_DIR/install-ssh-menu.sh" || ui_step_skip "SSH auto-login menu (install-ssh-menu.sh no disponible o falló)"

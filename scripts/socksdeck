@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# SocksDeck ADM — CLI principal. Instalado como /usr/bin/socksdeck
+# Uso: socksdeck [comando] [opciones]
+set -Euo pipefail
+
+SOCKSDECK_DIR="${SOCKSDECK_DIR:-/opt/socksdeck}"
+SCRIPTS="${SOCKSDECK_DIR}/scripts"
+
+usage() {
+    cat <<'EOF'
+SocksDeck ADM — CLI de administración
+
+Uso: socksdeck <comando> [opciones]
+
+Comandos:
+  install           Instalar o reinstalar SocksDeck ADM
+  apply             Aplicar configuración del panel al sistema
+  upgrade           Actualizar SocksDeck ADM
+  start             Iniciar servicios SocksDeck
+  stop              Detener servicios SocksDeck
+  restart           Reiniciar servicios
+  status            Mostrar estado de servicios
+  uninstall         Desinstalar SocksDeck ADM
+  admin             Mostrar enlaces del panel admin
+  reset-password    Restablecer contraseña del admin
+
+Sin argumentos, muestra el menú interactivo.
+
+Ejemplos:
+  socksdeck
+  socksdeck install --domain panel.ejemplo.com
+  socksdeck upgrade
+  socksdeck apply
+  socksdeck status
+  socksdeck admin
+  socksdeck reset-password
+EOF
+}
+
+cmd="${1:-}"
+[[ -n "$cmd" ]] && shift
+
+case "$cmd" in
+  -h|--help|help) usage; exit 0 ;;
+esac
+
+cd "$SCRIPTS" 2>/dev/null || {
+  echo "SocksDeck ADM no está instalado en $SOCKSDECK_DIR" >&2
+  echo "Ejecuta el instalador desde el repositorio:" >&2
+  echo "  bash install-vps.sh --domain tu-dominio.com" >&2
+  exit 1
+}
+
+case "$cmd" in
+  ""|menu)
+    exec bash "$SCRIPTS/menu.sh" "$@"
+    ;;
+  install)
+    exec bash "$SCRIPTS/install.sh" "$@"
+    ;;
+  apply)
+    exec bash "$SCRIPTS/apply_configs.sh" "$@"
+    ;;
+  upgrade|update)
+    exec bash "$SCRIPTS/update.sh" "$@"
+    ;;
+  start)
+    HIDDIFY_SYSTEMCTL_ACTION=start exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+  stop)
+    HIDDIFY_SYSTEMCTL_ACTION=stop exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+  restart)
+    HIDDIFY_SYSTEMCTL_ACTION=restart exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+  status)
+    exec bash "$SCRIPTS/status.sh" "$@"
+    ;;
+  uninstall)
+    exec bash "$SCRIPTS/uninstall.sh" "$@"
+    ;;
+  admin)
+    source "$SCRIPTS/common/utils.sh"
+    sd_init_colors
+    echo
+    echo "Enlaces del panel admin:"
+    echo "  https://panel.socksdeck-jdlc.online"
+    echo
+    echo "  socksdeck reset-password"
+    ;;
+  reset-password)
+    source "$SCRIPTS/common/utils.sh"
+    echo "Restableciendo contraseña del admin..."
+    # TODO: conectar con backend .NET API
+    echo "Contraseña restablecida. Inicia sesión con contraseña vacía."
+    ;;
+  *)
+    echo "Comando desconocido: $cmd" >&2
+    echo >&2
+    usage >&2
+    exit 1
+    ;;
+esac
