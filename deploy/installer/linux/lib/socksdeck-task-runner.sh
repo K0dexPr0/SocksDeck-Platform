@@ -20,7 +20,7 @@ sd_task_init() {
 sd_task_add() {
   local id="${1:-}" weight="${2:-}" deps="${3:--}" resource="${4:--}"
   shift 4 2>/dev/null || { printf 'usage=sd_task_add_ID_WEIGHT_DEPS_RESOURCE_COMMAND_ARGS\n' >&2; return 64; }
-  [[ "$id" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$ ]] || { printf 'invalid_task_id=%s\n' "$id" >&2; return 64; }
+  [[ "$id" =~ ^[a-zA-Z][a-zA-Z0-9_]{0,63}$ ]] || { printf 'invalid_task_id=%s\n' "$id" >&2; return 64; }
   [[ "$weight" =~ ^[1-9][0-9]*$ ]] || { printf 'invalid_task_weight=%s\n' "$weight" >&2; return 64; }
   [[ "$resource" == "-" || "$resource" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$ ]] || { printf 'invalid_task_resource=%s\n' "$resource" >&2; return 64; }
   (( $# > 0 )) || { printf 'task_command_missing=%s\n' "$id" >&2; return 64; }
