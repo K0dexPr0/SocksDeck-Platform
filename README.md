@@ -431,6 +431,18 @@ sqlite3 licencia/server/db.sqlite "UPDATE keys SET revoked=1 WHERE key='<TU-KEY>
   sudo socksdeck-adm
   ```
 
+- Control automatic ADM menu launch for interactive root SSH logins:
+
+  ```bash
+  sudo socksdeck-ssh-menu status
+  sudo socksdeck-ssh-menu disable  # restore a normal shell on next login
+  sudo socksdeck-ssh-menu enable   # show ADM automatically again
+  ```
+
+  The automatic menu does not affect non-interactive SSH commands, SCP, SFTP,
+  RSYNC, local consoles or non-root users. See
+  [Automatic SSH ADM menu](docs/operations/automatic-ssh-adm-menu.md).
+
 - Update the installer:
 
   ```bash
