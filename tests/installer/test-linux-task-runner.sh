@@ -5,6 +5,8 @@ LIB="$ROOT/deploy/installer/linux/lib/socksdeck-task-runner.sh"
 bash -n "$LIB"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 source "$LIB"
+if sd_task_init "$TMP/invalid-jobs" 33; then echo "worker cap was not enforced" >&2; exit 1; fi
+sd_task_init "$TMP/valid-init" 2
 sd_task_init "$TMP/parallel" 2
 cat >"$TMP/prepare.sh" <<'SH'
 #!/usr/bin/env bash
@@ -41,6 +43,11 @@ sd_task_run_all
 sd_task_init "$TMP/invalid" 1
 sd_task_add orphan 1 missing - true
 if sd_task_run_all; then exit 1; fi
+sd_task_init "$TMP/invalid-weight" 1
+if sd_task_add too_heavy 1000001 - - true; then echo "task weight cap was not enforced" >&2; exit 1; fi
+sd_task_init "$TMP/invalid-dependency" 1
+sd_task_add malformed 1 bad-dependency - true
+if sd_task_run_all; then echo "malformed dependency was accepted" >&2; exit 1; fi
 sd_task_init "$TMP/duplicate" 1
 sd_task_add same 1 - - true
 if sd_task_add same 1 - - true; then exit 1; fi
