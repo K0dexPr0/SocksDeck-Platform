@@ -28,10 +28,17 @@ if [[ -f "$UNIT" ]]; then
   rm -f "$UNIT"
 fi
 rm -rf /opt/socksdeck-control-plane
+# Clean up SSH ADM auto-login hook and cron.
+rm -f /etc/profile.d/socksdeck-adm.sh
+rm -f /etc/cron.d/socksdeck-maintenance
+rm -f /usr/local/sbin/socksdeck-adm /usr/local/sbin/socksdeck-update /usr/local/sbin/socksdeck-backup
+rm -rf /usr/local/share/socksdeck-menu /usr/local/share/socksdeck-autoscript
+rm -rf /var/lib/socksdeck-updater /var/backups/socksdeck
 systemctl daemon-reload
 systemctl reset-failed socksdeck-api.service 2>/dev/null || true
 if [[ "$PURGE" -eq 1 ]]; then
   rm -rf /etc/socksdeck /var/lib/socksdeck-api
+  rm -f /etc/profile.d/socksdeck-adm.sh 2>/dev/null || true
   if id socksdeck-api >/dev/null 2>&1; then userdel socksdeck-api; fi
   if getent group socksdeck-api >/dev/null; then groupdel socksdeck-api; fi
   echo "status=uninstalled config=purged"

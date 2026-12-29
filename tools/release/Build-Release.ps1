@@ -129,7 +129,8 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     $LinuxInstallerFiles = @(
         'install-control-plane.sh','uninstall-control-plane.sh','install-standalone.sh',
         'install-protocol-engines.sh','detect-platform.sh','check-resources.sh',
-        'check-ports.sh','socksdeck-update.sh','socksdeck-adm-menu.sh','socksdeck-backup.sh'
+        'check-ports.sh','socksdeck-update.sh','socksdeck-adm-menu.sh','socksdeck-backup.sh',
+        'install-ssh-menu.sh'
     )
     foreach ($Name in $LinuxInstallerFiles) {
         Copy-RequiredFile "deploy/installer/linux/$Name" (Join-Path $PackageRoot 'deploy/installer/linux')
@@ -137,6 +138,7 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     New-Item -ItemType Directory -Path (Join-Path $PackageRoot 'deploy/installer/linux/lib') -Force | Out-Null
     Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-i18n.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
     Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-ui.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
+    Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-ssh-login.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
 
     $AutoscriptSource = Join-Path $RepoRoot 'scripts/autoscript'
     if (-not (Test-Path -LiteralPath $AutoscriptSource -PathType Container)) {

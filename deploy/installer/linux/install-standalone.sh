@@ -1148,6 +1148,11 @@ install -d -o root -g root -m 0755 /usr/local/share/socksdeck-menu
 install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-i18n.sh" /usr/local/share/socksdeck-menu/socksdeck-i18n.sh
 install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-ui.sh" /usr/local/share/socksdeck-menu/socksdeck-ui.sh
 
+# Install the automatic SSH ADM login hook (/etc/profile.d/socksdeck-adm.sh).
+if [[ -f "$SCRIPT_DIR/install-ssh-menu.sh" ]]; then
+  bash "$SCRIPT_DIR/install-ssh-menu.sh" || ui_step_skip "SSH auto-login menu (install-ssh-menu.sh no disponible o falló)"
+fi
+
 # Install the VIP-Autoscript modules under /usr/local/share/socksdeck-autoscript
 # so the ADM menu option 6 can invoke them without hardcoded development paths.
 install -d -o root -g root -m 0755 /usr/local/share/socksdeck-autoscript

@@ -352,6 +352,8 @@ When installation reports success:
 
 The ADM menu provides service status, panel/API update, logs and restart. The updater downloads stable releases only, verifies SHA-256, backs up the application and PostgreSQL, applies forward migrations, replaces API and panel assets together, and checks readiness before completing. See [ADM update and rollback](docs/operations/adm-self-update.md).
 
+When you connect via SSH as root, the ADM menu appears automatically. Create or edit `/etc/socksdeck/ssh-adm-auto` to disable (value `0`) or re-enable (value `1`). Non-root users can enable auto-login with `echo 1 > ~/.socksdeck-adm-auto`. Skip the menu per-session with `export SOCKSDECK_SKIP_ADM=1`. The hook only activates on interactive SSH sessions — SCP, SFTP, RSYNC, Git and other automation tools are never interrupted.
+
 ### Important deployment boundaries
 
 - This procedure installs **one standalone VPS**. It does not configure your other VPSs or Windows devices; remote node enrollment and multi-node management are separate follow-up operations.

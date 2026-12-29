@@ -1,30 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
+import { useI18n } from '../i18n';
+import { Badge, Meter, Modal, formatBytes, formatDate } from './HudUi';
 
-function formatBytes(value) {
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes < 0) return '—';
-  if (bytes === 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  return (bytes / Math.pow(1024, exponent)).toFixed(exponent >= 2 ? 1 : 0) + ' ' + units[exponent];
-}
-
-function formatDate(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
-function statusLabel(status) {
-  const labels = { online: 'En línea', pending: 'Pendiente', offline: 'Desconectado', disabled: 'Deshabilitado', revoked: 'Revocado' };
-  return labels[status] || status;
-}
-
-function telemetrySummary(telemetry) {
-  if (!telemetry) return 'Esperando informe';
+function telemetrySummary(telemetry, t) {
+  if (!telemetry) return '—';
   const parts = [];
   if (telemetry.logicalProcessorCount != null) parts.push('CPU ' + telemetry.logicalProcessorCount);
   const mem = telemetry.memory;
@@ -36,113 +16,185 @@ function telemetrySummary(telemetry) {
   if (disk) {
     parts.push('Disco ' + formatBytes(Math.max(0, Number(disk.totalBytes) - Number(disk.availableBytes))) + ' / ' + formatBytes(disk.totalBytes));
   }
-  return parts.join(' · ') || 'Sin datos';
+  return parts.join(' · ') || '—';
+}
+
+function statusKey(status) {
+  return ({ online: 'status_online', pending: 'status_pending', offline: 'status_offline', disabled: 'status_disabled', revoked: 'status_revoked' })[status] || status;
 }
 
 function Dashboard() {
+  const { t, lang } = useI18n();
   const [nodes, setNodes] = useState([]);
+  const [services, setServices] = useState([]);
+  const [audit, setAudit] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [pendingOp, setPendingOp] = useState(null);
+  const [reason, setReason] = useState(t('op_audit_reason'));
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [metrics, svc, log] = await Promise.allSettled([
+        apiFetch('/api/v1/tenant/dashboard/metrics'),
+        apiFetch('/api/v1/host/services'),
+        apiFetch('/api/v1/host/services/audit?limit=12'),
+      ]);
+      if (metrics.status === 'fulfilled') {
+        const data = metrics.value;
+        setNodes(Array.isArray(data) ? data : Array.isArray(data?.nodes) ? data.nodes : []);
+      }
+      if (svc.status === 'fulfilled') setServices(Array.isArray(svc.value) ? svc.value : []);
+      if (log.status === 'fulfilled') setAudit(Array.isArray(log.value) ? log.value : []);
+      setError(null);
+    } catch (err) {
+      setError(err.message || t('error'));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
 
   useEffect(() => {
-    async function loadMetrics() {
-      try {
-        setLoading(true);
-        const data = await apiFetch('/api/v1/tenant/dashboard/metrics');
-        if (Array.isArray(data)) {
-          setNodes(data);
-        } else if (data && Array.isArray(data.nodes)) {
-          setNodes(data.nodes);
-        } else {
-          setNodes([]);
-        }
-      } catch (err) {
-        setError(err.message || 'Error cargando métricas');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadMetrics();
-    const interval = setInterval(loadMetrics, 30000); // Refresh every 30 seconds
+    load();
+    const interval = setInterval(load, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [load]);
 
-  if (loading && nodes.length === 0) return <div className="loading">Cargando métricas...</div>;
-  if (error) return <div className="error-text">{error}</div>;
+  const runOp = async () => {
+    if (!pendingOp) return;
+    setBusy(true);
+    try {
+      const body = { reason: reason.trim(), confirmation: (pendingOp.operation === 'stop' || pendingOp.operation === 'restart') ? confirmation.trim() : undefined };
+      await apiFetch(`/api/v1/host/services/${encodeURIComponent(pendingOp.service)}/${pendingOp.operation}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      setPendingOp(null); setConfirmation('');
+      await load();
+    } catch (err) {
+      setError(err.message || t('error'));
+    } finally { setBusy(false); }
+  };
+
+  const primary = nodes[0]?.telemetry || nodes[0]?.telemetrySnapshot;
+  const mem = primary?.memory;
+  const disks = Array.isArray(primary?.disks) ? primary.disks : [];
+  const rootDisk = disks.find(d => d.mountPoint === '/' || String(d.mountPoint).toUpperCase() === 'C:\\') || disks[0];
+
+  if (loading && nodes.length === 0) return <div className="loading">{t('loading')}</div>;
 
   return (
     <div className="dashboard-container">
-      <header className="section-heading">
+      <header className="page-heading">
         <div>
-          <p className="eyebrow">PANEL ADMINISTRATIVO</p>
-          <h2>Dashboard</h2>
-          <p className="muted">Métricas en tiempo real de nodos del tenant (actualización cada 30s)</p>
+          <p className="eyebrow">◈ {t('dash_eyebrow')}</p>
+          <h1>{t('dash_title')}</h1>
+          <p className="muted">{t('dash_subtitle')}</p>
         </div>
-        <Link to="/dashboard" className="button button-secondary">Actualizar</Link>
+        <button type="button" className="button button-secondary" onClick={load}>↻ {t('refresh')}</button>
       </header>
+      {error && <div className="notice notice-error">{error}</div>}
 
       <section className="stats-grid">
         <div className="stat-card">
-          <span className="stat-label">Total nodos</span>
+          <span className="stat-label">{t('stat_nodes')}</span>
           <strong>{nodes.length}</strong>
-          <span className="stat-foot">Inventario del tenant</span>
+          <span className="stat-foot">{t('stat_nodes_foot')}</span>
         </div>
         <div className="stat-card">
-          <span className="stat-label">En línea</span>
+          <span className="stat-label">{t('stat_online')}</span>
           <strong style={{ color: 'var(--success)' }}>{nodes.filter(n => n.status === 'online').length}</strong>
-          <span className="stat-foot">Operativos ahora</span>
+          <span className="stat-foot">{t('stat_online_foot')}</span>
         </div>
         <div className="stat-card">
-          <span className="stat-label">Pendientes</span>
+          <span className="stat-label">{t('stat_pending')}</span>
           <strong style={{ color: 'var(--warning)' }}>{nodes.filter(n => n.status === 'pending').length}</strong>
-          <span className="stat-foot">Esperando heartbeat</span>
+          <span className="stat-foot">{t('stat_pending_foot')}</span>
         </div>
         <div className="stat-card">
-          <span className="stat-label">Deshabilitados</span>
+          <span className="stat-label">{t('stat_disabled')}</span>
           <strong style={{ color: 'var(--danger)' }}>{nodes.filter(n => n.status === 'disabled' || n.status === 'revoked').length}</strong>
-          <span className="stat-foot">Revocados o inactivos</span>
+          <span className="stat-foot">{t('stat_disabled_foot')}</span>
         </div>
+      </section>
+
+      {primary && (
+        <section className="content-card">
+          <div className="section-heading">
+            <div>
+              <h3>{t('col_resources')}</h3>
+              <p className="muted">{nodes[0]?.displayName || nodes[0]?.nodeName || nodes[0]?.nodeId}</p>
+            </div>
+          </div>
+          <div className="meter-grid">
+            {mem && <Meter label="RAM" used={Number(mem.totalBytes) - Number(mem.availableBytes)} total={Number(mem.totalBytes)} format={formatBytes} />}
+            {rootDisk && <Meter label={`DISK ${rootDisk.mountPoint || ''}`} used={Number(rootDisk.totalBytes) - Number(rootDisk.availableBytes)} total={Number(rootDisk.totalBytes)} format={formatBytes} />}
+            <Meter label="CPU" used={Number(primary.logicalProcessorCount) || 0} total={Number(primary.logicalProcessorCount) || 0} format={(v) => `${v} vCPU`} />
+          </div>
+        </section>
+      )}
+
+      <section className="content-card">
+        <div className="section-heading">
+          <div>
+            <h3>{t('dash_services_title')}</h3>
+            <p className="muted">{t('dash_services_sub')}</p>
+          </div>
+          <Badge state={services.length ? 'ok' : 'warn'}>{services.length} systemd</Badge>
+        </div>
+        {services.length === 0 ? (
+          <div className="empty-state"><div className="empty-icon">◈</div><p>{t('dash_no_services')}</p></div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>{t('col_service')}</th><th>{t('col_state')}</th><th>{t('col_actions')}</th></tr></thead>
+              <tbody>
+                {services.map((s) => {
+                  const active = s.activeState === 'active';
+                  return (
+                    <tr key={s.service}>
+                      <td><span className="node-name">{s.service}</span><span className="node-id">{s.loadState} · {s.unitFileState}</span></td>
+                      <td><Badge state={active ? 'on' : 'off'}>{active ? t('online') : s.activeState || t('offline')}</Badge></td>
+                      <td>
+                        <div className="row-actions">
+                          {!active && <button className="button button-secondary button-small" onClick={() => setPendingOp({ service: s.service, operation: 'start' })}>{t('op_start')}</button>}
+                          {active && <button className="button button-danger button-small" onClick={() => setPendingOp({ service: s.service, operation: 'stop' })}>{t('op_stop')}</button>}
+                          <button className="button button-quiet button-small" onClick={() => setPendingOp({ service: s.service, operation: 'restart' })}>{t('op_restart')}</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <section className="content-card">
         <div className="section-heading">
           <div>
-            <h3>Nodos y telemetría</h3>
-            <p className="muted">CPU, RAM, disco y estado de cada nodo</p>
+            <h3>{t('dash_nodes_title')}</h3>
+            <p className="muted">{t('dash_nodes_sub')}</p>
           </div>
         </div>
         {nodes.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon">◈</div>
-            <p>No hay nodos registrados para este tenant.</p>
-          </div>
+          <div className="empty-state"><div className="empty-icon">◈</div><p>{t('dash_no_nodes')}</p></div>
         ) : (
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr>
-                  <th>Nodo</th>
-                  <th>Estado</th>
-                  <th>Recursos</th>
-                  <th>Sistema</th>
-                  <th>Última telemetría</th>
-                </tr>
-              </thead>
+              <thead><tr><th>{t('col_node')}</th><th>{t('col_status')}</th><th>{t('col_resources')}</th><th>{t('col_system')}</th><th>{t('col_last_seen')}</th></tr></thead>
               <tbody>
                 {nodes.map((node) => (
                   <tr key={node.nodeId}>
-                    <td>
-                      <span className="node-name">{node.displayName || node.nodeName || 'Nodo'}</span>
-                      <span className="node-id">{node.nodeId}</span>
-                    </td>
-                    <td>
-                      <span className={'status status-' + (node.status || 'offline')}>
-                        {statusLabel(node.status)}
-                      </span>
-                    </td>
-                    <td>{telemetrySummary(node.telemetry || node.telemetrySnapshot)}</td>
+                    <td><span className="node-name">{node.displayName || node.nodeName || 'Nodo'}</span><span className="node-id">{node.nodeId}</span></td>
+                    <td><span className={'status status-' + (node.status || 'offline')}>{t(statusKey(node.status))}</span></td>
+                    <td>{telemetrySummary(node.telemetry || node.telemetrySnapshot, t)}</td>
                     <td className="node-id">{node.telemetry?.operatingSystem || '—'}</td>
-                    <td>{formatDate(node.collectedAt || node.lastSeenAt)}</td>
+                    <td>{formatDate(node.collectedAt || node.lastSeenAt, lang)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -150,6 +202,45 @@ function Dashboard() {
           </div>
         )}
       </section>
+
+      {audit.length > 0 && (
+        <section className="content-card">
+          <div className="section-heading">
+            <div><h3>{t('dash_audit_title')}</h3><p className="muted">{t('dash_audit_sub')}</p></div>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>{t('col_when')}</th><th>{t('col_service')}</th><th>{t('col_operation')}</th><th>{t('col_reason')}</th><th>{t('col_outcome')}</th></tr></thead>
+              <tbody>
+                {audit.map((a) => (
+                  <tr key={a.auditId || a.eventId || `${a.at}-${a.service}`}>
+                    <td>{formatDate(a.at || a.timestamp, lang)}</td>
+                    <td className="node-id">{a.service}</td>
+                    <td>{a.operation}</td>
+                    <td>{a.reason}</td>
+                    <td><Badge state={a.outcome}>{a.outcome}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {pendingOp && (
+        <Modal title={`${t('op_' + pendingOp.operation)} · ${pendingOp.service}`} onClose={() => setPendingOp(null)}>
+          <div className="hud-form">
+            <div className="field"><label>{t('op_reason_prompt')}</label><input value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} required /></div>
+            {(pendingOp.operation === 'stop' || pendingOp.operation === 'restart') && (
+              <div className="field"><label>{t('op_confirm_text')}</label><input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} placeholder="CONFIRM" required /></div>
+            )}
+            <div className="hud-form-actions">
+              <button type="button" className="button button-danger" disabled={busy || (pendingOp.operation !== 'start' && confirmation !== 'CONFIRM')} onClick={runOp}>{t('confirm')}</button>
+              <button type="button" className="button button-quiet" onClick={() => setPendingOp(null)}>{t('cancel')}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
