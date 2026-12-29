@@ -98,6 +98,14 @@ grep -Fq 'warning=continuing_without_hardware_minimums_per_user_request' "$RESOU
 grep -Fq 'warning=low_resources_may_cause_oom_slow_startup_or_insufficient_disk' "$RESOURCES"
 grep -Fq 'exit 0' "$RESOURCES"
 
+# Keep scheduler state in the installer shell; command substitution would hide worker states.
+grep -Fq 'if sd_task_run_all >"$TASK_RUNNER_EVENTS_FILE"' "$STANDALONE"
+grep -Fq 'if ! sd_task_run_all >"$APT_TASK_EVENTS_FILE"' "$STANDALONE"
+if grep -Fq '="$(sd_task_run_all)"' "$STANDALONE"; then
+  echo "Installer must not run the task scheduler in command substitution." >&2
+  exit 1
+fi
+
 # Package provisioning is declared as an ordered DAG; APT mutations share one lock.
 grep -Fq 'sd_task_add deps_core 3 - apt apt-get install -y' "$STANDALONE"
 grep -Fq 'sd_task_add deps_build 2 deps_core apt apt-get install -y' "$STANDALONE"
