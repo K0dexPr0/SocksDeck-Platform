@@ -77,7 +77,10 @@ sd_task_start() {
   local -n argv="$var"
   (
     _sd_task_rc=0
-    trap 'printf "%s\n" "$_sd_task_rc" >"$rcfile"' EXIT
+    # Persist the actual subshell exit status. An EXIT trap that writes the
+    # initially-zero variable can incorrectly mark a SIGTERM interruption
+    # as successful before the command updates that variable.
+    trap 'rc=$?; printf "%s\n" "$rc" >"$rcfile"' EXIT
     if "${argv[@]}" >"$logfile" 2>&1; then _sd_task_rc=0; else _sd_task_rc=$?; fi
     exit "$_sd_task_rc"
   ) &
