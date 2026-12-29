@@ -711,20 +711,56 @@ sd_run_timed "$(sd_t step_caddy)" apt-get install -y caddy
 ui_ok "Caddy instalado"
 
 ui_step "Instalando 3proxy (BLAKE2b-crypt)"
-# Install 3proxy from the signed upstream APT repository. The current channel
-# is required for the BLAKE2b-crypt ($3$) password format used by SocksDeck.
+# 3proxy >= 1.0.6 is required for the BLAKE2b-crypt ($3$) password format.
+# The signed upstream APT "current" channel links glibc >= 2.34 and libssl3;
+# older LTS hosts (e.g. Ubuntu 20.04 with glibc 2.31 / OpenSSL 1.1.1) build
+# the signed 1.0.6 source release instead.
 curl -fsSL https://3proxy.org/repo/3proxy-release-key.asc \
   -o /usr/share/keyrings/3proxy.asc
-cat > /etc/apt/sources.list.d/3proxy.sources <<'EOF'
+GLIBC_VERSION="$(ldd --version 2>/dev/null | awk 'NR==1 {print $NF}')"
+THREEPROXY_APT_COMPAT=1
+if ! dpkg --compare-versions "${GLIBC_VERSION:-0}" ge "2.34" ||
+   ! ldconfig -p 2>/dev/null | grep -q 'libssl\.so\.3'; then
+  THREEPROXY_APT_COMPAT=0
+fi
+if (( THREEPROXY_APT_COMPAT )); then
+  cat > /etc/apt/sources.list.d/3proxy.sources <<'EOF'
 Types: deb
 URIs: https://3proxy.org/repo/deb
 Suites: current
 Components: main
 Signed-By: /usr/share/keyrings/3proxy.asc
 EOF
-apt-get update
-apt-get install -y 3proxy
-THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
+  apt-get update
+  apt-get install -y 3proxy
+  THREEPROXY_VERSION="$(dpkg-query -W -f='${Version}' 3proxy 2>/dev/null || true)"
+else
+  ui_note "3proxy APT requiere glibc>=2.34/libssl3; compilando 3proxy 1.0.6 desde fuente firmada"
+  rm -f /etc/apt/sources.list.d/3proxy.sources
+  apt-get install -y build-essential libssl-dev libpcre2-dev zlib1g-dev pkg-config
+  SD_3PROXY_VERSION="1.0.6"
+  SD_3PROXY_TARBALL="$TEMP_DIR/3proxy-$SD_3PROXY_VERSION.tar.gz"
+  SD_3PROXY_SIG="$SD_3PROXY_TARBALL.asc"
+  SD_3PROXY_SUMS="$TEMP_DIR/3proxy-SHA256SUMS-src"
+  SD_3PROXY_BASE="https://github.com/3proxy/3proxy/releases/download/$SD_3PROXY_VERSION"
+  curl --fail --location --retry 3 --retry-all-errors "$SD_3PROXY_BASE/3proxy-$SD_3PROXY_VERSION.tar.gz" -o "$SD_3PROXY_TARBALL"
+  curl --fail --location --retry 3 --retry-all-errors "$SD_3PROXY_BASE/3proxy-$SD_3PROXY_VERSION.tar.gz.asc" -o "$SD_3PROXY_SIG"
+  curl --fail --location --retry 3 --retry-all-errors "$SD_3PROXY_BASE/SHA256SUMS-src" -o "$SD_3PROXY_SUMS"
+  SD_3PROXY_GPGHOME="$TEMP_DIR/3proxy-gpg"
+  install -d -m 0700 "$SD_3PROXY_GPGHOME"
+  gpg --homedir "$SD_3PROXY_GPGHOME" --batch --import /usr/share/keyrings/3proxy.asc >/dev/null 2>&1
+  gpg --homedir "$SD_3PROXY_GPGHOME" --batch --verify "$SD_3PROXY_SIG" "$SD_3PROXY_TARBALL" >/dev/null 2>&1 || \
+    fail "3proxy_source_signature_verification_failed" 3
+  (cd "$TEMP_DIR" && sha256sum -c --ignore-missing "$(basename "$SD_3PROXY_SUMS")") >/dev/null || \
+    fail "3proxy_source_checksum_mismatch" 3
+  tar -xzf "$SD_3PROXY_TARBALL" -C "$TEMP_DIR"
+  (
+    cd "$TEMP_DIR/3proxy-$SD_3PROXY_VERSION"
+    make -f Makefile.Linux >/dev/null
+    make -f Makefile.Linux install-bin prefix=/usr exec_prefix=/usr >/dev/null
+  ) || fail "3proxy_source_build_failed" 3
+  THREEPROXY_VERSION="$SD_3PROXY_VERSION"
+fi
 dpkg --compare-versions "$THREEPROXY_VERSION" ge "1.0.6" || \
   fail "3proxy_1.0.6_or_newer_required_for_BLAKE2b_password_hashes" 3
 ARCH="$(printf '%s\n' "$PLATFORM_OUTPUT" | sed -n 's/^architecture=//p')"
