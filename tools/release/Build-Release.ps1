@@ -14,6 +14,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# Force PATH — admin shells may inherit a different user profile
+$env:Path = [System.Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+    [System.Environment]::GetEnvironmentVariable('Path', 'User') + ';' +
+    'C:\Program Files\OpenSSL-Win64\bin;C:\Users\premier\AppData\Local\Programs\Git\cmd'
+
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $RepoRoot (Join-Path 'artifacts\releases' $Version)
@@ -141,13 +146,27 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-ssh-login.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
 
     $AutoscriptSource = Join-Path $RepoRoot 'scripts/autoscript'
-    if (-not (Test-Path -LiteralPath $AutoscriptSource -PathType Container)) {
-        throw 'Missing autoscript directory: scripts/autoscript'
+    if (Test-Path -LiteralPath $AutoscriptSource -PathType Container) {
+        $AutoscriptDestination = Join-Path $PackageRoot 'scripts/autoscript'
+        New-Item -ItemType Directory -Path $AutoscriptDestination -Force | Out-Null
+        foreach ($AutoscriptFile in @(Get-ChildItem -LiteralPath $AutoscriptSource -File)) {
+            Copy-Item -LiteralPath $AutoscriptFile.FullName -Destination $AutoscriptDestination -Force
+        }
     }
-    $AutoscriptDestination = Join-Path $PackageRoot 'scripts/autoscript'
-    New-Item -ItemType Directory -Path $AutoscriptDestination -Force | Out-Null
-    foreach ($AutoscriptFile in @(Get-ChildItem -LiteralPath $AutoscriptSource -File)) {
-        Copy-Item -LiteralPath $AutoscriptFile.FullName -Destination $AutoscriptDestination -Force
+
+    # Bundle the SocksDeck CLI and scripts.
+    $ScriptsDir = Join-Path $PackageRoot 'scripts'
+    New-Item -ItemType Directory -Path $ScriptsDir -Force | Out-Null
+    foreach ($ScriptFile in @('common/utils.sh','install.sh','menu.sh','status.sh','update.sh','restart.sh',
+                             'uninstall.sh','apply_configs.sh','socksdeck','socksdeck-profile.sh',
+                             'socksdeck-completion.bash')) {
+        $Src = Join-Path $RepoRoot "scripts/$ScriptFile"
+        if (Test-Path -LiteralPath $Src -PathType Leaf) {
+            $Dst = Join-Path $ScriptsDir $ScriptFile
+            $DstDir = Split-Path $Dst -Parent
+            if (-not (Test-Path -LiteralPath $DstDir)) { New-Item -ItemType Directory -Path $DstDir -Force | Out-Null }
+            Copy-Item -LiteralPath $Src -Destination $Dst -Force
+        }
     }
 
     $SystemdFiles = @(

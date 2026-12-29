@@ -52,14 +52,18 @@ if ($SigningKeyPath.StartsWith($RepoPrefix, [System.StringComparison]::OrdinalIg
 }
 
 function Find-SshKeygen {
-    $Candidates = @()
+    # Prefer Git for Windows ssh-keygen (handles OpenSSH private keys correctly)
+    $Preferred = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Git\usr\bin\ssh-keygen.exe'),
+        'C:\Program Files\Git\usr\bin\ssh-keygen.exe'
+    )
+    foreach ($Candidate in $Preferred) {
+        if ($Candidate -and (Test-Path -LiteralPath $Candidate -PathType Leaf)) { return $Candidate }
+    }
+    # Fallback to Windows built-in
+    $Candidates = @($env:SSH_KEYGEN_PATH, (Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'))
     $Command = Get-Command ssh-keygen -ErrorAction SilentlyContinue
     if ($Command) { $Candidates += $Command.Source }
-    $Candidates += @(
-        (Join-Path $env:LOCALAPPDATA 'Programs\Git\usr\bin\ssh-keygen.exe'),
-        'C:\Program Files\Git\usr\bin\ssh-keygen.exe',
-        (Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe')
-    )
     foreach ($Candidate in $Candidates) {
         if ($Candidate -and (Test-Path -LiteralPath $Candidate -PathType Leaf)) { return $Candidate }
     }
@@ -73,12 +77,9 @@ function Invoke-Process {
         [string]$StdInPath,
         [switch]$AllowFailure
     )
-    $Quoted = ($Arguments | ForEach-Object {
-        if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
-    }) -join ' '
     $Start = @{
         FilePath = $FilePath
-        ArgumentList = $Quoted
+        ArgumentList = $Arguments
         NoNewWindow = $true
         PassThru = $true
         Wait = $true
@@ -86,6 +87,9 @@ function Invoke-Process {
     if ($StdInPath) { $Start.RedirectStandardInput = $StdInPath }
     $Process = Start-Process @Start
     if (-not $AllowFailure -and $Process.ExitCode -ne 0) {
+        $Quoted = ($Arguments | ForEach-Object {
+            if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+        }) -join ' '
         throw "Command failed ($($Process.ExitCode)): $FilePath $Quoted"
     }
     return $Process.ExitCode
