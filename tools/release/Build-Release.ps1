@@ -137,6 +137,7 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     New-Item -ItemType Directory -Path (Join-Path $PackageRoot 'deploy/installer/linux/lib') -Force | Out-Null
     Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-i18n.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
     Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-ui.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
+    Copy-RequiredFile 'deploy/installer/linux/lib/socksdeck-task-runner.sh' (Join-Path $PackageRoot 'deploy/installer/linux/lib')
 
     $AutoscriptSource = Join-Path $RepoRoot 'scripts/autoscript'
     if (-not (Test-Path -LiteralPath $AutoscriptSource -PathType Container)) {

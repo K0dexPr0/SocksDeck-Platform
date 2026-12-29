@@ -83,6 +83,9 @@ EOF
 }
 
 fail() { printf 'error=%s\n' "$1" >&2; exit "${2:-1}"; }
+SD_TASK_RUNNER_FILE="$SCRIPT_DIR/lib/socksdeck-task-runner.sh"
+[[ -r "$SD_TASK_RUNNER_FILE" ]] || fail "installer_task_runner_missing" 2
+source "$SD_TASK_RUNNER_FILE" || fail "installer_task_runner_load_failed" 2
 cleanup() {
   if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR"; fi
 }
@@ -514,7 +517,7 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   "$ROOT_DIR/database/migrations/007_stage_1k_agent_enrollment.sql" \
   "$ROOT_DIR/database/migrations/008_stage_1l_signed_agent_heartbeat.sql" \
   "$ROOT_DIR/database/migrations/009_stage_1w_node_telemetry.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/database/migrations/014_stage_2e_agent_commands.sql" "$ROOT_DIR/database/migrations/015_stage_2e_security_definer_search_path.sql" \
-   "$ROOT_DIR/database/migrations/016_stage_3_unified_dashboard.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-ssh-menu.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-ssh-login.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-i18n.sh" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-ui.sh"; do
+   "$ROOT_DIR/database/migrations/016_stage_3_unified_dashboard.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-ssh-menu.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-ssh-login.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-i18n.sh" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-ui.sh" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-task-runner.sh"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -532,46 +535,39 @@ case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debia
 ui_ok "Plataforma validada: $DISTRO"
 
 ui_step "Verificando recursos del host"
-RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
-# Parsear salida de check-resources.sh y mostrarla como tabla visual con estados.
-eval "$(printf '%s\n' "$RESOURCE_OUTPUT" | while IFS='=' read -r k v; do
-  case "$k" in
-    total_memory_mb|required_total_memory_mb|total_memory_ok|available_memory_mb|required_available_memory_mb|available_memory_ok|cpu_count|required_cpu|cpu_ok|root_available_disk_mb|required_disk_mb|disk_ok|status)
-      printf '%s=%q\n' "$k" "$v" ;;
-  esac
-done)"
-ui_res_row() {
-  if declare -F sdu_row >/dev/null 2>&1; then
-    sdu_row "$@"
-  else
-    printf '  %-24s : %s\n' "$1" "$2"
-  fi
-}
-printf '  %s\n' "$(sd_t step_resources)"
-printf '  %s%s%s\n' "${SDU_CYAN:-}" "========================================  ${SDU_RESET:-}" 2>/dev/null || true
-ui_res_row "CPU" "$cpu_count / $required_cpu requerido" "$cpu_ok"
-ui_res_row "RAM total" "$total_memory_mb MB / $required_total_memory_mb MB" "$total_memory_ok"
-ui_res_row "RAM disponible" "$available_memory_mb MB / $required_available_memory_mb MB" "$available_memory_ok"
-ui_res_row "Discos raíz" "$root_available_disk_mb MB / $required_disk_mb MB" "$disk_ok"
-if [[ "${status:-}" != "resource_recommendations_met" ]]; then
-  if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
-    fail "host_resource_preflight_failed_low" 5
-  fi
-  if [[ "$NON_INTERACTIVE" -eq 0 ]]; then
-    ui_warn "$(sd_t resource_warning)"
-    if ! ui_confirm "$(sd_t resource_continue_prompt)" "no"; then
-      fail "host_resource_preflight_failed_low" 5
-    fi
-  fi
-fi
-ui_ok "Recursos del host verificados"
-ui_step "Verificando disponibilidad de puertos"
 PORTS=("tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
 if [[ "$PROFILE" == "full" ]]; then PORTS+=("tcp:$XRAY_PORT" "tcp:$SHADOWSOCKS_PORT" "udp:$SHADOWSOCKS_PORT"); fi
+ui_step "Verificando disponibilidad de puertos"
 
+# Resource and port checks are read-only and independent. Run them concurrently;
+# package-manager and service mutations remain serialized in later installer phases.
+TASK_LOG_DIR="$(mktemp -d "${SD_LOG_FILE}.tasks.XXXXXX")" || fail "installer_task_log_directory_failed" 2
+sd_task_init "$TASK_LOG_DIR" 2 || fail "installer_task_runner_init_failed" 2
+sd_task_add resource_preflight 2 - - sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE" || fail "resource_preflight_task_declaration_failed" 2
+sd_task_add port_preflight 2 - - sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}" || fail "port_preflight_task_declaration_failed" 2
+TASK_RUNNER_EVENTS_FILE="$TASK_LOG_DIR/events.log"
+if sd_task_run_all >"$TASK_RUNNER_EVENTS_FILE"; then
+  :
+else
+  :
+fi
+cat "$TASK_RUNNER_EVENTS_FILE" >>"$SD_LOG_FILE"
+RESOURCE_OUTPUT="$(cat "${SD_TASK_LOG[resource_preflight]}")"
+PORT_OUTPUT="$(cat "${SD_TASK_LOG[port_preflight]}")"
+if [[ "${SD_TASK_STATE[resource_preflight]}" != "succeeded" ]]; then
+  printf '%s\n' "$RESOURCE_OUTPUT" >&2
+  fail "host_resource_preflight_failed" 2
+fi
+# Parsear salida de check-resources.sh y mostrarla como tabla visual con estados.
+while IFS='=' read -r k v; do
+  case "$k" in
+    total_memory_mb|required_total_memory_mb|total_memory_ok|available_memory_mb|required_available_memory_mb|available_memory_ok|cpu_count|required_cpu|cpu_ok|root_available_disk_mb|required_disk_mb|disk_ok|status)
+      printf -v "$k" '%s' "$v" ;;
+  esac
+done <<<"$RESOURCE_OUTPUT"
 # check-ports.sh devuelve status=port_conflict y lista los puertos ocupados;
 # si hay conflicto, pedimos al usuario qué hacer (auto-puerto / aceptar / abortar).
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || {
+if [[ "${SD_TASK_STATE[port_preflight]}" != "succeeded" ]]; then
   if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
     fail "required_port_conflict_or_inventory_error" 2
   fi
@@ -663,7 +659,9 @@ for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
             /usr/local/libexec/socksdeck-proxyctl-server.py \
             /usr/local/libexec/socksdeck-protocolctl-server.py \
             /usr/local/sbin/socksdeck-update \
-            /usr/local/sbin/socksdeck-adm; do
+            /usr/local/sbin/socksdeck-adm \
+            /usr/local/sbin/socksdeck-ssh-menu \
+            /etc/profile.d/socksdeck-adm.sh; do
   [[ ! -e "$path" ]] || fail "preexisting_proxy_engine_path_refusing_to_modify_it:$path" 4
 done
 
@@ -700,14 +698,32 @@ ui_ok "Licencia ADM activada para $ADM_IP"
 
 ui_step "Actualizando repositorios APT"
 sd_run_timed "$(sd_t step_apt_update)" apt-get update
-# Toolchain completo: utilidades de red/diagnóstico, compilación y base de datos.
-# No se instalan ni caddy ni 3proxy aquí: el preflight rechaza paquetes preexistentes.
-sd_run_timed "$(sd_t step_deps_core)" apt-get install -y \
-  ca-certificates curl wget gnupg openssl jq unzip qrencode dnsutils iproute2 lsof cron bash-completion sudo
-sd_run_timed "$(sd_t step_deps_build)" apt-get install -y \
-  build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv
-sd_run_timed "$(sd_t step_deps_db)" apt-get install -y postgresql postgresql-client
-ui_step "Instalando dependencias base (PostgreSQL, curl, openssl)"
+# Package provisioning is a declarative task graph. Every package mutation
+# shares the "apt" resource lock: the graph exposes independent phases and
+# per-phase logs without allowing concurrent dpkg/apt transactions.
+# Caddy and 3proxy remain later, separate service modules with their own
+# repository/signature/version checks.
+ui_step "Instalando dependencias base mediante el orquestador"
+APT_TASK_LOG_DIR="$TEMP_DIR/apt-tasks"
+sd_task_init "$APT_TASK_LOG_DIR" 3 || fail "apt_task_runner_init_failed" 3
+sd_task_add deps_core 3 - apt apt-get install -y \
+  ca-certificates curl wget gnupg openssl jq unzip qrencode dnsutils iproute2 lsof cron bash-completion sudo || fail "apt_core_task_declaration_failed" 3
+sd_task_add deps_build 2 deps_core apt apt-get install -y \
+  build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv || fail "apt_build_task_declaration_failed" 3
+sd_task_add deps_postgresql 4 deps_build apt apt-get install -y postgresql postgresql-client || fail "apt_postgresql_task_declaration_failed" 3
+APT_TASK_EVENTS_FILE="$APT_TASK_LOG_DIR/events.log"
+if ! sd_task_run_all >"$APT_TASK_EVENTS_FILE"; then
+  cat "$APT_TASK_EVENTS_FILE" >&2
+  for apt_task in "${SD_TASK_IDS[@]}"; do
+    if [[ "${SD_TASK_STATE[$apt_task]}" != "succeeded" ]]; then
+      printf '\n--- APT task %s (%s) ---\n' "$apt_task" "${SD_TASK_STATE[$apt_task]}" >&2
+      cat "${SD_TASK_LOG[$apt_task]}" >&2 || true
+    fi
+  done
+  fail "apt_dependency_provisioning_failed" 3
+fi
+cat "$APT_TASK_EVENTS_FILE" >>"$SD_LOG_FILE"
+sd_task_print_summary
 ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
 [[ "$DB_PASSWORD" =~ ^[a-f0-9]{64}$ ]] || fail database_secret_generation_failed 3

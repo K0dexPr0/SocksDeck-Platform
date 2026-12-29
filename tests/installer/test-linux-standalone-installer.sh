@@ -10,6 +10,10 @@ ALLOWLIST="$ROOT/deploy/privileged/managed-services.allowlist.example"
 # Syntax and CLI contract.
 bash -n "$INSTALL"
 bash -n "$STANDALONE"
+if grep -Fq 'eval' "$STANDALONE"; then
+  echo "Standalone installer must not evaluate parsed preflight output." >&2
+  exit 1
+fi
 bash "$INSTALL" --help >/dev/null
 
 if bash "$INSTALL" --dry-run >/dev/null 2>&1; then
@@ -94,6 +98,21 @@ grep -Fq 'warning=continuing_without_hardware_minimums_per_user_request' "$RESOU
 grep -Fq 'warning=low_resources_may_cause_oom_slow_startup_or_insufficient_disk' "$RESOURCES"
 grep -Fq 'exit 0' "$RESOURCES"
 
+# Keep scheduler state in the installer shell; command substitution would hide worker states.
+grep -Fq 'if sd_task_run_all >"$TASK_RUNNER_EVENTS_FILE"' "$STANDALONE"
+grep -Fq 'if ! sd_task_run_all >"$APT_TASK_EVENTS_FILE"' "$STANDALONE"
+if grep -Fq '="$(sd_task_run_all)"' "$STANDALONE"; then
+  echo "Installer must not run the task scheduler in command substitution." >&2
+  exit 1
+fi
+
+# Package provisioning is declared as an ordered DAG; APT mutations share one lock.
+grep -Fq 'sd_task_add deps_core 3 - apt apt-get install -y' "$STANDALONE"
+grep -Fq 'sd_task_add deps_build 2 deps_core apt apt-get install -y' "$STANDALONE"
+grep -Fq 'sd_task_add deps_postgresql 4 deps_build apt apt-get install -y' "$STANDALONE"
+grep -Fq 'apt_dependency_provisioning_failed' "$STANDALONE"
+grep -Fq 'APT_TASK_LOG_DIR="$TEMP_DIR/apt-tasks"' "$STANDALONE"
+
 # Installation safety, migrations and service boundaries.
 grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$STANDALONE"
 grep -Fq 'systemctl show --no-pager --property=LoadState' "$STANDALONE"
@@ -136,5 +155,7 @@ grep -Fq 'socksdeck-ssh-login.sh" /etc/profile.d/socksdeck-adm.sh' "$STANDALONE"
 grep -Fq 'socksdeck-ssh-menu disable' "$SSH_MENU"
 grep -Fq 'socksdeck-ssh-menu enable' "$SSH_MENU"
 grep -Fq 'socksdeck-ssh-menu status' "$SSH_MENU"
+grep -Fq '/usr/local/sbin/socksdeck-ssh-menu' "$STANDALONE"
+grep -Fq '/etc/profile.d/socksdeck-adm.sh' "$STANDALONE"
 
 echo "Linux standalone installer dry-run contract tests passed."
