@@ -98,6 +98,13 @@ grep -Fq 'warning=continuing_without_hardware_minimums_per_user_request' "$RESOU
 grep -Fq 'warning=low_resources_may_cause_oom_slow_startup_or_insufficient_disk' "$RESOURCES"
 grep -Fq 'exit 0' "$RESOURCES"
 
+# Package provisioning is declared as an ordered DAG; APT mutations share one lock.
+grep -Fq 'sd_task_add deps_core 3 - apt apt-get install -y' "$STANDALONE"
+grep -Fq 'sd_task_add deps_build 2 deps_core apt apt-get install -y' "$STANDALONE"
+grep -Fq 'sd_task_add deps_postgresql 4 deps_build apt apt-get install -y' "$STANDALONE"
+grep -Fq 'apt_dependency_provisioning_failed' "$STANDALONE"
+grep -Fq 'APT_TASK_LOG_DIR="$TEMP_DIR/apt-tasks"' "$STANDALONE"
+
 # Installation safety, migrations and service boundaries.
 grep -Fq 'existing_postgresql_packages_detected_refusing_to_reconfigure_them' "$STANDALONE"
 grep -Fq 'systemctl show --no-pager --property=LoadState' "$STANDALONE"
