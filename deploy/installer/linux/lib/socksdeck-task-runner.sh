@@ -70,7 +70,12 @@ sd_task_emit_progress() {
 sd_task_start() {
   local id="$1" var="SD_TASK_ARGV_$1" logfile="${SD_TASK_LOG[$1]}" rcfile="${SD_TASK_RCFILE[$1]}"
   local -n argv="$var"
-  ( local rc=0; if "${argv[@]}" >"$logfile" 2>&1; then rc=0; else rc=$?; fi; printf '%s\n' "$rc" >"$rcfile"; exit "$rc" ) &
+  (
+    _sd_task_rc=0
+    trap 'printf "%s\\n" "$_sd_task_rc" >"$rcfile"' EXIT
+    if "${argv[@]}" >"$logfile" 2>&1; then _sd_task_rc=0; else _sd_task_rc=$?; fi
+    exit "$_sd_task_rc"
+  ) &
   SD_TASK_PID["$id"]=$!; SD_TASK_STATE["$id"]="running"
   printf 'event=task_started id=%s pid=%s resource=%s\n' "$id" "${SD_TASK_PID[$id]}" "${SD_TASK_RESOURCE[$id]}"
 }
