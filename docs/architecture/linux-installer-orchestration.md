@@ -61,8 +61,14 @@ declare true dependencies and shared-resource constraints.
 
 ## Integration boundary
 
-This library is not yet wired into `install-standalone.sh`. The installer
-currently has sequential steps with shared APT, PostgreSQL, Caddy and systemd
-state. The next stage must map these dependencies, identify safe parallel
-groups, and keep package-manager operations serialized before migrating any
-production installation path to the scheduler.
+The initial integration runs `check-resources.sh` and `check-ports.sh`
+concurrently because both are read-only and independent. Their original
+failure semantics are preserved: insufficient host resources still stop the
+install or request confirmation according to mode, and port conflicts still
+follow the existing non-interactive/interactive policy.
+
+The PostgreSQL, Caddy, proxy-engine, migration and systemd mutation phases
+remain sequential. The next stage must map their dependencies and shared
+resources, keep package-manager operations serialized, and only then migrate
+additional phases to the scheduler. No production VPS has been modified by
+this code change.
