@@ -122,7 +122,7 @@ sd_task_finish_ready() {
     for id in "${SD_TASK_IDS[@]}"; do
       [[ "${SD_TASK_STATE[$id]}" == running ]] && running_pids+=("${SD_TASK_PID[$id]}")
     done
-    wait -n "${running_pids[@]}" 2>/dev/null || true
+    # Bash 4.3 supports wait -n without an explicit PID list. Keep the\n    # advertised minimum version compatible; reap any child, then inspect\n    # every worker PID to identify which task actually finished.\n    wait -n 2>/dev/null || true
     for id in "${SD_TASK_IDS[@]}"; do
       [[ "${SD_TASK_STATE[$id]}" == running ]] || continue
       pid="${SD_TASK_PID[$id]}"
