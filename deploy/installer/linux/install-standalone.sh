@@ -554,38 +554,12 @@ if [[ "${SD_TASK_STATE[resource_preflight]}" != "succeeded" ]]; then
   fail "host_resource_preflight_failed" 2
 fi
 # Parsear salida de check-resources.sh y mostrarla como tabla visual con estados.
-eval "$(printf '%s\n' "$RESOURCE_OUTPUT" | while IFS='=' read -r k v; do
+while IFS='=' read -r k v; do
   case "$k" in
     total_memory_mb|required_total_memory_mb|total_memory_ok|available_memory_mb|required_available_memory_mb|available_memory_ok|cpu_count|required_cpu|cpu_ok|root_available_disk_mb|required_disk_mb|disk_ok|status)
-      printf '%s=%q\n' "$k" "$v" ;;
+      printf -v "$k" '%s' "$v" ;;
   esac
-done)"
-ui_res_row() {
-  if declare -F sdu_row >/dev/null 2>&1; then
-    sdu_row "$@"
-  else
-    printf '  %-24s : %s\n' "$1" "$2"
-  fi
-}
-printf '  %s\n' "$(sd_t step_resources)"
-printf '  %s%s%s\n' "${SDU_CYAN:-}" "========================================  ${SDU_RESET:-}" 2>/dev/null || true
-ui_res_row "CPU" "$cpu_count / $required_cpu requerido" "$cpu_ok"
-ui_res_row "RAM total" "$total_memory_mb MB / $required_total_memory_mb MB" "$total_memory_ok"
-ui_res_row "RAM disponible" "$available_memory_mb MB / $required_available_memory_mb MB" "$available_memory_ok"
-ui_res_row "Discos raíz" "$root_available_disk_mb MB / $required_disk_mb MB" "$disk_ok"
-if [[ "${status:-}" != "resource_recommendations_met" ]]; then
-  if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
-    fail "host_resource_preflight_failed_low" 5
-  fi
-  if [[ "$NON_INTERACTIVE" -eq 0 ]]; then
-    ui_warn "$(sd_t resource_warning)"
-    if ! ui_confirm "$(sd_t resource_continue_prompt)" "no"; then
-      fail "host_resource_preflight_failed_low" 5
-    fi
-  fi
-fi
-ui_ok "Recursos del host verificados"
-
+done <<<"$RESOURCE_OUTPUT"
 # check-ports.sh devuelve status=port_conflict y lista los puertos ocupados;
 # si hay conflicto, pedimos al usuario qué hacer (auto-puerto / aceptar / abortar).
 if [[ "${SD_TASK_STATE[port_preflight]}" != "succeeded" ]]; then
