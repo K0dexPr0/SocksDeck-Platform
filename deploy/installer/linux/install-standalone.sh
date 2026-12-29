@@ -507,7 +507,7 @@ for required in   "$ROOT_DIR/database/provisioning/001_create_roles.example.sql"
   "$ROOT_DIR/database/migrations/007_stage_1k_agent_enrollment.sql" \
   "$ROOT_DIR/database/migrations/008_stage_1l_signed_agent_heartbeat.sql" \
   "$ROOT_DIR/database/migrations/009_stage_1w_node_telemetry.sql"   "$ROOT_DIR/database/migrations/010_stage_2a_local_auth_bootstrap.sql"   "$ROOT_DIR/database/migrations/011_stage_2b_host_service_management.sql" "$ROOT_DIR/database/migrations/012_stage_2c_3proxy_socks_http.sql" "$ROOT_DIR/database/migrations/013_stage_2d_protocol_clients.sql" "$ROOT_DIR/database/migrations/014_stage_2e_agent_commands.sql" "$ROOT_DIR/database/migrations/015_stage_2e_security_definer_search_path.sql" \
-   "$ROOT_DIR/database/migrations/016_stage_3_unified_dashboard.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-i18n.sh"; do
+   "$ROOT_DIR/database/migrations/016_stage_3_unified_dashboard.sql" "$ROOT_DIR/deploy/privileged/socksdeck-protocolctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-protocolctl@.service.example" "$ROOT_DIR/deploy/installer/linux/install-protocol-engines.sh" "$ROOT_DIR/deploy/systemd/socksdeck-xray.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-sing-box.service.example" "$ROOT_DIR/deploy/privileged/socksdeck-proxyctl-server.py" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl.socket" "$ROOT_DIR/deploy/systemd/socksdeck-proxyctl@.service.example" "$ROOT_DIR/deploy/systemd/socksdeck-3proxy.service.example"   "$ROOT_DIR/deploy/privileged/socksdeck-hostctl-server.py"   "$ROOT_DIR/deploy/privileged/managed-services.allowlist.example"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl.socket"   "$ROOT_DIR/deploy/systemd/socksdeck-hostctl@.service.example"   "$ROOT_DIR/deploy/installer/linux/install-control-plane.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-update.sh" "$ROOT_DIR/deploy/installer/linux/socksdeck-adm-menu.sh" "$ROOT_DIR/deploy/systemd/socksdeck-api.service.example" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-i18n.sh" "$ROOT_DIR/deploy/installer/linux/lib/socksdeck-ui.sh"; do
   [[ -f "$required" ]] || fail "release_bundle_incomplete:$required" 2
 done
 
@@ -533,12 +533,19 @@ eval "$(printf '%s\n' "$RESOURCE_OUTPUT" | while IFS='=' read -r k v; do
       printf '%s=%q\n' "$k" "$v" ;;
   esac
 done)"
+ui_res_row() {
+  if declare -F sdu_row >/dev/null 2>&1; then
+    sdu_row "$@"
+  else
+    printf '  %-24s : %s\n' "$1" "$2"
+  fi
+}
 printf '  %s\n' "$(sd_t step_resources)"
 printf '  %s%s%s\n' "${SDU_CYAN:-}" "========================================  ${SDU_RESET:-}" 2>/dev/null || true
-sdu_row "CPU" "$cpu_count / $required_cpu requerido" "$cpu_ok"
-sdu_row "RAM total" "$total_memory_mb MB / $required_total_memory_mb MB" "$total_memory_ok"
-sdu_row "RAM disponible" "$available_memory_mb MB / $required_available_memory_mb MB" "$available_memory_ok"
-sdu_row "Discos raíz" "$root_available_disk_mb MB / $required_disk_mb MB" "$disk_ok"
+ui_res_row "CPU" "$cpu_count / $required_cpu requerido" "$cpu_ok"
+ui_res_row "RAM total" "$total_memory_mb MB / $required_total_memory_mb MB" "$total_memory_ok"
+ui_res_row "RAM disponible" "$available_memory_mb MB / $required_available_memory_mb MB" "$available_memory_ok"
+ui_res_row "Discos raíz" "$root_available_disk_mb MB / $required_disk_mb MB" "$disk_ok"
 if [[ "${status:-}" != "resource_recommendations_met" ]]; then
   if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
     fail "host_resource_preflight_failed_low" 5
