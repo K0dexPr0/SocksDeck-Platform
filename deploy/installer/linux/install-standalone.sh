@@ -545,7 +545,7 @@ TASK_LOG_DIR="${SD_LOG_FILE}.tasks.$"
 sd_task_init "$TASK_LOG_DIR" 2 || fail "installer_task_runner_init_failed" 2
 sd_task_add resource_preflight 2 - - sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE" || fail "resource_preflight_task_declaration_failed" 2
 sd_task_add port_preflight 2 - - sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}" || fail "port_preflight_task_declaration_failed" 2
-if TASK_RUNNER_OUTPUT="$(sd_task_run_all)"; then TASK_RUNNER_STATUS=0; else TASK_RUNNER_STATUS=$?; fi
+TASK_RUNNER_OUTPUT="$(sd_task_run_all)" || true
 printf '%s\n' "$TASK_RUNNER_OUTPUT" >>"$SD_LOG_FILE"
 RESOURCE_OUTPUT="$(cat "${SD_TASK_LOG[resource_preflight]}")"
 PORT_OUTPUT="$(cat "${SD_TASK_LOG[port_preflight]}")"
