@@ -8,7 +8,7 @@ CONFIG="/etc/socksdeck"
 STATE="/var/lib/socksdeck-updater"
 BACKUPS="/var/backups/socksdeck"
 SERVICE="socksdeck-api.service"
-PINNED_RELEASE_PUBLIC_KEY_SHA256="__PIN_RELEASE_KEY_SHA256__"
+PINNED_RELEASE_PUBLIC_KEY_SHA256="bb80d4434c3cc732455e33c82652d8a626a6fc76ded12d293a12f48958a10124"
 TMP=""
 NEW=""
 log(){ printf '[SocksDeck updater] %s\n' "$*"; }
@@ -25,7 +25,7 @@ cleanup(){
     if [[ -e "$PREFIX" || -L "$PREFIX" ]]; then
       systemctl stop "$SERVICE" >/dev/null 2>&1
       if [[ -n "${BACKUP:-}" && -d "$BACKUP" && ! -e "$BACKUP/control-plane-interrupted" ]]; then
-        mv "$PREFIX" "$BACKUP/control-plane-interrupted" || log "ERROR CRÍTICO: no se pudo preservar el candidato fallido en $BACKUP."
+        mv "$PREFIX" "$BACKUP/control-plane-interrupted" || log "ERROR CR??TICO: no se pudo preservar el candidato fallido en $BACKUP."
       else
         # Startup recovery can fail before a per-update backup exists. Preserve
         # the candidate separately; never delete it merely because BACKUP is unset.
@@ -33,15 +33,15 @@ cleanup(){
           chown root:root "$RECOVERY_CANDIDATE" &&
           chmod 0700 "$RECOVERY_CANDIDATE" &&
           mv "$PREFIX" "$RECOVERY_CANDIDATE/control-plane-interrupted" ||
-          log "ERROR CRÍTICO: no se pudo preservar el candidato fallido; inspecciona $PREFIX y $BACKUPS."
+          log "ERROR CR??TICO: no se pudo preservar el candidato fallido; inspecciona $PREFIX y $BACKUPS."
       fi
     fi
     if mv "$OLD" "$PREFIX"; then
       OLD=""
       systemctl daemon-reload >/dev/null 2>&1
-      systemctl start "$SERVICE" >/dev/null 2>&1 || log "ATENCIÓN: se restauró el directorio anterior, pero el servicio no pudo arrancar."
+      systemctl start "$SERVICE" >/dev/null 2>&1 || log "ATENCI??N: se restaur?? el directorio anterior, pero el servicio no pudo arrancar."
     else
-      log "ERROR CRÍTICO: no se pudo restaurar $OLD. No elimines el respaldo $BACKUP."
+      log "ERROR CR??TICO: no se pudo restaurar $OLD. No elimines el respaldo $BACKUP."
     fi
   fi
   [[ -z "$TMP" || ! -d "$TMP" ]] || rm -rf "$TMP"
@@ -53,35 +53,35 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 [[ "$EUID" -eq 0 ]] || fail "Ejecuta como root: sudo socksdeck-update"
-[[ "$PINNED_RELEASE_PUBLIC_KEY_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "La clave pública Ed25519 de releases aún no está fijada en este updater; actualización bloqueada por seguridad."
+[[ "$PINNED_RELEASE_PUBLIC_KEY_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "La clave p??blica Ed25519 de releases a??n no est?? fijada en este updater; actualizaci??n bloqueada por seguridad."
 for cmd in curl python3 sha256sum tar systemctl flock runuser pg_lsclusters pg_dump psql openssl; do command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"; done
 mkdir -p "$STATE" "$BACKUPS"
 chmod 0700 "$STATE" "$BACKUPS"
 exec 9>"$STATE/update.lock"
-flock -n 9 || fail "Ya hay otra actualización en curso."
+flock -n 9 || fail "Ya hay otra actualizaci??n en curso."
 
 # Recover an interrupted directory swap before requiring the active app path.
 shopt -s nullglob
 STALE_OLD=( "$PREFIX".old.* )
 shopt -u nullglob
 if ((${#STALE_OLD[@]} > 1)); then
-  fail "Se encontraron varios directorios rollback antiguos; se requiere recuperación manual: ${STALE_OLD[*]}"
+  fail "Se encontraron varios directorios rollback antiguos; se requiere recuperaci??n manual: ${STALE_OLD[*]}"
 elif ((${#STALE_OLD[@]} == 1)); then
   STALE_OLD_PATH="${STALE_OLD[0]}"
-  [[ -x "$STALE_OLD_PATH/SocksDeck.Api" && -d "$STALE_OLD_PATH/wwwroot" ]] || fail "El directorio rollback interrumpido no parece una instalación válida: $STALE_OLD_PATH"
+  [[ -x "$STALE_OLD_PATH/SocksDeck.Api" && -d "$STALE_OLD_PATH/wwwroot" ]] || fail "El directorio rollback interrumpido no parece una instalaci??n v??lida: $STALE_OLD_PATH"
   RECOVERY_DIR="$(mktemp -d "$BACKUPS/interrupted.XXXXXX")"
   chown root:root "$RECOVERY_DIR"
   chmod 0700 "$RECOVERY_DIR"
   if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
     OLD="$STALE_OLD_PATH"
-    mv "$OLD" "$PREFIX" || fail "No se pudo restaurar la instalación previa desde $STALE_OLD_PATH."
+    mv "$OLD" "$PREFIX" || fail "No se pudo restaurar la instalaci??n previa desde $STALE_OLD_PATH."
     OLD=""
     systemctl daemon-reload
-    systemctl start "$SERVICE" || fail "Se restauró el directorio previo, pero el servicio no pudo arrancar."
-    log "Se recuperó la instalación previa tras detectar una interrupción del cambio de directorio."
+    systemctl start "$SERVICE" || fail "Se restaur?? el directorio previo, pero el servicio no pudo arrancar."
+    log "Se recuper?? la instalaci??n previa tras detectar una interrupci??n del cambio de directorio."
   elif curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then
     mv "$STALE_OLD_PATH" "$RECOVERY_DIR/previous-control-plane"
-    log "Se detectó una instalación activa y saludable; el directorio anterior quedó preservado en $RECOVERY_DIR."
+    log "Se detect?? una instalaci??n activa y saludable; el directorio anterior qued?? preservado en $RECOVERY_DIR."
   else
     systemctl stop "$SERVICE" || true
     mv "$PREFIX" "$RECOVERY_DIR/failed-control-plane" || fail "No se pudo preservar el directorio activo no saludable."
@@ -89,16 +89,16 @@ elif ((${#STALE_OLD[@]} == 1)); then
     mv "$OLD" "$PREFIX" || fail "No se pudo restaurar el directorio previo desde $STALE_OLD_PATH."
     OLD=""
     systemctl daemon-reload
-    systemctl start "$SERVICE" || fail "Se restauró el directorio previo, pero el servicio no pudo arrancar."
-    log "Se restauró la versión previa porque la instalación activa no superó /health/ready."
+    systemctl start "$SERVICE" || fail "Se restaur?? el directorio previo, pero el servicio no pudo arrancar."
+    log "Se restaur?? la versi??n previa porque la instalaci??n activa no super?? /health/ready."
   fi
 fi
 
-[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
-systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no está activo; revisa el servicio antes de actualizar."
+[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detect?? una instalaci??n v??lida en $PREFIX."
+systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no est?? activo; revisa el servicio antes de actualizar."
 TMP="$(mktemp -d /var/tmp/socksdeck-update.XXXXXX)"
 chmod 0700 "$TMP"
-log "Consultando la última versión estable publicada en GitHub..."
+log "Consultando la ??ltima versi??n estable publicada en GitHub..."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
   -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
   "$API/releases/latest" -o "$TMP/release.json" || fail "No se pudo consultar GitHub Releases."
@@ -106,9 +106,9 @@ python3 - "$TMP/release.json" "$TMP/release.env" <<'PY'
 import json,sys,re,platform
 from urllib.parse import urlparse
 r=json.load(open(sys.argv[1],encoding="utf-8"))
-if r.get("draft") or r.get("prerelease"): raise SystemExit("La versión más reciente no es estable.")
+if r.get("draft") or r.get("prerelease"): raise SystemExit("La versi??n m??s reciente no es estable.")
 tag=r.get("tag_name","")
-if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?",tag): raise SystemExit("Etiqueta de versión inválida.")
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?",tag): raise SystemExit("Etiqueta de versi??n inv??lida.")
 machine=platform.machine().lower()
 if machine in ("aarch64","arm64"): rid="linux-arm64"
 elif machine in ("x86_64","amd64"): rid="linux-x64"
@@ -134,18 +134,18 @@ with open(sys.argv[2],"w",encoding="utf-8") as f:
 PY
 source "$TMP/release.env"
 CURRENT="$(cat "$STATE/current-version" 2>/dev/null || printf 'unknown')"
-[[ "$CURRENT" != "$TAG" ]] || { log "Ya está instalada la versión $TAG."; exit 0; }
+[[ "$CURRENT" != "$TAG" ]] || { log "Ya est?? instalada la versi??n $TAG."; exit 0; }
 log "Descargando $TAG ($ASSET)..."
 curl --fail --silent --show-error --location --retry 3 --max-filesize 1073741824 "$URL" -o "$TMP/$ASSET" || fail "Descarga del paquete fallida."
 curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$SUMS" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
 curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$SIGNATURE" -o "$TMP/SHA256SUMS.txt.sig" || fail "No se pudo descargar la firma Ed25519."
-curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$PUBLIC_KEY" -o "$TMP/SocksDeck-Release-Public-Key.pub" || fail "No se pudo descargar la clave pública Ed25519."
-[[ -s "$TMP/SHA256SUMS.txt" && -s "$TMP/SHA256SUMS.txt.sig" && -s "$TMP/SocksDeck-Release-Public-Key.pub" ]] || fail "Faltan el manifiesto, la firma o la clave pública."
+curl --fail --silent --show-error --location --retry 3 --max-filesize 16384 "$PUBLIC_KEY" -o "$TMP/SocksDeck-Release-Public-Key.pub" || fail "No se pudo descargar la clave p??blica Ed25519."
+[[ -s "$TMP/SHA256SUMS.txt" && -s "$TMP/SHA256SUMS.txt.sig" && -s "$TMP/SocksDeck-Release-Public-Key.pub" ]] || fail "Faltan el manifiesto, la firma o la clave p??blica."
 ACTUAL_KEY_SHA256="$(sha256sum "$TMP/SocksDeck-Release-Public-Key.pub" | awk '{print $1}')"
-[[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || fail "La huella de la clave pública de release no coincide con la clave fijada."
-openssl pkeyutl -verify -rawin -pubin -inkey "$TMP/SocksDeck-Release-Public-Key.pub" -in "$TMP/SHA256SUMS.txt" -sigfile "$TMP/SHA256SUMS.txt.sig" >/dev/null 2>&1 || fail "La firma Ed25519 del manifiesto no es válida; actualización cancelada."
+[[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || fail "La huella de la clave p??blica de release no coincide con la clave fijada."
+openssl pkeyutl -verify -rawin -pubin -inkey "$TMP/SocksDeck-Release-Public-Key.pub" -in "$TMP/SHA256SUMS.txt" -sigfile "$TMP/SHA256SUMS.txt.sig" >/dev/null 2>&1 || fail "La firma Ed25519 del manifiesto no es v??lida; actualizaci??n cancelada."
 EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
-[[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
+[[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 v??lido para $ASSET."
 printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum del paquete no coincide."
 # Validate the complete archive before extraction. Never let tar create links,
 # special files, duplicate paths, traversal paths or unbounded expansion.
@@ -187,7 +187,7 @@ mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
 [[ -x "$TMP/payload/SocksDeck.Api" && -d "$TMP/payload/wwwroot" ]] || fail "El paquete descargado no contiene API/panel."
 [[ -d "$TMP/payload/database/migrations" ]] || fail "El paquete no incluye migraciones."
-[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" && -f "$TMP/payload/deploy/installer/linux/lib/socksdeck-i18n.sh" ]] || fail "El paquete no incluye los componentes de actualización del ADM."
+[[ -f "$TMP/payload/deploy/installer/linux/socksdeck-update.sh" && -f "$TMP/payload/deploy/installer/linux/socksdeck-adm-menu.sh" && -f "$TMP/payload/deploy/installer/linux/lib/socksdeck-i18n.sh" ]] || fail "El paquete no incluye los componentes de actualizaci??n del ADM."
 # Keep local secrets, database, Data Protection keys, Caddy and proxy configuration untouched.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 # mktemp guarantees a unique backup directory even if two updates start
@@ -198,12 +198,12 @@ chmod 0700 "$BACKUP"
 cp -a "$PREFIX" "$BACKUP/control-plane"
 cp -a "$STATE/current-version" "$BACKUP/" 2>/dev/null || true
 log "Respaldando PostgreSQL antes de comprobar migraciones..."
-command -v pg_lsclusters >/dev/null || fail "No se encontró pg_lsclusters; no se tocará la base de datos."
-command -v pg_dump >/dev/null || fail "No se encontró pg_dump; no se tocará la base de datos."
+command -v pg_lsclusters >/dev/null || fail "No se encontr?? pg_lsclusters; no se tocar?? la base de datos."
+command -v pg_dump >/dev/null || fail "No se encontr?? pg_dump; no se tocar?? la base de datos."
 # Resolve the exact PostgreSQL endpoint used by the installed API. Never guess
 # by selecting the first online cluster when the host has multiple clusters.
 ENV_FILE="$CONFIG/control-plane.env"
-[[ -r "$ENV_FILE" ]] || fail "No se puede leer la configuración local $ENV_FILE."
+[[ -r "$ENV_FILE" ]] || fail "No se puede leer la configuraci??n local $ENV_FILE."
 read -r DB_HOST DB_PORT DB_NAME < <(python3 - "$ENV_FILE" <<'PY'
 import sys
 values=[]
@@ -219,26 +219,26 @@ for line in open(sys.argv[1], encoding="utf-8"):
                 parts[key.strip().lower()]=value.strip()
         values.append(parts)
 if len(values)!=1:
-    raise SystemExit("La configuración debe contener exactamente una connection string.")
+    raise SystemExit("La configuraci??n debe contener exactamente una connection string.")
 cfg=values[0]
 host=cfg.get("host","")
 database=cfg.get("database","")
 port=cfg.get("port","")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
-    raise SystemExit("Puerto PostgreSQL inválido en la configuración.")
+    raise SystemExit("Puerto PostgreSQL inv??lido en la configuraci??n.")
 print(host, port, database)
 PY
-) || fail "No se pudo interpretar la conexión PostgreSQL configurada."
-[[ "$DB_HOST" == "127.0.0.1" && "$DB_NAME" == "socksdeck" ]] || fail "La configuración no apunta a la base local socksdeck esperada; actualización cancelada."
-[[ "$DB_PORT" =~ ^[0-9]{1,5}$ ]] || fail "Puerto PostgreSQL inválido."
+) || fail "No se pudo interpretar la conexi??n PostgreSQL configurada."
+[[ "$DB_HOST" == "127.0.0.1" && "$DB_NAME" == "socksdeck" ]] || fail "La configuraci??n no apunta a la base local socksdeck esperada; actualizaci??n cancelada."
+[[ "$DB_PORT" =~ ^[0-9]{1,5}$ ]] || fail "Puerto PostgreSQL inv??lido."
 if ! read -r PG_VERSION PG_CLUSTER PG_PORT PG_STATUS PG_DATA < <(pg_lsclusters --no-header | awk -v port="$DB_PORT" '$3 == port && $4 == "online" { row=$1 " " $2 " " $3 " " $4 " " $6; count++ } END { if (count == 1) print row; else exit 1 }'); then
-  fail "No se encontró exactamente un clúster PostgreSQL online en el puerto configurado $DB_PORT."
+  fail "No se encontr?? exactamente un cl??ster PostgreSQL online en el puerto configurado $DB_PORT."
 fi
-[[ -n "${PG_PORT:-}" && "$PG_PORT" == "$DB_PORT" && "${PG_STATUS:-}" == "online" ]] || fail "El clúster PostgreSQL configurado no está online."
-runuser -u postgres -- pg_dump -p "$PG_PORT" -Fc socksdeck > "$BACKUP/socksdeck-before-update.dump" || fail "Falló el respaldo de PostgreSQL."
+[[ -n "${PG_PORT:-}" && "$PG_PORT" == "$DB_PORT" && "${PG_STATUS:-}" == "online" ]] || fail "El cl??ster PostgreSQL configurado no est?? online."
+runuser -u postgres -- pg_dump -p "$PG_PORT" -Fc socksdeck > "$BACKUP/socksdeck-before-update.dump" || fail "Fall?? el respaldo de PostgreSQL."
 chmod 0600 "$BACKUP/socksdeck-before-update.dump"
 SCHEMA_VERSION="$(cat "$STATE/schema-version" 2>/dev/null || printf '013')"
-[[ "$SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "Versión de esquema local inválida."
+[[ "$SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "Versi??n de esquema local inv??lida."
 # Inventory and validate the complete migration chain before changing PostgreSQL.
 mapfile -t MIGRATIONS < <(find "$TMP/payload/database/migrations" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | sort)
 (("${#MIGRATIONS[@]}" > 0)) || fail "El paquete no contiene migraciones SQL."
@@ -246,15 +246,15 @@ EXPECTED_NEXT=$((10#$SCHEMA_VERSION + 1))
 CURRENT_MIGRATION_PRESENT=0
 for migration in "${MIGRATIONS[@]}"; do
   number="${migration%%_*}"
-  [[ "$number" =~ ^[0-9]{3}$ ]] || fail "Nombre de migración inválido: $migration"
-  (( 10#$number > 0 )) || fail "Número de migración inválido: $migration"
+  [[ "$number" =~ ^[0-9]{3}$ ]] || fail "Nombre de migraci??n inv??lido: $migration"
+  (( 10#$number > 0 )) || fail "N??mero de migraci??n inv??lido: $migration"
   (( 10#$number == 10#$SCHEMA_VERSION )) && CURRENT_MIGRATION_PRESENT=1
   if (( 10#$number > 10#$SCHEMA_VERSION )); then
-    (( 10#$number == EXPECTED_NEXT )) || fail "Cadena de migraciones incompleta: se esperaba $(printf '%03d' "$EXPECTED_NEXT") y se encontró $number. PostgreSQL no ha sido modificado."
+    (( 10#$number == EXPECTED_NEXT )) || fail "Cadena de migraciones incompleta: se esperaba $(printf '%03d' "$EXPECTED_NEXT") y se encontr?? $number. PostgreSQL no ha sido modificado."
     EXPECTED_NEXT=$((EXPECTED_NEXT + 1))
   fi
 done
-(( CURRENT_MIGRATION_PRESENT == 1 )) || fail "El paquete no contiene la migración base $SCHEMA_VERSION; se rechaza una actualización con esquema desconocido."
+(( CURRENT_MIGRATION_PRESENT == 1 )) || fail "El paquete no contiene la migraci??n base $SCHEMA_VERSION; se rechaza una actualizaci??n con esquema desconocido."
 
 # Keep a database-side migration ledger in the same transaction as each
 # migration. The local marker is a checkpoint/cache, not the sole authority.
@@ -269,26 +269,26 @@ GRANT SELECT, INSERT ON TABLE public.socksdeck_updater_migrations TO socksdeck_m
 SQL
 DB_LEDGER_STATE="$(runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -Atqc "SELECT COALESCE(MIN(version), '-') || ' ' || COALESCE(MAX(version), '-') || ' ' || COUNT(*)::text FROM public.socksdeck_updater_migrations;")" || fail "No se pudo leer el registro de migraciones de PostgreSQL."
 read -r DB_LEDGER_MIN DB_SCHEMA_VERSION DB_LEDGER_COUNT <<< "$DB_LEDGER_STATE"
-[[ "$DB_LEDGER_COUNT" =~ ^[0-9]+$ ]] || fail "El registro de migraciones de PostgreSQL contiene un contador inválido."
+[[ "$DB_LEDGER_COUNT" =~ ^[0-9]+$ ]] || fail "El registro de migraciones de PostgreSQL contiene un contador inv??lido."
 if [[ "$DB_LEDGER_COUNT" == "0" ]]; then
-  [[ "$DB_LEDGER_MIN" == "-" && "$DB_SCHEMA_VERSION" == "-" ]] || fail "El registro de migraciones vacío tiene metadatos inconsistentes."
+  [[ "$DB_LEDGER_MIN" == "-" && "$DB_SCHEMA_VERSION" == "-" ]] || fail "El registro de migraciones vac??o tiene metadatos inconsistentes."
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 \
     -c "INSERT INTO public.socksdeck_updater_migrations(version) VALUES ('$SCHEMA_VERSION')" || fail "No se pudo inicializar el registro de migraciones con el esquema instalado."
   DB_LEDGER_MIN="$SCHEMA_VERSION"
   DB_SCHEMA_VERSION="$SCHEMA_VERSION"
   DB_LEDGER_COUNT=1
 fi
-[[ "$DB_LEDGER_MIN" =~ ^[0-9]{3}$ && "$DB_SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "El registro de migraciones de PostgreSQL contiene una versión inválida."
-(( 10#$DB_SCHEMA_VERSION - 10#$DB_LEDGER_MIN + 1 == DB_LEDGER_COUNT )) || fail "El registro de migraciones de PostgreSQL contiene saltos; se requiere reconciliación manual."
+[[ "$DB_LEDGER_MIN" =~ ^[0-9]{3}$ && "$DB_SCHEMA_VERSION" =~ ^[0-9]{3}$ ]] || fail "El registro de migraciones de PostgreSQL contiene una versi??n inv??lida."
+(( 10#$DB_SCHEMA_VERSION - 10#$DB_LEDGER_MIN + 1 == DB_LEDGER_COUNT )) || fail "El registro de migraciones de PostgreSQL contiene saltos; se requiere reconciliaci??n manual."
 if (( 10#$DB_SCHEMA_VERSION < 10#$SCHEMA_VERSION )); then
-  fail "El marcador local ($SCHEMA_VERSION) está por delante del registro PostgreSQL ($DB_SCHEMA_VERSION); se requiere reconciliación manual."
+  fail "El marcador local ($SCHEMA_VERSION) est?? por delante del registro PostgreSQL ($DB_SCHEMA_VERSION); se requiere reconciliaci??n manual."
 fi
 if (( 10#$DB_SCHEMA_VERSION > 10#$SCHEMA_VERSION )); then
   DB_BASELINE_PRESENT=0
   for migration in "${MIGRATIONS[@]}"; do
     [[ "${migration%%_*}" == "$DB_SCHEMA_VERSION" ]] && DB_BASELINE_PRESENT=1
   done
-  (( DB_BASELINE_PRESENT == 1 )) || fail "El paquete no contiene la versión confirmada por PostgreSQL ($DB_SCHEMA_VERSION)."
+  (( DB_BASELINE_PRESENT == 1 )) || fail "El paquete no contiene la versi??n confirmada por PostgreSQL ($DB_SCHEMA_VERSION)."
   SCHEMA_VERSION="$DB_SCHEMA_VERSION"
   printf '%s\n' "$SCHEMA_VERSION" > "$STATE/schema-version.tmp"
   chmod 0644 "$STATE/schema-version.tmp"
@@ -301,11 +301,11 @@ LATEST_MIGRATION="$SCHEMA_VERSION"
 for migration in "${MIGRATIONS[@]}"; do
   number="${migration%%_*}"
   (( 10#$number > 10#$SCHEMA_VERSION )) || continue
-  log "Aplicando migración $migration..."
+  log "Aplicando migraci??n $migration..."
   runuser -u postgres -- psql -p "$PG_PORT" -d socksdeck -v ON_ERROR_STOP=1 -1 \
     -c 'SET ROLE socksdeck_migrator' \
     -f "$TMP/payload/database/migrations/$migration" \
-    -c "INSERT INTO public.socksdeck_updater_migrations(version) VALUES ('$number')" || fail "Falló $migration. La aplicación no se ha sustituido; la última migración confirmada es $LATEST_MIGRATION. Respaldo DB: $BACKUP/socksdeck-before-update.dump"
+    -c "INSERT INTO public.socksdeck_updater_migrations(version) VALUES ('$number')" || fail "Fall?? $migration. La aplicaci??n no se ha sustituido; la ??ltima migraci??n confirmada es $LATEST_MIGRATION. Respaldo DB: $BACKUP/socksdeck-before-update.dump"
   # Each migration commits independently. Persist its version immediately so a
   # later migration failure never causes a committed migration to run twice.
   printf '%s\n' "$number" > "$STATE/schema-version.tmp"
@@ -326,17 +326,17 @@ cp -a "$TMP/payload/." "$NEW/"
 chown -R root:root "$NEW"
 chmod 0755 "$NEW/SocksDeck.Api"
 mv "$PREFIX" "$OLD"
-if ! mv "$NEW" "$PREFIX"; then mv "$OLD" "$PREFIX"; OLD=""; systemctl daemon-reload; systemctl start "$SERVICE" || true; fail "No se pudo activar el paquete nuevo; restauración aplicada."; fi
+if ! mv "$NEW" "$PREFIX"; then mv "$OLD" "$PREFIX"; OLD=""; systemctl daemon-reload; systemctl start "$SERVICE" || true; fail "No se pudo activar el paquete nuevo; restauraci??n aplicada."; fi
 systemctl daemon-reload
 if ! systemctl start "$SERVICE"; then
-  log "La nueva versión no inició. Restaurando la versión anterior..."
+  log "La nueva versi??n no inici??. Restaurando la versi??n anterior..."
   systemctl stop "$SERVICE" || true
   rm -rf "$PREFIX"
   mv "$OLD" "$PREFIX"
   OLD=""
   systemctl daemon-reload
   systemctl start "$SERVICE" || true
-  fail "Actualización revertida automáticamente. Revisa journalctl -u $SERVICE."
+  fail "Actualizaci??n revertida autom??ticamente. Revisa journalctl -u $SERVICE."
 fi
 READY=0
 for _ in {1..30}; do
@@ -344,14 +344,14 @@ for _ in {1..30}; do
   sleep 2
 done
 if [[ "$READY" -ne 1 ]]; then
-  log "Health check fallido. Restaurando la versión anterior..."
+  log "Health check fallido. Restaurando la versi??n anterior..."
   systemctl stop "$SERVICE" || true
   rm -rf "$PREFIX"
   mv "$OLD" "$PREFIX"
   OLD=""
   systemctl daemon-reload
   systemctl start "$SERVICE" || true
-  fail "Actualización revertida: la API no superó /health/ready."
+  fail "Actualizaci??n revertida: la API no super?? /health/ready."
 fi
 # Refresh the privileged entry points before discarding the rollback directory.
 install -o root -g root -m 0755 "$PREFIX/deploy/installer/linux/socksdeck-update.sh" /usr/local/sbin/socksdeck-update.new
@@ -366,5 +366,5 @@ mv "$STATE/current-version.tmp" "$STATE/current-version"
 rm -rf "$OLD"
 OLD=""
 UPDATE_SUCCEEDED=1
-log "Actualización completada: $CURRENT -> $TAG"
-log "Panel web actualizado. Configuración, secretos, base de datos y claves se conservaron."
+log "Actualizaci??n completada: $CURRENT -> $TAG"
+log "Panel web actualizado. Configuraci??n, secretos, base de datos y claves se conservaron."

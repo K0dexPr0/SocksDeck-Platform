@@ -10,7 +10,7 @@ TMP=""
 DOMAIN=""
 PROFILE="full"
 DRY_RUN=0
-PINNED_RELEASE_PUBLIC_KEY_SHA256="__PIN_RELEASE_KEY_SHA256__"
+PINNED_RELEASE_PUBLIC_KEY_SHA256="bb80d4434c3cc732455e33c82652d8a626a6fc76ded12d293a12f48958a10124"
 
 log(){ printf '[SocksDeck installer] %s\n' "$*"; }
 fail(){ log "ERROR: $*"; exit 1; }
@@ -48,9 +48,9 @@ done
 [[ "$PROFILE" == "full" || "$PROFILE" == "lite" ]] || fail "El perfil debe ser full o lite."
 [[ -n "$DOMAIN" ]] || fail "Indica --domain panel.example.com"
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
-[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Dominio FQDN inválido."
-[[ "$EUID" -ne 0 ]] || fail "Ejecuta este bootstrap como usuario normal; el instalador solicitará sudo al final."
-[[ "$PINNED_RELEASE_PUBLIC_KEY_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "La clave pública Ed25519 de releases aún no está fijada en este bootstrap; instalación bloqueada por seguridad."
+[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Dominio FQDN inv??lido."
+[[ "$EUID" -ne 0 ]] || fail "Ejecuta este bootstrap como usuario normal; el instalador solicitar?? sudo al final."
+[[ "$PINNED_RELEASE_PUBLIC_KEY_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "La clave p??blica Ed25519 de releases a??n no est?? fijada en este bootstrap; instalaci??n bloqueada por seguridad."
 
 for cmd in curl python3 tar sha256sum awk uname sudo openssl; do
   command -v "$cmd" >/dev/null || fail "Falta dependencia: $cmd"
@@ -65,7 +65,7 @@ esac
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/socksdeck-install.XXXXXX")"
 chmod 0700 "$TMP"
 
-log "Consultando la última versión estable pública..."
+log "Consultando la ??ltima versi??n estable p??blica..."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
   -H 'Accept: application/vnd.github+json' \
   -H 'X-GitHub-Api-Version: 2022-11-28' \
@@ -80,11 +80,11 @@ with open(release_path, encoding="utf-8") as stream:
     release = json.load(stream)
 
 if release.get("draft") or release.get("prerelease"):
-    raise SystemExit("La versión más reciente no es estable.")
+    raise SystemExit("La versi??n m??s reciente no es estable.")
 
 tag = release.get("tag_name", "")
 if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", tag):
-    raise SystemExit("Etiqueta de release inválida.")
+    raise SystemExit("Etiqueta de release inv??lida.")
 
 asset = f"SocksDeck-ControlPlane-{rid}.tar.gz"
 assets = {item.get("name"): item.get("browser_download_url") for item in release.get("assets", [])}
@@ -122,14 +122,14 @@ log "Descargando $TAG ($ASSET)..."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 1073741824 "$PACKAGE_URL" -o "$TMP/$ASSET" || fail "No se pudo descargar el paquete."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$SUMS_URL" -o "$TMP/SHA256SUMS.txt" || fail "No se pudo descargar el manifiesto SHA-256."
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$SIGNATURE_URL" -o "$TMP/SHA256SUMS.txt.sig" || fail "No se pudo descargar la firma Ed25519."
-curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$PUBLIC_KEY_URL" -o "$TMP/SocksDeck-Release-Public-Key.pub" || fail "No se pudo descargar la clave pública Ed25519."
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-filesize 16384 "$PUBLIC_KEY_URL" -o "$TMP/SocksDeck-Release-Public-Key.pub" || fail "No se pudo descargar la clave p??blica Ed25519."
 
-[[ -s "$TMP/$ASSET" && -s "$TMP/SHA256SUMS.txt" && -s "$TMP/SHA256SUMS.txt.sig" && -s "$TMP/SocksDeck-Release-Public-Key.pub" ]] || fail "Faltan el paquete, el manifiesto, la firma o la clave pública."
+[[ -s "$TMP/$ASSET" && -s "$TMP/SHA256SUMS.txt" && -s "$TMP/SHA256SUMS.txt.sig" && -s "$TMP/SocksDeck-Release-Public-Key.pub" ]] || fail "Faltan el paquete, el manifiesto, la firma o la clave p??blica."
 ACTUAL_KEY_SHA256="$(sha256sum "$TMP/SocksDeck-Release-Public-Key.pub" | awk '{print $1}')"
-[[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || fail "La huella de la clave pública de release no coincide con la clave fijada."
-openssl pkeyutl -verify -rawin -pubin -inkey "$TMP/SocksDeck-Release-Public-Key.pub" -in "$TMP/SHA256SUMS.txt" -sigfile "$TMP/SHA256SUMS.txt.sig" >/dev/null 2>&1 || fail "La firma Ed25519 del manifiesto no es válida; paquete rechazado."
+[[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || fail "La huella de la clave p??blica de release no coincide con la clave fijada."
+openssl pkeyutl -verify -rawin -pubin -inkey "$TMP/SocksDeck-Release-Public-Key.pub" -in "$TMP/SHA256SUMS.txt" -sigfile "$TMP/SHA256SUMS.txt.sig" >/dev/null 2>&1 || fail "La firma Ed25519 del manifiesto no es v??lida; paquete rechazado."
 EXPECTED="$(awk -v n="$ASSET" '$2==n || $2=="*"n {print $1}' "$TMP/SHA256SUMS.txt")"
-[[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 válido para $ASSET."
+[[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || fail "El manifiesto no contiene un SHA-256 v??lido para $ASSET."
 printf '%s  %s\n' "$EXPECTED" "$TMP/$ASSET" | sha256sum --check --status || fail "El checksum no coincide; paquete rechazado."
 
 # First-pass validation runs before extraction; reject unsafe paths, links and special files.
@@ -167,7 +167,7 @@ mkdir "$TMP/payload"
 tar --extract --gzip --file "$TMP/$ASSET" --directory "$TMP/payload" --no-same-owner --no-same-permissions
 [[ -f "$TMP/payload/install.sh" && -f "$TMP/payload/deploy/installer/linux/install-standalone.sh" ]] || fail "El paquete no contiene los componentes esperados del instalador."
 
-log "Paquete $TAG descargado y verificado. Se ejecutará el preflight del instalador."
+log "Paquete $TAG descargado y verificado. Se ejecutar?? el preflight del instalador."
 if [[ "$DRY_RUN" -eq 1 ]]; then
   bash "$TMP/payload/install.sh" --profile "$PROFILE" --domain "$DOMAIN" --dry-run
   exit 0
