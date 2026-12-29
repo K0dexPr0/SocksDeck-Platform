@@ -102,6 +102,8 @@ if ! declare -F sd_t >/dev/null 2>&1; then
     [theme_green]="verde" [theme_amber]="ámbar"
     [theme_red]="rojo" [theme_mono]="monocromo"
     [back_label]="Volver"
+    [ssh_auto_menu]="Menú automático SSH" [ssh_auto_enabled]="Activado" [ssh_auto_disabled]="Desactivado"
+    [ssh_auto_enable]="Activar menú automático" [ssh_auto_disable]="Desactivar menú automático"
   )
   declare -A SD_I18N_EN=(
     [access_terminal]="ACCESS TERMINAL" [system_word]="SYSTEM"
@@ -128,6 +130,8 @@ if ! declare -F sd_t >/dev/null 2>&1; then
     [theme_green]="green" [theme_amber]="amber"
     [theme_red]="red" [theme_mono]="monochrome"
     [back_label]="Back"
+    [ssh_auto_menu]="Automatic SSH menu" [ssh_auto_enabled]="Enabled" [ssh_auto_disabled]="Disabled"
+    [ssh_auto_enable]="Enable automatic menu" [ssh_auto_disable]="Disable automatic menu"
   )
   declare -A SD_I18N_PT=(
     [access_terminal]="TERMINAL DE ACESSO" [system_word]="SISTEMA"
@@ -154,6 +158,8 @@ if ! declare -F sd_t >/dev/null 2>&1; then
     [theme_green]="verde" [theme_amber]="âmbar"
     [theme_red]="vermelho" [theme_mono]="monocromático"
     [back_label]="Voltar"
+    [ssh_auto_menu]="Menu SSH automático" [ssh_auto_enabled]="Ativado" [ssh_auto_disabled]="Desativado"
+    [ssh_auto_enable]="Ativar menu automático" [ssh_auto_disable]="Desativar menu automático"
   )
   SD_LANG="es"
   sd_t() {
@@ -1817,6 +1823,35 @@ PY
   adm_wait_enter
 }
 
+adm_ssh_auto_menu_settings() {
+  local c="" state=""
+  if [[ ! -x /usr/local/sbin/socksdeck-ssh-menu ]]; then
+    printf '\n  El control del menú SSH automático no está instalado.\n'
+    adm_wait_enter
+    return 0
+  fi
+  while true; do
+    state="$(/usr/local/sbin/socksdeck-ssh-menu status 2>/dev/null || printf 'unknown')"
+    clear || true
+    printf '\n  %s\n  ==============================\n' "$(sd_t ssh_auto_menu)"
+    if [[ "$state" == "enabled" ]]; then
+      printf '  %s\n' "$(sd_t ssh_auto_enabled)"
+    else
+      printf '  %s\n' "$(sd_t ssh_auto_disabled)"
+    fi
+    printf '\n  1) %s\n' "$(sd_t ssh_auto_enable)"
+    printf '  2) %s\n' "$(sd_t ssh_auto_disable)"
+    printf '  0) %s\n' "$(sd_t back_label)"
+    if ! read -r -p 'Selecciona una opción: ' c; then break; fi
+    case "$c" in
+      1) /usr/local/sbin/socksdeck-ssh-menu enable; adm_wait_enter ;;
+      2) /usr/local/sbin/socksdeck-ssh-menu disable; adm_wait_enter ;;
+      0|q|Q) break ;;
+      *) echo 'Opción no válida.'; sleep 1 ;;
+    esac
+  done
+}
+
 adm_seting_menu() {
   local c=""
   while true; do
@@ -1830,6 +1865,7 @@ adm_seting_menu() {
     printf '  6) Reinicio programado\n'
     printf '  7) Licencia: User y expiración\n'
     printf '  8) Tema del menú\n'
+    printf '  9) %s\n' "$(sd_t ssh_auto_menu)"
     printf '  0) Volver al menú principal\n'
     if ! read -r -p 'Selecciona una opción: ' c; then break; fi
     case "$c" in
@@ -1841,6 +1877,7 @@ adm_seting_menu() {
       6) adm_schedule_reboot_menu ;;
       7) adm_license_settings ;;
       8) adm_menu_theme_menu ;;
+      9) adm_ssh_auto_menu_settings ;;
       0|q|Q) break ;;
       *) echo 'Opción no válida.'; sleep 1 ;;
     esac
