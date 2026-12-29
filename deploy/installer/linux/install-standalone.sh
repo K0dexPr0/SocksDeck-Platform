@@ -659,7 +659,9 @@ for path in /etc/socksdeck-proxy /etc/socksdeck-xray /etc/socksdeck-sing-box \
             /usr/local/libexec/socksdeck-proxyctl-server.py \
             /usr/local/libexec/socksdeck-protocolctl-server.py \
             /usr/local/sbin/socksdeck-update \
-            /usr/local/sbin/socksdeck-adm; do
+            /usr/local/sbin/socksdeck-adm \
+            /usr/local/sbin/socksdeck-ssh-menu \
+            /etc/profile.d/socksdeck-adm.sh; do
   [[ ! -e "$path" ]] || fail "preexisting_proxy_engine_path_refusing_to_modify_it:$path" 4
 done
 
