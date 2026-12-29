@@ -83,6 +83,9 @@ EOF
 }
 
 fail() { printf 'error=%s\n' "$1" >&2; exit "${2:-1}"; }
+SD_TASK_RUNNER_FILE="$SCRIPT_DIR/lib/socksdeck-task-runner.sh"
+[[ -r "$SD_TASK_RUNNER_FILE" ]] || fail "installer_task_runner_missing" 2
+source "$SD_TASK_RUNNER_FILE" || fail "installer_task_runner_load_failed" 2
 cleanup() {
   if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR"; fi
 }
@@ -532,7 +535,24 @@ case "$DISTRO" in ubuntu|debian) ;; *) fail "standalone_installer_supports_debia
 ui_ok "Plataforma validada: $DISTRO"
 
 ui_step "Verificando recursos del host"
-RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
+PORTS=("tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
+if [[ "$PROFILE" == "full" ]]; then PORTS+=("tcp:$XRAY_PORT" "tcp:$SHADOWSOCKS_PORT" "udp:$SHADOWSOCKS_PORT"); fi
+ui_step "Verificando disponibilidad de puertos"
+
+# Resource and port checks are read-only and independent. Run them concurrently;
+# package-manager and service mutations remain serialized in later installer phases.
+TASK_LOG_DIR="${SD_LOG_FILE}.tasks.$"
+sd_task_init "$TASK_LOG_DIR" 2 || fail "installer_task_runner_init_failed" 2
+sd_task_add resource_preflight 2 - - sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE" || fail "resource_preflight_task_declaration_failed" 2
+sd_task_add port_preflight 2 - - sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}" || fail "port_preflight_task_declaration_failed" 2
+if TASK_RUNNER_OUTPUT="$(sd_task_run_all)"; then TASK_RUNNER_STATUS=0; else TASK_RUNNER_STATUS=$?; fi
+printf '%s\n' "$TASK_RUNNER_OUTPUT" >>"$SD_LOG_FILE"
+RESOURCE_OUTPUT="$(cat "${SD_TASK_LOG[resource_preflight]}")"
+PORT_OUTPUT="$(cat "${SD_TASK_LOG[port_preflight]}")"
+if [[ "${SD_TASK_STATE[resource_preflight]}" != "succeeded" ]]; then
+  printf '%s\n' "$RESOURCE_OUTPUT" >&2
+  fail "host_resource_preflight_failed" 2
+fi
 # Parsear salida de check-resources.sh y mostrarla como tabla visual con estados.
 eval "$(printf '%s\n' "$RESOURCE_OUTPUT" | while IFS='=' read -r k v; do
   case "$k" in
@@ -565,13 +585,10 @@ if [[ "${status:-}" != "resource_recommendations_met" ]]; then
   fi
 fi
 ui_ok "Recursos del host verificados"
-ui_step "Verificando disponibilidad de puertos"
-PORTS=("tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
-if [[ "$PROFILE" == "full" ]]; then PORTS+=("tcp:$XRAY_PORT" "tcp:$SHADOWSOCKS_PORT" "udp:$SHADOWSOCKS_PORT"); fi
 
 # check-ports.sh devuelve status=port_conflict y lista los puertos ocupados;
 # si hay conflicto, pedimos al usuario qué hacer (auto-puerto / aceptar / abortar).
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || {
+if [[ "${SD_TASK_STATE[port_preflight]}" != "succeeded" ]]; then
   if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
     fail "required_port_conflict_or_inventory_error" 2
   fi
