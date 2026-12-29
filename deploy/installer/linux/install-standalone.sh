@@ -541,7 +541,7 @@ ui_step "Verificando disponibilidad de puertos"
 
 # Resource and port checks are read-only and independent. Run them concurrently;
 # package-manager and service mutations remain serialized in later installer phases.
-TASK_LOG_DIR="${SD_LOG_FILE}.tasks.$"
+TASK_LOG_DIR="$(mktemp -d "${SD_LOG_FILE}.tasks.XXXXXX")" || fail "installer_task_log_directory_failed" 2
 sd_task_init "$TASK_LOG_DIR" 2 || fail "installer_task_runner_init_failed" 2
 sd_task_add resource_preflight 2 - - sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE" || fail "resource_preflight_task_declaration_failed" 2
 sd_task_add port_preflight 2 - - sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}" || fail "port_preflight_task_declaration_failed" 2
