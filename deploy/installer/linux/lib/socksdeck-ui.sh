@@ -252,7 +252,7 @@ sdu_row() { # sdu_row <label> <value> [state]
   if (( SDU_NO_COLOR )); then
     printf '  %s : %s\n' "$label" "$value"
   else
-    printf '  %s%s%s : %s\n' "${SDU_CYAN}${lpad}${SDU_RESET}" "" "$vcol"
+    printf '  %s%s : %s\n' "${SDU_CYAN}${lpad}${SDU_RESET}" "$vcol"
   fi
 }
 

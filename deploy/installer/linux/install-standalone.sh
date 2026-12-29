@@ -63,6 +63,8 @@ Options:
   --uninstall         Cleanly remove everything SocksDeck installed (asks for explicit confirmation).
   --adm-key KEY       ADM license key (format ADM-XXXX-XXXX-XXXX, each X is A-Z or 0-9).
                       Required for real installs; validated and activated before APT changes.
+  --key-file PATH     Read the ADM key from a root-readable file (safe for cloud-init;
+                      avoids exposing the key in user-data or process arguments).
   --api URL           License office API base URL (default https://api.socksdeck-jdlc.online/v1).
   --socks-port PORT   SOCKS5 listener port (default 1080).
   --http-port PORT    HTTP CONNECT listener port (default 3128).
@@ -361,6 +363,11 @@ while (($#)); do
     --uninstall) UNINSTALL=1; shift ;;
     --help|-h) usage; exit 0 ;;
     --adm-key|--key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
+    --key-file)
+      [[ $# -ge 2 ]] || fail key_file_required 64
+      [[ -r "$2" && -f "$2" ]] || fail "key_file_not_readable:$2" 64
+      ADM_KEY="$(head -n 1 "$2" | tr -d '[:space:]')"
+      shift 2 ;;
     --api)
       [[ $# -ge 2 ]] || fail api_required 64
       ADM_API="${2%/}"
@@ -693,7 +700,13 @@ ui_ok "Licencia ADM activada para $ADM_IP"
 
 ui_step "Actualizando repositorios APT"
 sd_run_timed "$(sd_t step_apt_update)" apt-get update
-sd_run_timed "$(sd_t step_dependencies)" apt-get install -y ca-certificates curl gnupg openssl postgresql postgresql-client python3 unzip
+# Toolchain completo: utilidades de red/diagnóstico, compilación y base de datos.
+# No se instalan ni caddy ni 3proxy aquí: el preflight rechaza paquetes preexistentes.
+sd_run_timed "$(sd_t step_deps_core)" apt-get install -y \
+  ca-certificates curl wget gnupg openssl jq unzip qrencode dnsutils iproute2 lsof cron bash-completion sudo
+sd_run_timed "$(sd_t step_deps_build)" apt-get install -y \
+  build-essential pkg-config libssl-dev zlib1g-dev libpcre2-dev python3 python3-venv
+sd_run_timed "$(sd_t step_deps_db)" apt-get install -y postgresql postgresql-client
 ui_step "Instalando dependencias base (PostgreSQL, curl, openssl)"
 ui_ok "Dependencias base instaladas"
 DB_PASSWORD="$(openssl rand -hex 32)"
@@ -1120,6 +1133,15 @@ rm -rf /var/lib/apt/lists/*
 # Install the root-owned ADM menu and verified release updater.
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-update.sh" /usr/local/sbin/socksdeck-update
 install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-adm-menu.sh" /usr/local/sbin/socksdeck-adm
+install -o root -g root -m 0755 "$SCRIPT_DIR/socksdeck-backup.sh" /usr/local/sbin/socksdeck-backup
+cat > /etc/cron.d/socksdeck-maintenance <<'EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+# Daily local backup of PostgreSQL + SocksDeck configuration (7-day retention).
+10 3 * * * root /usr/local/sbin/socksdeck-backup >>/var/log/socksdeck-backup.log 2>&1
+EOF
+chmod 0644 /etc/cron.d/socksdeck-maintenance
+/usr/local/sbin/socksdeck-backup >/dev/null
 
 # Install the shared i18n/HUD library used by installer and ADM menu.
 install -d -o root -g root -m 0755 /usr/local/share/socksdeck-menu
@@ -1177,12 +1199,34 @@ if [[ -n "$ADM_KEY" ]]; then
   printf 'adm_license=activated\n'
   printf 'adm_license_state=/root/.adm/estado.json\n'
 fi
+printf 'backup=/usr/local/sbin/socksdeck-backup (cron diario, retención 7 días)\n'
+printf 'next_step=Open https://%s and create the first local administrator.\n' "$DOMAIN"
+
+ui_step "$(sd_t post_install_checks)"
+SERVICE_CHECK_FAILED=0
+for service in postgresql caddy socksdeck-api.service socksdeck-3proxy.service; do
+  if systemctl is-active --quiet "$service"; then
+    printf 'service=%s status=active\n' "$service"
+  else
+    printf 'service=%s status=inactive\n' "$service"
+    SERVICE_CHECK_FAILED=1
+  fi
+done
+if (( SERVICE_CHECK_FAILED )); then
+  ui_warn "Algunos servicios no están activos; revisa 'systemctl status socksdeck-api.service'"
+else
+  ui_ok "$(sd_t post_install_checks)"
+fi
 
 if [[ "$UI_MODE" == "frame" ]] && declare -F sdu_summary_box >/dev/null 2>&1; then
   sdu_summary_box "SocksDeck — Instalación completada" \
-    "Dominio" "https://$DOMAIN" \
-    "Perfil" "$PROFILE" \
-    "SOCKS5" "$SOCKS_PORT" \
-    "HTTP CONNECT" "$HTTP_PORT" \
-    "Panel ADM" "socksdeck-adm"
+    "Panel web" "https://$DOMAIN" "ok" \
+    "Perfil" "$PROFILE" "ok" \
+    "PostgreSQL" "$(systemctl is-active --quiet postgresql && echo "$(sd_t service_on)" || echo "$(sd_t service_off)")" "$(systemctl is-active --quiet postgresql && echo ok || echo bad)" \
+    "Caddy" "$(systemctl is-active --quiet caddy && echo "$(sd_t service_on)" || echo "$(sd_t service_off)")" "$(systemctl is-active --quiet caddy && echo ok || echo bad)" \
+    "API / Panel" "$(systemctl is-active --quiet socksdeck-api.service && echo "$(sd_t service_on)" || echo "$(sd_t service_off)")" "$(systemctl is-active --quiet socksdeck-api.service && echo ok || echo bad)" \
+    "3proxy" "$(systemctl is-active --quiet socksdeck-3proxy.service && echo "$(sd_t service_on)" || echo "$(sd_t service_off)")" "$(systemctl is-active --quiet socksdeck-3proxy.service && echo ok || echo bad)" \
+    "SOCKS5 / HTTP" "$SOCKS_PORT / $HTTP_PORT" "ok" \
+    "Respaldo" "$(sd_t backup_ready)" "ok" \
+    "Menú ADM" "socksdeck-adm" "ok"
 fi
