@@ -12,7 +12,7 @@ sd_task_init() {
     printf 'bash_version_4_3_or_newer_required\n' >&2
     return 69
   fi
-  [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || { printf 'invalid_max_jobs=%s\n' "$max_jobs" >&2; return 64; }
+  [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] && (( max_jobs <= 32 )) || { printf 'invalid_max_jobs=%s\n' "$max_jobs" >&2; return 64; }
   [[ -n "$log_dir" ]] || log_dir="${TMPDIR:-/tmp}/socksdeck-tasks.$$"
   install -d -m 0700 -- "$log_dir" || return
   chmod 0700 -- "$log_dir" || return
@@ -25,7 +25,8 @@ sd_task_add() {
   local id="${1:-}" weight="${2:-}" deps="${3:--}" resource="${4:--}"
   shift 4 2>/dev/null || { printf 'usage=sd_task_add_ID_WEIGHT_DEPS_RESOURCE_COMMAND_ARGS\n' >&2; return 64; }
   [[ "$id" =~ ^[a-zA-Z][a-zA-Z0-9_]{0,63}$ ]] || { printf 'invalid_task_id=%s\n' "$id" >&2; return 64; }
-  [[ "$weight" =~ ^[1-9][0-9]*$ ]] || { printf 'invalid_task_weight=%s\n' "$weight" >&2; return 64; }
+  [[ "$weight" =~ ^[1-9][0-9]*$ ]] && (( weight <= 1000000 )) || { printf 'invalid_task_weight=%s\n' "$weight" >&2; return 64; }
+  (( ${#SD_TASK_IDS[@]} < 128 )) || { printf 'task_limit_exceeded\n' >&2; return 64; }
   [[ "$resource" == "-" || "$resource" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$ ]] || { printf 'invalid_task_resource=%s\n' "$resource" >&2; return 64; }
   (( $# > 0 )) || { printf 'task_command_missing=%s\n' "$id" >&2; return 64; }
   [[ -z "${SD_TASK_STATE[$id]+x}" ]] || { printf 'duplicate_task_id=%s\n' "$id" >&2; return 64; }
@@ -41,7 +42,7 @@ sd_task_validate() {
     local -A seen=()
     IFS=',' read -r -a _sd_deps <<<"${SD_TASK_DEPS[$id]}"
     for dep in "${_sd_deps[@]}"; do
-      [[ -n "$dep" && "$dep" != "$id" ]] || { printf 'invalid_dependency=%s:%s\n' "$id" "$dep" >&2; return 64; }
+      [[ "$dep" =~ ^[a-zA-Z][a-zA-Z0-9_]{0,63}$ && "$dep" != "$id" ]] || { printf 'invalid_dependency=%s:%s\n' "$id" "$dep" >&2; return 64; }
       [[ -n "${SD_TASK_STATE[$dep]+x}" ]] || { printf 'unknown_dependency=%s:%s\n' "$id" "$dep" >&2; return 64; }
       [[ -z "${seen[$dep]+x}" ]] || { printf 'duplicate_dependency=%s:%s\n' "$id" "$dep" >&2; return 64; }
       seen["$dep"]=1
