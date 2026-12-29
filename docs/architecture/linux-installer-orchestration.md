@@ -23,7 +23,8 @@ Register each task as:
 sd_task_add ID WEIGHT DEPENDENCIES RESOURCE COMMAND ARG...
 ```
 
-- IDs are shell-safe identifiers.
+- IDs are shell-safe identifiers; dependency references are validated against the same identifier grammar.
+- The scheduler caps a run at 128 tasks, 32 workers and a per-task weight of 1,000,000.
 - Weight is a positive integer used for completed-work progress.
 - Dependencies are comma-separated task IDs, or `-` when there are none.
 - Resource is a named mutual-exclusion group, or `-` when unrestricted.
