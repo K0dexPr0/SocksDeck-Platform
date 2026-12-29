@@ -9,7 +9,7 @@ SD_TASK_TOTAL_WEIGHT=0 SD_TASK_COMPLETED_WEIGHT=0 SD_TASK_LOG_DIR="" SD_TASK_MAX
 sd_task_init() {
   local log_dir="${1:-}" max_jobs="${2:-2}"
   if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) )); then
-    printf 'bash_version_4_3_or_newer_required\\n' >&2
+    printf 'bash_version_4_3_or_newer_required\n' >&2
     return 69
   fi
   [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || { printf 'invalid_max_jobs=%s\n' "$max_jobs" >&2; return 64; }
@@ -76,7 +76,7 @@ sd_task_start() {
   local -n argv="$var"
   (
     _sd_task_rc=0
-    trap 'printf "%s\\n" "$_sd_task_rc" >"$rcfile"' EXIT
+    trap 'printf "%s\n" "$_sd_task_rc" >"$rcfile"' EXIT
     if "${argv[@]}" >"$logfile" 2>&1; then _sd_task_rc=0; else _sd_task_rc=$?; fi
     exit "$_sd_task_rc"
   ) &
@@ -97,11 +97,11 @@ sd_task_finish_ready() {
     IFS= read -r rc <"${SD_TASK_RCFILE[$id]}" || rc=1
     if [[ "$rc" =~ ^[0-9]+$ ]] && (( rc == 0 )); then
       SD_TASK_STATE["$id"]="succeeded"
-      printf 'event=task_succeeded id=%s log=%s\\n' "$id" "${SD_TASK_LOG[$id]}"
+      printf 'event=task_succeeded id=%s log=%s\n' "$id" "${SD_TASK_LOG[$id]}"
     else
       [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
       SD_TASK_STATE["$id"]="failed"; SD_TASK_RC["$id"]="$rc"
-      printf 'event=task_failed id=%s rc=%s log=%s\\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2
+      printf 'event=task_failed id=%s rc=%s log=%s\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2
     fi
     SD_TASK_COMPLETED_WEIGHT=$((SD_TASK_COMPLETED_WEIGHT + SD_TASK_WEIGHT[$id]))
     sd_task_emit_progress "$id" "${SD_TASK_STATE[$id]}"
@@ -127,10 +127,10 @@ sd_task_finish_ready() {
         [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
         if (( rc == 0 )); then
           SD_TASK_STATE["$id"]="succeeded"
-          printf 'event=task_succeeded id=%s log=%s\\n' "$id" "${SD_TASK_LOG[$id]}"
+          printf 'event=task_succeeded id=%s log=%s\n' "$id" "${SD_TASK_LOG[$id]}"
         else
           SD_TASK_STATE["$id"]="failed"; SD_TASK_RC["$id"]="$rc"
-          printf 'event=task_failed id=%s rc=%s log=%s\\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2
+          printf 'event=task_failed id=%s rc=%s log=%s\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2
         fi
         wait "$pid" 2>/dev/null || true
         SD_TASK_COMPLETED_WEIGHT=$((SD_TASK_COMPLETED_WEIGHT + SD_TASK_WEIGHT[$id]))
