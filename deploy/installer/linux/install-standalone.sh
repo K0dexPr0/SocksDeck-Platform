@@ -38,6 +38,7 @@ HTTP_PORT=""
 XRAY_PORT=""
 SHADOWSOCKS_PORT=""
 NON_INTERACTIVE="${NON_INTERACTIVE:-0}"
+FORCE=0
 LICENSE_READY=0
 UI_MODE="${ADM_MODE:-auto}"
 UI_W=80
@@ -201,6 +202,27 @@ ui_note() {
   esac
 }
 
+# Confirmación opcional antes de continuar (preflight de recursos, conflictos de puertos)
+ui_confirm() {
+  local prompt="$1" def="${2:-no}" d_txt="[y/N]" ans=""
+  [[ "${def,,}" == "yes" ]] && d_txt="[Y/n]"
+  if declare -F sdu_prompt >/dev/null 2>&1; then
+    sdu_prompt "$prompt $d_txt" ""
+    ans="${REPLY,,}"
+  else
+    read -r -p "$prompt $d_txt " ans
+    ans="${ans,,}"
+  fi
+  if [[ -z "$ans" ]]; then
+    [[ "${def,,}" == "yes" ]] && return 0
+    return 1
+  fi
+  case "$ans" in
+    y|yes|s|si|sí) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # ── Desinstalación limpia (--uninstall): solo lo creado por SocksDeck ─────────
 sd_uninstall() {
   local confirm="" ts="" unit="" f="" u="" rc=0
@@ -353,6 +375,7 @@ while (($#)); do
     --xray-port) [[ $# -ge 2 ]] || fail xray_port_required 64; XRAY_PORT="$2"; shift 2 ;;
     --shadowsocks-port|--ss-port) [[ $# -ge 2 ]] || fail shadowsocks_port_required 64; SHADOWSOCKS_PORT="$2"; shift 2 ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
+    --force) FORCE=1; shift ;;
     *) fail "unknown_argument:$1" 64 ;;
   esac
 done
@@ -503,12 +526,51 @@ ui_ok "Plataforma validada: $DISTRO"
 
 ui_step "Verificando recursos del host"
 RESOURCE_OUTPUT="$(sh "$SCRIPT_DIR/check-resources.sh" "control-plane-$PROFILE")" || fail "host_resource_preflight_failed" 2
-printf '%s\n' "$RESOURCE_OUTPUT"
+# Parsear salida de check-resources.sh y mostrarla como tabla visual con estados.
+eval "$(printf '%s\n' "$RESOURCE_OUTPUT" | while IFS='=' read -r k v; do
+  case "$k" in
+    total_memory_mb|required_total_memory_mb|total_memory_ok|available_memory_mb|required_available_memory_mb|available_memory_ok|cpu_count|required_cpu|cpu_ok|root_available_disk_mb|required_disk_mb|disk_ok|status)
+      printf '%s=%q\n' "$k" "$v" ;;
+  esac
+done)"
+printf '  %s\n' "$(sd_t step_resources)"
+printf '  %s%s%s\n' "${SDU_CYAN:-}" "========================================  ${SDU_RESET:-}" 2>/dev/null || true
+sdu_row "CPU" "$cpu_count / $required_cpu requerido" "$cpu_ok"
+sdu_row "RAM total" "$total_memory_mb MB / $required_total_memory_mb MB" "$total_memory_ok"
+sdu_row "RAM disponible" "$available_memory_mb MB / $required_available_memory_mb MB" "$available_memory_ok"
+sdu_row "Discos raíz" "$root_available_disk_mb MB / $required_disk_mb MB" "$disk_ok"
+if [[ "${status:-}" != "resource_recommendations_met" ]]; then
+  if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
+    fail "host_resource_preflight_failed_low" 5
+  fi
+  if [[ "$NON_INTERACTIVE" -eq 0 ]]; then
+    ui_warn "$(sd_t resource_warning)"
+    if ! ui_confirm "$(sd_t resource_continue_prompt)" "no"; then
+      fail "host_resource_preflight_failed_low" 5
+    fi
+  fi
+fi
 ui_ok "Recursos del host verificados"
 ui_step "Verificando disponibilidad de puertos"
-PORTS=(tcp:80 tcp:443 tcp:5080 tcp:5432 "tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
+PORTS=("tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
 if [[ "$PROFILE" == "full" ]]; then PORTS+=("tcp:$XRAY_PORT" "tcp:$SHADOWSOCKS_PORT" "udp:$SHADOWSOCKS_PORT"); fi
-PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || fail "required_port_conflict_or_inventory_error" 2
+
+# check-ports.sh devuelve status=port_conflict y lista los puertos ocupados;
+# si hay conflicto, pedimos al usuario qué hacer (auto-puerto / aceptar / abortar).
+PORT_OUTPUT="$(sh "$SCRIPT_DIR/check-ports.sh" "${PORTS[@]}")" || {
+  if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
+    fail "required_port_conflict_or_inventory_error" 2
+  fi
+  printf '%s\n' "$PORT_OUTPUT"
+  ui_warn "$(sd_t port_conflict_detected)"
+  if [[ "$NON_INTERACTIVE" -eq 0 ]]; then
+    if ui_confirm "$(sd_t port_conflict_continue)" "no"; then
+      ui_note "$(sd_t port_will_continue)"
+    else
+      fail "required_port_conflict_or_inventory_error" 2
+    fi
+  fi
+}
 printf '%s\n' "$PORT_OUTPUT"
 ui_ok "Puertos disponibles"
 

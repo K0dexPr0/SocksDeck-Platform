@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SocksDeck UI toolkit — HUD de alto contraste para instalador y panel.
-# Sin emojis ni glifos de ancho ambiguo; respeta NO_COLOR y terminales
+# SocksDeck UI toolkit — HUD de alto contraste estilo "script premium" para instalador y panel.
+# Sin emojis ni glifos de ancho ambiguo; respeta NO_COLOR, TERM=dumb y terminales
 # de 50/80/120 columnas. Se puede cargar varias veces sin efectos.
 [[ -n "${SOCKSDECK_UI_LOADED:-}" ]] && return 0
 SOCKSDECK_UI_LOADED=1
@@ -176,46 +176,77 @@ sdu_banner() {
   sdu_box_bottom
 }
 
-sdu_step_bar() {
-  local idx="$1" total="$2" title="$3" width=$(( SDU_INNER - 14 ))
+# Barra de progreso con bloques: sdu_progress <idx> <total> <title> [width]
+sdu_progress() {
+  local idx="$1" total="$2" title="$3" width="${4:-$(( SDU_INNER - 20 ))}"
   local filled=$(( width * idx / (total > 0 ? total : 1) ))
   local bar="" i
   for ((i=0;i<width;i++)); do
-    if (( i < filled )); then bar+="#" ; else bar+="." ; fi
+    if (( i < filled )); then bar+="█"; else bar+="░"; fi
   done
   local label
   label="$(printf '%02d/%02d %s [%s]' "$idx" "$total" "$title" "$bar")"
   if (( SDU_NO_COLOR )); then
-    printf '>> %s\n' "$label"
+    printf '%s\n' "$label"
   else
-    printf '%s>> %s%s\n' "${SDU_CYAN}${SDU_BOLD}" "$label" "${SDU_RESET}"
+    printf '%s%s%s\n' "${SDU_CYAN}${SDU_BOLD}" "$label" "${SDU_RESET}"
   fi
 }
 
+# Barra de pasos (alias mantenido por compatibilidad)
+sdu_step_bar() {
+  sdu_progress "$1" "$2" "$3" "${4:-$(( SDU_INNER - 14 ))}"
+}
+
+# Spinner animado que ejecuta un comando y muestra avance. Ejemplo:
+#   sdu_spinner_run "Instalando paquetes" apt-get install -y foo
+# Solo anima si hay tty; en scripts/bots imprime una línea estática al terminar.
+sdu_spinner_run() {
+  local label="$1"; shift
+  local log="${SDU_LOG:-/tmp/socksdeck-install.log}"
+  local rc=0 frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏') i=0 pid
+  if (( SDU_NO_COLOR )) || ! sdu_has_tty; then
+    "$@" >>"$log" 2>&1 || rc=$?
+    if (( rc == 0 )); then sdu_ok "$label" ; else sdu_err "$label (ver $log)" ; fi
+    return "$rc"
+  fi
+  "$@" >>"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    printf '\r%s%s%s %s%s' "${SDU_CYAN}${SDU_BOLD}" "${frames[$((i % 10))]}" "${SDU_RESET}" "$label" "   "
+    i=$(( i + 1 ))
+    sleep 0.1 2>/dev/null || sleep 1
+  done
+  wait "$pid" || rc=$?
+  printf '\r\033[K'
+  if (( rc == 0 )); then sdu_ok "$label" ; else sdu_err "$label (ver $log)" ; fi
+  return "$rc"
+}
+
 sdu_ok() {
-  if (( SDU_NO_COLOR )); then printf '[OK] %s\n' "$*" ; else printf '%s[OK]%s %s\n' "${SDU_EMERALD}${SDU_BOLD}" "${SDU_RESET}" "$*" ; fi
+  if (( SDU_NO_COLOR )); then printf '[ OK ] %s\n' "$*" ; else printf '%s[ OK ]%s %s\n' "${SDU_EMERALD}${SDU_BOLD}" "${SDU_RESET}" "$*" ; fi
 }
 
 sdu_warn() {
-  if (( SDU_NO_COLOR )); then printf '[!] %s\n' "$*" ; else printf '%s[!]%s %s\n' "${SDU_AMBER}${SDU_BOLD}" "${SDU_RESET}" "$*" ; fi
+  if (( SDU_NO_COLOR )); then printf '[WARN] %s\n' "$*" ; else printf '%s[WARN]%s %s\n' "${SDU_AMBER}${SDU_BOLD}" "${SDU_RESET}" "$*" ; fi
 }
 
 sdu_err() {
-  if (( SDU_NO_COLOR )); then printf '[x] %s\n' "$*" >&2 ; else printf '%s[x]%s %s\n' "${SDU_CRIMSON}${SDU_BOLD}" "${SDU_RESET}" "$*" >&2 ; fi
+  if (( SDU_NO_COLOR )); then printf '[FAIL] %s\n' "$*" >&2 ; else printf '%s[FAIL]%s %s\n' "${SDU_CRIMSON}${SDU_BOLD}" "${SDU_RESET}" "$*" >&2 ; fi
 }
 
 sdu_note() {
-  if (( SDU_NO_COLOR )); then printf '    %s\n' "$*" ; else printf '%s    %s%s\n' "${SDU_GRAY}" "$*" "${SDU_RESET}" ; fi
+  if (( SDU_NO_COLOR )); then printf '       %s\n' "$*" ; else printf '%s       %s%s\n' "${SDU_GRAY}" "$*" "${SDU_RESET}" ; fi
 }
 
-sdu_row() {
+sdu_row() { # sdu_row <label> <value> [state]
   local label="$1" value="$2" state="${3:-}"
   local lpad vcol
   lpad="$(sdu_pad "$label" 24)"
   case "$state" in
-    ok) vcol="${SDU_EMERALD}${value}${SDU_RESET}" ;;
-    warn) vcol="${SDU_AMBER}${value}${SDU_RESET}" ;;
-    bad) vcol="${SDU_CRIMSON}${value}${SDU_RESET}" ;;
+    ok) vcol="${SDU_EMERALD}${SDU_BOLD}${value}${SDU_RESET}" ;;
+    warn) vcol="${SDU_AMBER}${SDU_BOLD}${value}${SDU_RESET}" ;;
+    bad) vcol="${SDU_CRIMSON}${SDU_BOLD}${value}${SDU_RESET}" ;;
     *) vcol="$value" ;;
   esac
   if (( SDU_NO_COLOR )); then
@@ -232,28 +263,6 @@ sdu_mask_key() {
   else
     printf '%s' "****"
   fi
-}
-
-sdu_spinner_run() {
-  local label="$1"; shift
-  local log="${SDU_LOG:-/tmp/socksdeck-install.log}"
-  local rc=0 frames=('|' '/' '-' '\\') i=0 pid
-  if (( SDU_NO_COLOR )) || ! sdu_has_tty; then
-    "$@" >>"$log" 2>&1 || rc=$?
-    if (( rc == 0 )); then sdu_ok "$label" ; else sdu_err "$label (ver $log)" ; fi
-    return "$rc"
-  fi
-  "$@" >>"$log" 2>&1 &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    printf '\r%s%s%s %s%s' "${SDU_CYAN}${SDU_BOLD}" "${frames[$((i % 4))]}" "${SDU_RESET}" "$label" "   "
-    i=$(( i + 1 ))
-    sleep 0.12 2>/dev/null || sleep 1
-  done
-  wait "$pid" || rc=$?
-  printf '\r\033[K'
-  if (( rc == 0 )); then sdu_ok "$label" ; else sdu_err "$label (ver $log)" ; fi
-  return "$rc"
 }
 
 sdu_fetch() {
@@ -285,7 +294,7 @@ sdu_read_tty() {
 }
 
 sdu_prompt() { # sdu_prompt <prompt> [default] -> REPLY
-  local prompt="$1" def="${2:-}" line="" reply_color=""
+  local prompt="$1" def="${2:-}" line=""
   if (( SDU_NO_COLOR )); then
     printf '%s [%s]: ' "$prompt" "$def" >&2
   else
@@ -323,7 +332,7 @@ sdu_summary_box() {
   sdu_box_top "╔" "╗"
   if (( SDU_NO_COLOR )); then sdu_box_center "$title" ; else sdu_box_center "$title" "${SDU_BOLD}${SDU_MAGENTA}${title}${SDU_RESET}" ; fi
   sdu_box_sep
-  local k v state plain pad sp
+  local k v state plain pad sp vcol
   while (( $# >= 2 )); do
     k="$1"; v="$2"; state="${3:-}"; shift "$(( state ? 3 : 2 ))"
     plain="  $(sdu_pad "$k" 24) : $v"
