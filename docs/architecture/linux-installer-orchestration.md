@@ -1,0 +1,68 @@
+# SocksDeck Linux installer task orchestration
+
+## Purpose
+
+`lib/socksdeck-task-runner.sh` provides a bounded dependency-graph runner for
+installer work that is safe to execute as independent tasks. It is a foundation
+for the next installer refactor; the current standalone installer remains
+sequential until its side effects and dependency graph have been mapped and
+validated.
+
+## Task declaration
+
+Source the library and initialize a private log directory and worker limit:
+
+```bash
+source "$SCRIPT_DIR/lib/socksdeck-task-runner.sh"
+sd_task_init /var/log/socksdeck/install-operation-123 2
+```
+
+Register each task as:
+
+```bash
+sd_task_add ID WEIGHT DEPENDENCIES RESOURCE COMMAND ARG...
+```
+
+- IDs are shell-safe identifiers.
+- Weight is a positive integer used for completed-work progress.
+- Dependencies are comma-separated task IDs, or `-` when there are none.
+- Resource is a named mutual-exclusion group, or `-` when unrestricted.
+- Command and arguments are executed as an argv array; command strings are not
+  evaluated and shell interpolation is not performed by the runner.
+
+Example:
+
+```bash
+sd_task_add apt_refresh 2 - apt apt-get update
+sd_task_add install_caddy 3 apt_refresh apt apt-get install -y caddy
+sd_task_add install_curl 1 apt_refresh apt apt-get install -y curl
+sd_task_add prepare_assets 2 - - /usr/local/libexec/socksdeck-prepare-assets
+sd_task_run_all
+sd_task_print_summary
+```
+
+The `apt` resource serializes tasks in that resource group within this
+operation. It does not replace APT/dpkg's own system-wide locking. Do not
+declare tasks parallel merely because they have different names: callers must
+declare true dependencies and shared-resource constraints.
+
+## Failure semantics
+
+- A task starts only after all dependencies succeed.
+- A failed task is recorded with its exit code and a dedicated log.
+- Tasks depending on a failed or skipped task are skipped.
+- Independent tasks may finish, but the overall run returns failure if any
+  task fails or is skipped.
+- A dependency cycle or unsatisfied graph is reported as skipped work and a
+  failed operation.
+- Log directory permissions are restricted to owner access (0700).
+- No automatic rollback is implied. Destructive operations must supply their
+  own backup and recovery strategy before they are registered.
+
+## Integration boundary
+
+This library is not yet wired into `install-standalone.sh`. The installer
+currently has sequential steps with shared APT, PostgreSQL, Caddy and systemd
+state. The next stage must map these dependencies, identify safe parallel
+groups, and keep package-manager operations serialized before migrating any
+production installation path to the scheduler.
