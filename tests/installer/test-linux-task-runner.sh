@@ -3,6 +3,8 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 LIB="$ROOT/deploy/installer/linux/lib/socksdeck-task-runner.sh"
 bash -n "$LIB"
+# The runner advertises Bash 4.3 support; wait -n with PID arguments requires newer Bash.
+grep -Fq 'wait -n 2>/dev/null || true' "$LIB"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 source "$LIB"
 if sd_task_init "$TMP/invalid-jobs" 33; then echo "worker cap was not enforced" >&2; exit 1; fi
