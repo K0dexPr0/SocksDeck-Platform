@@ -80,21 +80,58 @@ sd_task_start() {
   printf 'event=task_started id=%s pid=%s resource=%s\n' "$id" "${SD_TASK_PID[$id]}" "${SD_TASK_RESOURCE[$id]}"
 }
 sd_task_finish_ready() {
-  local id pid rc
+  local id pid rc wait_rc=0
   SD_TASK_FINISHED=0
+
+  # First collect workers that have already published their exit status.
   for id in "${SD_TASK_IDS[@]}"; do
     [[ "${SD_TASK_STATE[$id]}" == running ]] || continue
+    [[ -r "${SD_TASK_RCFILE[$id]}" ]] || continue
     pid="${SD_TASK_PID[$id]}"
-    if [[ -r "${SD_TASK_RCFILE[$id]}" ]]; then
-      wait "$pid" 2>/dev/null || true; rc=1
-      [[ -r "${SD_TASK_RCFILE[$id]}" ]] && { IFS= read -r rc <"${SD_TASK_RCFILE[$id]}" || rc=1; }
-      if [[ "$rc" == 0 ]]; then SD_TASK_STATE["$id"]="succeeded"; printf 'event=task_succeeded id=%s log=%s\n' "$id" "${SD_TASK_LOG[$id]}"
-      else SD_TASK_STATE["$id"]="failed"; SD_TASK_RC["$id"]="$rc"; printf 'event=task_failed id=%s rc=%s log=%s\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2; fi
-      SD_TASK_COMPLETED_WEIGHT=$((SD_TASK_COMPLETED_WEIGHT + SD_TASK_WEIGHT[$id]))
-      sd_task_emit_progress "$id" "${SD_TASK_STATE[$id]}"; SD_TASK_FINISHED=1
+    wait "$pid" 2>/dev/null || true
+    IFS= read -r rc <"${SD_TASK_RCFILE[$id]}" || rc=1
+    if [[ "$rc" =~ ^[0-9]+$ ]] && (( rc == 0 )); then
+      SD_TASK_STATE["$id"]="succeeded"
+      printf 'event=task_succeeded id=%s log=%s\\n' "$id" "${SD_TASK_LOG[$id]}"
+    else
+      [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
+      SD_TASK_STATE["$id"]="failed"; SD_TASK_RC["$id"]="$rc"
+      printf 'event=task_failed id=%s rc=%s log=%s\\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2
     fi
+    SD_TASK_COMPLETED_WEIGHT=$((SD_TASK_COMPLETED_WEIGHT + SD_TASK_WEIGHT[$id]))
+    sd_task_emit_progress "$id" "${SD_TASK_STATE[$id]}"
+    SD_TASK_FINISHED=1
   done
+
+  # If no worker reported completion, wait for any child. This also reaps
+  # children killed before their EXIT trap could write the status file.
+  if (( SD_TASK_FINISHED == 0 )); then
+    wait -n 2>/dev/null || wait_rc=$?
+    for id in "${SD_TASK_IDS[@]}"; do
+      [[ "${SD_TASK_STATE[$id]}" == running ]] || continue
+      pid="${SD_TASK_PID[$id]}"
+      if ! kill -0 "$pid" 2>/dev/null; then
+        rc="$wait_rc"
+        if [[ -r "${SD_TASK_RCFILE[$id]}" ]]; then
+          IFS= read -r rc <"${SD_TASK_RCFILE[$id]}" || rc=1
+        fi
+        [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
+        if (( rc == 0 )); then
+          SD_TASK_STATE["$id"]="succeeded"
+          printf 'event=task_succeeded id=%s log=%s\\n' "$id" "${SD_TASK_LOG[$id]}"
+        else
+          SD_TASK_STATE["$id"]="failed"; SD_TASK_RC["$id"]="$rc"
+          printf 'event=task_failed id=%s rc=%s log=%s\\n' "$id" "$rc" "${SD_TASK_LOG[$id]}" >&2
+        fi
+        wait "$pid" 2>/dev/null || true
+        SD_TASK_COMPLETED_WEIGHT=$((SD_TASK_COMPLETED_WEIGHT + SD_TASK_WEIGHT[$id]))
+        sd_task_emit_progress "$id" "${SD_TASK_STATE[$id]}"
+        SD_TASK_FINISHED=1
+      fi
+    done
+  fi
 }
+
 sd_task_run_all() {
   local id active pending changed failed=0
   sd_task_validate || return
