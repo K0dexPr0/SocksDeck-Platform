@@ -44,4 +44,9 @@ if sd_task_run_all; then exit 1; fi
 sd_task_init "$TMP/duplicate" 1
 sd_task_add same 1 - - true
 if sd_task_add same 1 - - true; then exit 1; fi
+sd_task_init "$TMP/cycle" 1
+sd_task_add cycle_a 1 cycle_b - true
+sd_task_add cycle_b 1 cycle_a - true
+if sd_task_run_all; then echo "cyclic task graph unexpectedly succeeded" >&2; exit 1; fi
+[[ "${SD_TASK_STATE[cycle_a]}" == skipped && "${SD_TASK_STATE[cycle_b]}" == skipped ]]
 echo "SocksDeck task orchestrator tests passed."
