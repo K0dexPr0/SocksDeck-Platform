@@ -62,14 +62,27 @@ declare true dependencies and shared-resource constraints.
 
 ## Integration boundary
 
-The initial integration runs `check-resources.sh` and `check-ports.sh`
+The installer first runs `check-resources.sh` and `check-ports.sh`
 concurrently because both are read-only and independent. Their original
 failure semantics are preserved: insufficient host resources still stop the
 install or request confirmation according to mode, and port conflicts still
 follow the existing non-interactive/interactive policy.
 
-The PostgreSQL, Caddy, proxy-engine, migration and systemd mutation phases
-remain sequential. The next stage must map their dependencies and shared
-resources, keep package-manager operations serialized, and only then migrate
-additional phases to the scheduler. No production VPS has been modified by
-this code change.
+The initial package provisioning is now a declarative chain:
+
+- `deps_core`: base network, security and administration tools;
+- `deps_build`: compiler and native build dependencies, gated by `deps_core`;
+- `deps_postgresql`: database server/client, gated by `deps_build`.
+
+All three tasks share the `apt` resource lock. This deliberately serializes
+APT/dpkg mutations while providing per-phase logs, weighted progress, explicit
+failure propagation and a single task summary. If a phase fails, downstream
+phases are skipped; independent package mutations are not allowed to continue
+against a partially prepared host.
+
+Caddy repository setup and installation, 3proxy acquisition/build, database
+configuration and migrations, API deployment, protocol-engine setup and
+systemd activation remain separate sequential phases. They must not be
+parallelized until their side effects, rollback boundaries and shared resource
+locks have dedicated tests. No production VPS has been modified by this code
+change.
