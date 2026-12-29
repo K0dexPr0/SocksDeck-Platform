@@ -65,4 +65,14 @@ sd_task_init "$TMP/terminated" 1
 sd_task_add terminated 1 - - bash -c 'kill -TERM "$PPID"'
 if sd_task_run_all; then echo "TERM-interrupted task unexpectedly succeeded" >&2; exit 1; fi
 [[ "${SD_TASK_STATE[terminated]}" == failed ]]
+# Independent workers must be collected even when another task fails.
+sd_task_init "$TMP/partial-failure" 2
+[[ "$(stat -c '%a' "$TMP/partial-failure")" == "700" ]]
+sd_task_add failing_worker 1 - - bash -c 'exit 17'
+sd_task_add independent_worker 1 - - bash -c 'sleep 0.1; printf completed >"$1"' _ "$TMP/independent-completed"
+if sd_task_run_all; then echo "partially failed task graph unexpectedly succeeded" >&2; exit 1; fi
+[[ "${SD_TASK_STATE[failing_worker]}" == failed ]]
+[[ "${SD_TASK_STATE[independent_worker]}" == succeeded ]]
+[[ "$(cat "$TMP/independent-completed")" == completed ]]
+[[ "$SD_TASK_COMPLETED_WEIGHT" -eq "$SD_TASK_TOTAL_WEIGHT" ]]
 echo "SocksDeck task orchestrator tests passed."
