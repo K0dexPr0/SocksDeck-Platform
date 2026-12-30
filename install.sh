@@ -4,29 +4,23 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash
 #
-# Este instalador utiliza el sistema oficial de descarga de Hiddify Manager
-# (GPL-3.0): el motor, los servicios y el panel se descargan de GitHub y de
-# PyPI (paquete oficial hiddifypanel). NO requiere clave de licencia y NO
-# depende de ninguna VPS maestra: todo queda instalado en ESTE servidor.
+# Utiliza el sistema oficial de descarga de Hiddify Manager (GPL-3.0):
+#   - hiddify_installer.sh + utils.sh desde GitHub (hiddify/Hiddify-Manager)
+#   - panel: paquete PyPI "hiddifypanel"
+#   - servicios/config: hiddify-manager.zip de GitHub Releases
 #
-#   - Repo motor:  https://github.com/hiddify/Hiddify-Manager
-#   - Panel:       paquete PyPI "hiddifypanel" (publicado por Hiddify)
-#   - Config/cores: GitHub Releases de Hiddify
+# Sin clave de licencia y sin VPS maestra: todo queda en ESTE servidor.
 #
-# Tras instalar:
-#   - CLI:          hiddify  (alias: socksdeck)
-#   - Enlaces:      hiddify admin   (o ver /opt/hiddify-manager/data/current.json)
-#   - Panel HTTP:   http://<IP_PUBLICA>/<RUTA_SECRETA>/admin/
-#   - Puertos:      80/TCP y 443/TCP (HAProxy) + puertos de proxy
+# Compatibilidad: el checkOS de Hiddify main solo acepta Ubuntu; este
+# instalador parchea ese candado para permitir Debian 12/13 y Ubuntu.
 # =============================================================================
 set -Eeuo pipefail
 
 UPSTREAM_REPO="hiddify/Hiddify-Manager"
-UPSTREAM_BOOTSTRAP="https://raw.githubusercontent.com/${UPSTREAM_REPO}/main/common/download.sh"
 INSTALL_DIR="/opt/hiddify-manager"
 LINKS_JSON="${INSTALL_DIR}/data/current.json"
 
-# ── Colores (solo si hay terminal) ────────────────────────────────────────────
+# ── Colores ───────────────────────────────────────────────────────────────────
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != "dumb" ]]; then
   C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
   C_CYAN=$'\033[38;5;45m'; C_GREEN=$'\033[38;5;48m'
@@ -50,7 +44,6 @@ print_banner() {
   printf '%s╚══════════════════════════════════════════════════════════════════════╝%s\n' "$C_CYAN" "$C_RESET"
   printf '\n'
 }
-
 print_banner
 
 # ── Root ──────────────────────────────────────────────────────────────────────
@@ -61,7 +54,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 77
 fi
 
-# ── Canal (release | beta | dev) ──────────────────────────────────────────────
+# ── Canal → rama de scripts ───────────────────────────────────────────────────
 CHANNEL="release"
 for arg in "$@"; do
   case "$arg" in
@@ -70,29 +63,43 @@ for arg in "$@"; do
     release|stable) CHANNEL="release" ;;
   esac
 done
-log "Canal de instalación: ${CHANNEL}"
+case "$CHANNEL" in
+  beta) REF="beta" ;;
+  dev)  REF="dev" ;;
+  *)    REF="main" ;;
+esac
+log "Canal: ${CHANNEL} (rama de scripts: ${REF})"
 
-# ── Dependencias mínimas para descargar el bootstrap ──────────────────────────
-need_apt_update=0
-if ! command -v curl >/dev/null 2>&1 || [[ ! -r /etc/ssl/certs/ca-certificates.crt ]]; then
-  step "Instalando dependencias base (curl, ca-certificates)"
+# ── Dependencias mínimas del propio instalador ────────────────────────────────
+missing=()
+for c in curl python3 jq; do
+  command -v "$c" >/dev/null 2>&1 || missing+=("$c")
+done
+if (( ${#missing[@]} > 0 )); then
+  step "Instalando dependencias base: ${missing[*]}"
   export DEBIAN_FRONTEND=noninteractive
   if command -v apt-get >/dev/null 2>&1; then
     apt-get update -qq || true
-    apt-get install -y -qq curl ca-certificates || fail "No se pudieron instalar curl/ca-certificates."
+    apt-get install -y -qq --no-install-recommends ca-certificates lsb-release "${missing[@]}" \
+      || apt-get install -y -qq ca-certificates lsb-release "${missing[@]}" \
+      || fail "No se pudieron instalar las dependencias base (${missing[*]})."
   else
-    fail "Se requiere curl y un sistema Debian/Ubuntu (apt-get)."
+    fail "Se requiere apt-get (Debian/Ubuntu). Instala manualmente: ${missing[*]}."
   fi
 fi
 
-# ── Swap automático para VPS con poca RAM (Hiddify recomienda ~1 GB) ──────────
+# Evita diálogos de needrestart/reinicio de servicios bajo Debian 13
+export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+export NEEDRESTART_SUSPEND=1
+
+# ── Swap automático para VPS con poca RAM ─────────────────────────────────────
 ensure_swap() {
-  local mem_mb swap_mb
+  local mem_mb swap_mb swapfile="/swapfile-socksdeck"
   mem_mb="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
   swap_mb="$(awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
   if (( mem_mb > 0 && mem_mb < 900 && swap_mb < 512 )); then
-    warn "RAM detectada: ${mem_mb} MB. Hiddify recomienda 1 GB; se creará swap de respaldo (2 GB)."
-    local swapfile="/swapfile-socksdeck"
+    warn "RAM ${mem_mb} MB (<1 GB). Se creará swap de respaldo de 2 GB."
     if [[ ! -f "$swapfile" ]]; then
       if command -v fallocate >/dev/null 2>&1; then
         fallocate -l 2G "$swapfile" 2>/dev/null || dd if=/dev/zero of="$swapfile" bs=1M count=2048 status=none
@@ -101,54 +108,86 @@ ensure_swap() {
       fi
       chmod 600 "$swapfile"
       mkswap "$swapfile" >/dev/null 2>&1 || true
-      swapon "$swapfile" 2>/dev/null || warn "No se pudo activar swap (¿contenedor OpenVZ?). Continúa; puede ir lento."
-      if ! grep -q "^${swapfile}[[:space:]]" /etc/fstab 2>/dev/null; then
-        echo "${swapfile} none swap sw 0 0" >> /etc/fstab || true
-      fi
-      ok "Swap de respaldo configurado."
+      swapon "$swapfile" 2>/dev/null || warn "No se pudo activar swap (¿contenedor?). Continúa; puede ir lento."
+      grep -q "^${swapfile}[[:space:]]" /etc/fstab 2>/dev/null || echo "${swapfile} none swap sw 0 0" >> /etc/fstab
+      ok "Swap configurado."
     fi
   fi
 }
 ensure_swap
 
-# ── Descargar el bootstrap OFICIAL de Hiddify desde GitHub ────────────────────
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/socksdeck-bootstrap.XXXXXX")"
+# ── Utilidad: parchear el checkOS de Hiddify (solo acepta Ubuntu en main) ─────
+patch_os_gate() {
+  local f="$1"
+  [[ -f "$f" ]] || return 0
+  if grep -q 'socksdeck-os-bypass' "$f" 2>/dev/null; then
+    return 0
+  fi
+  # Inserta "return 0" justo después de abrir checkOS(), anulando el candado de distro.
+  sed -i \
+    -e 's/^function checkOS() {/function checkOS() { return 0; # socksdeck-os-bypass/' \
+    -e 's/^checkOS() {/checkOS() { return 0; # socksdeck-os-bypass/' \
+    "$f" 2>/dev/null || true
+  if grep -q 'socksdeck-os-bypass' "$f" 2>/dev/null; then
+    ok "Compatibilidad de SO aplicada en: ${f#/}"
+  fi
+}
+
+# ── Descargar el instalador oficial (mismos archivos que download.sh) ─────────
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/socksdeck-installer.XXXXXX")"
 cleanup() { [[ -n "${WORK_DIR:-}" && -d "$WORK_DIR" ]] && rm -rf "$WORK_DIR"; return 0; }
 trap cleanup EXIT
 
-BOOTSTRAP="${WORK_DIR}/download.sh"
-step "Descargando el instalador oficial desde GitHub (${UPSTREAM_REPO})"
-if ! curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 120 \
-      "${UPSTREAM_BOOTSTRAP}" -o "$BOOTSTRAP"; then
-  fail "No se pudo descargar el instalador de Hiddify desde GitHub. Revisa la conectividad del VPS."
-fi
-# Verificación mínima de que es el script correcto (no una página de error)
-grep -q "Hiddify-Manager" "$BOOTSTRAP" || fail "El bootstrap descargado no es válido."
-ok "Bootstrap descargado."
+RAW_BASE="https://raw.githubusercontent.com/${UPSTREAM_REPO}/refs/heads/${REF}/scripts/common"
 
-# ── Ejecutar el instalador oficial (modo desatendido, logs visibles) ──────────
-# --no-gui: instalación por pasos con salida de texto (funciona con curl|bash).
-# stdin desde /dev/null para que ningún paso interactivo consuma el pipe.
-step "Iniciando la instalación de SocksDeck Manager (esto tarda varios minutos)"
-printf '%s\n' "$C_DIM"
+step "Descargando el instalador oficial desde GitHub (${UPSTREAM_REPO} @ ${REF})"
+curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 120 \
+  "${RAW_BASE}/hiddify_installer.sh" -o "${WORK_DIR}/hiddify_installer.sh" \
+  || fail "No se pudo descargar hiddify_installer.sh desde GitHub."
+curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 120 \
+  "${RAW_BASE}/utils.sh" -o "${WORK_DIR}/utils.sh" \
+  || fail "No se pudo descargar utils.sh desde GitHub."
+
+# Parchear ANTES de ejecutar (el checkOS se invoca al arrancar)
+patch_os_gate "${WORK_DIR}/utils.sh"
+bash -n "${WORK_DIR}/hiddify_installer.sh" || fail "El instalador descargado tiene errores de sintaxis."
+ok "Instalador oficial listo."
+
+# ── Ejecutar el instalador oficial (panel PyPI + servicios del release) ───────
+step "Instalando SocksDeck Manager / motor Hiddify (tarda varios minutos)"
+printf '%s' "$C_DIM"
 set +e
-bash "$BOOTSTRAP" "$CHANNEL" --no-gui </dev/null
+( cd "$WORK_DIR" && bash ./hiddify_installer.sh "$CHANNEL" --no-gui ) </dev/null
 INSTALL_RC=$?
 set -e
-printf '%s\n' "$C_RESET"
+printf '%s' "$C_RESET"
 
-if [[ $INSTALL_RC -ne 0 ]]; then
-  err "El instalador de Hiddify finalizó con código ${INSTALL_RC}."
-  printf '\n' >&2
-  printf '  Revisa el registro de instalación:\n' >&2
-  printf '    %s\n' "ls -t ${INSTALL_DIR}/log/ 2>/dev/null | head; journalctl -u hiddify-panel --no-pager -n 80" >&2
-  printf '  Puedes reintentar sin descargar de nuevo con:\n' >&2
-  printf '    %s\n' "sudo bash ${INSTALL_DIR}/scripts/install.sh --no-gui" >&2
-  exit "$INSTALL_RC"
+# Parchear también la copia instalada (para menú/update/futuras ejecuciones)
+patch_os_gate "${INSTALL_DIR}/scripts/common/utils.sh"
+
+# ── Reparación / reintento de servicios si la primera pasada falló ───────────
+# El instalador de servicios (scripts/install.sh) es re-ejecutable e idempotente.
+if [[ $INSTALL_RC -ne 0 || ! -f "$LINKS_JSON" ]]; then
+  if [[ -f "${INSTALL_DIR}/scripts/install.sh" ]]; then
+    warn "La primera pasada terminó con código ${INSTALL_RC} o aún no generó configuración."
+    step "Completando/reparando servicios con el instalador oficial (reintento)"
+    patch_os_gate "${INSTALL_DIR}/scripts/common/utils.sh"
+    printf '%s' "$C_DIM"
+    set +e
+    bash "${INSTALL_DIR}/scripts/install.sh" --no-gui </dev/null
+    REPAIR_RC=$?
+    set -e
+    printf '%s' "$C_RESET"
+    if [[ $REPAIR_RC -eq 0 ]]; then
+      INSTALL_RC=0
+      ok "La reparación completó la instalación."
+    else
+      warn "El reintento finalizó con código ${REPAIR_RC}."
+    fi
+  fi
 fi
 
-# ── Marca SocksDeck (seguro, no modifica el panel) ────────────────────────────
-step "Aplicando marca SocksDeck (alias de CLI)"
+# ── Marca SocksDeck: wrapper del CLI ─────────────────────────────────────────
 HIDDIFY_CLI="${INSTALL_DIR}/scripts/hiddify"
 if [[ -f "$HIDDIFY_CLI" ]]; then
   cat > /usr/local/bin/socksdeck <<WRAPPER_EOF
@@ -157,16 +196,15 @@ if [[ -f "$HIDDIFY_CLI" ]]; then
 exec bash "${HIDDIFY_CLI}" "\$@"
 WRAPPER_EOF
   chmod 0755 /usr/local/bin/socksdeck
-  ok "Comando 'socksdeck' disponible (wrapper del CLI de Hiddify)."
-fi
-cat > /etc/profile.d/socksdeck.sh <<'PROFILE_EOF'
+  cat > /etc/profile.d/socksdeck.sh <<'PROFILE_EOF'
 # SocksDeck Manager — alias de compatibilidad con el motor Hiddify
 alias socksdeck='hiddify'
 PROFILE_EOF
-chmod 0644 /etc/profile.d/socksdeck.sh 2>/dev/null || true
+  chmod 0644 /etc/profile.d/socksdeck.sh 2>/dev/null || true
+  ok "Comando 'socksdeck' disponible (wrapper del CLI de Hiddify)."
+fi
 
-# ── Enlaces de acceso al panel ───────────────────────────────────────────────
-step "Obteniendo los enlaces de acceso al panel"
+# ── Enlaces del panel ─────────────────────────────────────────────────────────
 PANEL_LINKS=()
 if [[ -f "$LINKS_JSON" ]]; then
   if command -v jq >/dev/null 2>&1; then
@@ -188,12 +226,11 @@ fi
 SERVER_IP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
 
 printf '\n'
-printf '%s╔══════════════════════════════════════════════════════════════════════╗%s\n' "$C_GREEN" "$C_RESET"
-printf '%s║%s  %sSocksDeck Manager instalado correctamente%s                         %s║%s\n' "$C_GREEN" "$C_RESET" "$C_BOLD$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
-printf '%s╚══════════════════════════════════════════════════════════════════════╝%s\n' "$C_GREEN" "$C_RESET"
-printf '\n'
-
 if (( ${#PANEL_LINKS[@]} > 0 )); then
+  printf '%s╔══════════════════════════════════════════════════════════════════════╗%s\n' "$C_GREEN" "$C_RESET"
+  printf '%s║%s  %sSocksDeck Manager instalado correctamente%s                         %s║%s\n' "$C_GREEN" "$C_RESET" "$C_BOLD$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+  printf '%s╚══════════════════════════════════════════════════════════════════════╝%s\n' "$C_GREEN" "$C_RESET"
+  printf '\n'
   printf '  %sEnlaces del panel (ábrelos en el navegador):%s\n' "$C_BOLD" "$C_RESET"
   for link in "${PANEL_LINKS[@]}"; do
     case "$link" in
@@ -204,21 +241,29 @@ if (( ${#PANEL_LINKS[@]} > 0 )); then
   done
   printf '\n'
 else
-  warn "No se pudieron leer los enlaces automáticamente."
-  printf '  Ejecuta en el VPS:  %shiddify admin%s  (o: %ssocksdeck admin%s)\n' "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET"
-  [[ -n "$SERVER_IP" ]] && printf '  O prueba:  %shttp://%s/%s\n' "$C_BOLD" "$SERVER_IP" "$C_RESET"
+  printf '%s╔══════════════════════════════════════════════════════════════════════╗%s\n' "$C_AMBER" "$C_RESET"
+  printf '%s║%s  %sInstalación incompleta o con servicios pendientes%s                  %s║%s\n' "$C_AMBER" "$C_RESET" "$C_BOLD$C_AMBER" "$C_RESET" "$C_AMBER" "$C_RESET"
+  printf '%s╚══════════════════════════════════════════════════════════════════════╝%s\n' "$C_AMBER" "$C_RESET"
   printf '\n'
+  warn "No se generaron enlaces de panel (current.json)."
+  printf '  Revisa el error del servicio y los registros:\n'
+  printf '    %s\n' "sudo socksdeck status"
+  printf '    %s\n' "ls -t ${INSTALL_DIR}/log/ | head"
+  printf '    %s\n' "journalctl -u hiddify-panel -n 120 --no-pager"
+  printf '  Luego reintenta:  %s\n' "sudo bash ${INSTALL_DIR}/scripts/install.sh --no-gui"
+  printf '\n'
+  exit 1
 fi
 
 printf '  %sComandos útiles:%s\n' "$C_BOLD" "$C_RESET"
-printf '    socksdeck admin     Muestra los enlaces y QR del panel\n'
-printf '    socksdeck status    Estado de los servicios\n'
-printf '    socksdeck menu      Menú interactivo de administración\n'
-printf '    socksdeck reset-password   Restablece la contraseña del administrador\n'
+printf '    socksdeck admin            Enlaces y QR del panel\n'
+printf '    socksdeck status           Estado de los servicios\n'
+printf '    socksdeck                  Menú interactivo\n'
+printf '    socksdeck reset-password   Restablecer contraseña del administrador\n'
 printf '\n'
-printf '  %sFirewall / security group:%s abre 80/TCP y 443/TCP (panel) y los puertos de proxy que uses.\n' "$C_BOLD" "$C_RESET"
+printf '  %sFirewall / security group:%s abre 80/TCP y 443/TCP (panel) y los puertos proxy que uses.\n' "$C_BOLD" "$C_RESET"
 [[ -n "$SERVER_IP" ]] && printf '  IP pública detectada: %s%s%s\n' "$C_CYAN" "$SERVER_IP" "$C_RESET"
 printf '\n'
-printf '  %sNota:%s el panel y el motor son Hiddify Manager (GPL-3.0) renombrados como SocksDeck;\n' "$C_DIM" "$C_RESET"
-printf '  la ruta secreta del panel y el certificado autogenerado se gestionan con "socksdeck admin".\n'
+printf '  %sNota:%s el motor y panel son Hiddify Manager (GPL-3.0) bajo la marca SocksDeck;\n' "$C_DIM" "$C_RESET"
+printf '  la ruta secreta y el certificado autogenerado se gestionan con "socksdeck admin".\n'
 printf '\n'
