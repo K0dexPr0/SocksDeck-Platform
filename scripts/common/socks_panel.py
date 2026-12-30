@@ -518,6 +518,89 @@ def cmd_kodex_delete(p: "Panel", a) -> int:
     return 0
 
 
+# ── Visibilidad de proxies en la suscripcion (custom_proxy_ids por dominio) ────
+def _domains(p: "Panel") -> list[dict]:
+    _, data = p.call("GET", "/domains-page/")
+    if isinstance(data, dict):
+        return data.get("domains") or []
+    return data or []
+
+
+def _proxies(p: "Panel") -> list[dict]:
+    _, items = p.call("GET", "/custom-proxies/")
+    return items or []
+
+
+def cmd_vis_domains(p: "Panel", a) -> int:
+    doms = _domains(p)
+    if getattr(a, "tsv", False):
+        for d in doms:
+            ids = d.get("custom_proxy_ids") or []
+            print(f"{d.get('id')}\t{d.get('domain')} ({d.get('mode')}/{d.get('fake_mode')}, {len(ids)} proxies)")
+        return 0
+    print(f"{'ID':<4}{'DOMINIO':<34}{'MODO':<10}{'FAKE':<10}{'#PROXIES':>9}")
+    print("-" * 72)
+    for d in doms:
+        ids = d.get("custom_proxy_ids") or []
+        print(f"{d.get('id'):<4}{str(d.get('domain'))[:34]:<34}{str(d.get('mode')):<10}{str(d.get('fake_mode')):<10}{len(ids):>9}")
+    return 0
+
+
+def cmd_vis_proxies(p: "Panel", a) -> int:
+    items = _proxies(p)
+    if not getattr(a, "all", False):
+        # Por defecto solo los personalizados/no-builtin y los SOCKS
+        items = [x for x in items if (not x.get("is_builtin")) or str(x.get("proto", "")).lower() == "socks"]
+    print(f"{'ID':<5}{'ON':<5}{'TIPO':<10}{'MODO':<26}{'NOMBRE'}")
+    print("-" * 80)
+    for x in items:
+        kind = "builtin" if x.get("is_builtin") else "custom"
+        print(f"{x.get('id'):<5}{str(x.get('enable')):<5}{kind:<10}{str(x.get('mode')):<26}{x.get('name')}")
+    print(f"\n({len(items)} proxies mostrados)")
+    return 0
+
+
+def _reset_cache(p: "Panel") -> None:
+    for method in ("POST", "GET"):
+        try:
+            p.call(method, "/reset-cache/")
+            print("Cache de suscripciones reiniciada.")
+            return
+        except Exception:
+            continue
+    print("AVISO: no se pudo reiniciar la cache automaticamente (los cambios tardan unos minutos).")
+
+
+def cmd_vis_set(p: "Panel", a) -> int:
+    ids = [int(x) for x in (a.ids or "").split(",") if x.strip().isdigit()]
+    p.call("PATCH", f"/domains-page/{a.domain}/", {"custom_proxy_ids": ids})
+    print(f"Dominio {a.domain}: custom_proxy_ids = {ids if ids else 'TODOS (lista vacia)'}")
+    if not getattr(a, "no_cache", False):
+        _reset_cache(p)
+    return 0
+
+
+def cmd_vis_preset(p: "Panel", a) -> int:
+    proxies = _proxies(p)
+    if a.preset == "all":
+        ids: list[int] = []
+    elif a.preset == "custom":
+        ids = [int(x["id"]) for x in proxies if not x.get("is_builtin")]
+    elif a.preset == "kodex":
+        ids = [int(x["id"]) for x in proxies
+               if str(x.get("proto", "")).lower() == "socks"
+               and ("kodexdev" in str(x.get("name", "")).lower() or not x.get("is_builtin"))]
+    else:
+        raise SystemExit("preset invalido")
+    # Quitar duplicados preservando orden
+    ids = list(dict.fromkeys(ids))
+    p.call("PATCH", f"/domains-page/{a.domain}/", {"custom_proxy_ids": ids})
+    label = {"all": "TODOS", "custom": "solo personalizados", "kodex": "solo SOCKS/KodexDev"}[a.preset]
+    print(f"Dominio {a.domain} -> preset {label}: {ids if ids else '[] (todos los proxies)'}")
+    _reset_cache(p)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="socks_panel")
     ap.add_argument("--base"); ap.add_argument("--secret"); ap.add_argument("--key")
@@ -552,6 +635,17 @@ def main() -> int:
     kd = sub.add_parser("kodex-delete")
     kd.add_argument("--id", type=int, required=True)
     kd.add_argument("--yes", action="store_true")
+
+    vd = sub.add_parser("vis-domains"); vd.add_argument("--tsv", action="store_true")
+    vp = sub.add_parser("vis-proxies"); vp.add_argument("--all", action="store_true")
+    vs = sub.add_parser("vis-set")
+    vs.add_argument("--domain", type=int, required=True)
+    vs.add_argument("--ids", default="")
+    vs.add_argument("--no-cache", action="store_true")
+    vpr = sub.add_parser("vis-preset")
+    vpr.add_argument("--domain", type=int, required=True)
+    vpr.add_argument("--preset", choices=["all", "custom", "kodex"], required=True)
+
     e = sub.add_parser("export")
     e.add_argument("--csv", default=str(EXPORT_CSV)); e.add_argument("--proxies", default=str(EXPORT_PROXIES))
 
@@ -573,6 +667,8 @@ def main() -> int:
         "pick": cmd_pick, "export": cmd_export,
         "kodex-install": cmd_kodex_install, "kodex-list": cmd_kodex_list,
         "kodex-delete": cmd_kodex_delete,
+        "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
+        "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
     }
     return handlers[a.cmd](panel, a)
 

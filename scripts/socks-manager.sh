@@ -246,6 +246,63 @@ act_kodex_manage() {
   rm -f "$tmp" /tmp/kodex-choice
 }
 
+# ── Visibilidad de proxies en la suscripcion (por Dominio) ────────────────────
+pick_domain() {
+  local tmp; tmp=$(mktemp)
+  "$PY" "$PANEL_PY" vis-domains --tsv >"$tmp" 2>/dev/null
+  local items=() id label
+  while IFS=$'\t' read -r id label; do
+    [ -z "$id" ] && continue
+    items+=("$id" "$label")
+  done < "$tmp"
+  rm -f "$tmp"
+  [ "${#items[@]}" -eq 0 ] && { msg "No se pudieron listar dominios." 8 50; return 1; }
+  PICKED_DOMAIN=$(whiptail --title "Dominio de la suscripcion" --menu \
+    "Elige el dominio cuyo enlace importaste en Hiddify:" 20 84 8 "${items[@]}" 3>&1 1>&2 2>&3) || return 1
+}
+
+act_visibility() {
+  while true; do
+    local sub
+    sub=$(whiptail --title "Visibilidad de proxies en la suscripcion" --menu \
+      "Hiddify filtra por Dominio (lista custom_proxy_ids).\nLista vacia = TODOS los builtin (300+)." 20 86 7 \
+      "dom"    "Ver dominios y #proxies actuales" \
+      "px"     "Ver proxies personalizados / SOCKS" \
+      "custom" "Curar: solo MIS proxies personalizados" \
+      "kodex"  "Curar: solo proxies SOCKS/KodexDev" \
+      "ids"    "Curar: lista manual de IDs" \
+      "all"    "Restaurar: mostrar TODOS (lista vacia)" \
+      "back"   "Volver" \
+      3>&1 1>&2 2>&3) || break
+    case "$sub" in
+      dom)  run_box "Dominios" 20 90 vis-domains ;;
+      px)   run_box "Proxies personalizados/SOCKS" 22 90 vis-proxies ;;
+      custom|kodex|ids|all)
+        pick_domain || continue
+        local d="$PICKED_DOMAIN" out rc
+        local tmp; tmp=$(mktemp)
+        if [ "$sub" = "custom" ]; then
+          "$PY" "$PANEL_PY" vis-preset --domain "$d" --preset custom >"$tmp" 2>&1; rc=$?
+        elif [ "$sub" = "kodex" ]; then
+          "$PY" "$PANEL_PY" vis-preset --domain "$d" --preset kodex >"$tmp" 2>&1; rc=$?
+        elif [ "$sub" = "all" ]; then
+          "$PY" "$PANEL_PY" vis-preset --domain "$d" --preset all >"$tmp" 2>&1; rc=$?
+        else
+          local ids
+          ids=$(whiptail --inputbox "IDs de proxy separados por coma (ej: 119,120):" 9 70 "119" 3>&1 1>&2 2>&3) || { rm -f "$tmp"; continue; }
+          "$PY" "$PANEL_PY" vis-set --domain "$d" --ids "$ids" >"$tmp" 2>&1; rc=$?
+        fi
+        whiptail --title "Resultado (dominio $d)" --textbox "$tmp" 14 84
+        rm -f "$tmp"
+        if [ "${rc:-0}" -eq 0 ]; then
+          msg "Listo. Reinicia/actualiza la suscripcion en la app Hiddify (y espera ~1 min por la cache)." 10 72
+        fi
+        ;;
+      back|"") break ;;
+    esac
+  done
+}
+
 # ── Bucle del menu ────────────────────────────────────────────────────────────
 while true; do
   COUNT=$("$PY" "$PANEL_PY" pick 2>/dev/null | wc -l | tr -d ' ')
@@ -263,6 +320,7 @@ while true; do
     "9" "Activar SOCKS nativo y aplicar config" \
     "10" "⭐ Instalar KodexDev Proxy (SOCKS directo)" \
     "11" "Administrar proxies KodexDev (ver/eliminar)" \
+    "12" "👁 Visibilidad de proxies en la suscripcion" \
     "0" "Salir" \
     3>&1 1>&2 2>&3) || break
 
@@ -278,6 +336,7 @@ while true; do
     9) act_enable_socks; act_apply ;;
     10) act_kodex_install ;;
     11) act_kodex_manage ;;
+    12) act_visibility ;;
     0|"") break ;;
   esac
 done
