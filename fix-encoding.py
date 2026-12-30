@@ -15,9 +15,11 @@ replacements = [
     (b'v??lida', 'válida'.encode('utf-8')),
     (b'v??lido', 'válido'.encode('utf-8')),
     (b'actualizaci??n', 'actualización'.encode('utf-8')),
+    (b'Actualizaci??n', 'Actualización'.encode('utf-8')),
     (b'encontr??', 'encontró'.encode('utf-8')),
     (b'tocar??', 'tocará'.encode('utf-8')),
     (b'configuraci??n', 'configuración'.encode('utf-8')),
+    (b'Configuraci??n', 'Configuración'.encode('utf-8')),
     (b'inv??lido', 'inválido'.encode('utf-8')),
     (b'conexi??n', 'conexión'.encode('utf-8')),
     (b'cl??ster', 'clúster'.encode('utf-8')),
@@ -38,6 +40,9 @@ replacements = [
     (b'super??', 'superó'.encode('utf-8')),
     (b'interrupci??n', 'interrupción'.encode('utf-8')),
     (b'aplicaci??n', 'aplicación'.encode('utf-8')),
+    (b'instalaci??n', 'instalación'.encode('utf-8')),
+    (b'recuper??', 'recuperó'.encode('utf-8')),
+    (b'restaur??', 'restauró'.encode('utf-8')),
 ]
 for old, new in replacements:
     data = data.replace(old, new)

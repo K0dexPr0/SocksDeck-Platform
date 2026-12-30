@@ -8,7 +8,7 @@ CONFIG="/etc/socksdeck"
 STATE="/var/lib/socksdeck-updater"
 BACKUPS="/var/backups/socksdeck"
 SERVICE="socksdeck-api.service"
-PINNED_RELEASE_PUBLIC_KEY_SHA256="bb80d4434c3cc732455e33c82652d8a626a6fc76ded12d293a12f48958a10124"
+PINNED_RELEASE_PUBLIC_KEY_SHA256="6b80edfb43579df56d88b2b89fa55746343445eb3acc4a4c3aa526f04152223c"
 TMP=""
 NEW=""
 log(){ printf '[SocksDeck updater] %s\n' "$*"; }
@@ -39,7 +39,7 @@ cleanup(){
     if mv "$OLD" "$PREFIX"; then
       OLD=""
       systemctl daemon-reload >/dev/null 2>&1
-      systemctl start "$SERVICE" >/dev/null 2>&1 || log "ATENCIÓN: se restaur?? el directorio anterior, pero el servicio no pudo arrancar."
+      systemctl start "$SERVICE" >/dev/null 2>&1 || log "ATENCIÓN: se restauró el directorio anterior, pero el servicio no pudo arrancar."
     else
       log "ERROR CRÍTICO: no se pudo restaurar $OLD. No elimines el respaldo $BACKUP."
     fi
@@ -68,20 +68,20 @@ if ((${#STALE_OLD[@]} > 1)); then
   fail "Se encontraron varios directorios rollback antiguos; se requiere recuperación manual: ${STALE_OLD[*]}"
 elif ((${#STALE_OLD[@]} == 1)); then
   STALE_OLD_PATH="${STALE_OLD[0]}"
-  [[ -x "$STALE_OLD_PATH/SocksDeck.Api" && -d "$STALE_OLD_PATH/wwwroot" ]] || fail "El directorio rollback interrumpido no parece una instalaci??n válida: $STALE_OLD_PATH"
+  [[ -x "$STALE_OLD_PATH/SocksDeck.Api" && -d "$STALE_OLD_PATH/wwwroot" ]] || fail "El directorio rollback interrumpido no parece una instalación válida: $STALE_OLD_PATH"
   RECOVERY_DIR="$(mktemp -d "$BACKUPS/interrupted.XXXXXX")"
   chown root:root "$RECOVERY_DIR"
   chmod 0700 "$RECOVERY_DIR"
   if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
     OLD="$STALE_OLD_PATH"
-    mv "$OLD" "$PREFIX" || fail "No se pudo restaurar la instalaci??n previa desde $STALE_OLD_PATH."
+    mv "$OLD" "$PREFIX" || fail "No se pudo restaurar la instalación previa desde $STALE_OLD_PATH."
     OLD=""
     systemctl daemon-reload
-    systemctl start "$SERVICE" || fail "Se restaur?? el directorio previo, pero el servicio no pudo arrancar."
-    log "Se recuper?? la instalaci??n previa tras detectar una interrupción del cambio de directorio."
+    systemctl start "$SERVICE" || fail "Se restauró el directorio previo, pero el servicio no pudo arrancar."
+    log "Se recuperó la instalación previa tras detectar una interrupción del cambio de directorio."
   elif curl --fail --silent --max-time 3 http://127.0.0.1:5080/health/ready >/dev/null; then
     mv "$STALE_OLD_PATH" "$RECOVERY_DIR/previous-control-plane"
-    log "Se detectó una instalaci??n activa y saludable; el directorio anterior quedó preservado en $RECOVERY_DIR."
+    log "Se detectó una instalación activa y saludable; el directorio anterior quedó preservado en $RECOVERY_DIR."
   else
     systemctl stop "$SERVICE" || true
     mv "$PREFIX" "$RECOVERY_DIR/failed-control-plane" || fail "No se pudo preservar el directorio activo no saludable."
@@ -89,12 +89,12 @@ elif ((${#STALE_OLD[@]} == 1)); then
     mv "$OLD" "$PREFIX" || fail "No se pudo restaurar el directorio previo desde $STALE_OLD_PATH."
     OLD=""
     systemctl daemon-reload
-    systemctl start "$SERVICE" || fail "Se restaur?? el directorio previo, pero el servicio no pudo arrancar."
-    log "Se restaur?? la versión previa porque la instalaci??n activa no superó /health/ready."
+    systemctl start "$SERVICE" || fail "Se restauró el directorio previo, pero el servicio no pudo arrancar."
+    log "Se restauró la versión previa porque la instalación activa no superó /health/ready."
   fi
 fi
 
-[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalaci??n válida en $PREFIX."
+[[ -x "$PREFIX/SocksDeck.Api" && -d "$PREFIX/wwwroot" ]] || fail "No se detectó una instalación válida en $PREFIX."
 systemctl is-active --quiet "$SERVICE" || fail "El servicio $SERVICE no está activo; revisa el servicio antes de actualizar."
 TMP="$(mktemp -d /var/tmp/socksdeck-update.XXXXXX)"
 chmod 0700 "$TMP"
@@ -345,7 +345,7 @@ if ! systemctl start "$SERVICE"; then
   OLD=""
   systemctl daemon-reload
   systemctl start "$SERVICE" || true
-  fail "Actualizaci??n revertida automáticamente. Revisa journalctl -u $SERVICE."
+  fail "Actualización revertida automáticamente. Revisa journalctl -u $SERVICE."
 fi
 READY=0
 for _ in {1..30}; do
@@ -360,7 +360,7 @@ if [[ "$READY" -ne 1 ]]; then
   OLD=""
   systemctl daemon-reload
   systemctl start "$SERVICE" || true
-  fail "Actualizaci??n revertida: la API no superó /health/ready."
+  fail "Actualización revertida: la API no superó /health/ready."
 fi
 # Refresh the privileged entry points and CLI before discarding the rollback directory.
 install -o root -g root -m 0755 "$PREFIX/deploy/installer/linux/socksdeck-update.sh" /usr/local/sbin/socksdeck-update.new
@@ -391,5 +391,5 @@ mv "$STATE/current-version.tmp" "$STATE/current-version"
 rm -rf "$OLD"
 OLD=""
 UPDATE_SUCCEEDED=1
-log "Actualizaci??n completada: $CURRENT -> $TAG"
-log "Panel web actualizado. Configuraci??n, secretos, base de datos y claves se conservaron."
+log "Actualización completada: $CURRENT -> $TAG"
+log "Panel web actualizado. Configuración, secretos, base de datos y claves se conservaron."

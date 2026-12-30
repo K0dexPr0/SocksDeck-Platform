@@ -31,7 +31,7 @@ fail() { err "$*"; exit 1; }
 # ── Constantes ────────────────────────────────────────────────────────────────
 REPO="K0dexPr0/SocksDeck-Platform"
 RELEASE_BASE="https://github.com/${REPO}/releases/latest/download"
-PINNED_RELEASE_PUBLIC_KEY_SHA256="bb80d4434c3cc732455e33c82652d8a626a6fc76ded12d293a12f48958a10124"
+PINNED_RELEASE_PUBLIC_KEY_SHA256="6b80edfb43579df56d88b2b89fa55746343445eb3acc4a4c3aa526f04152223c"
 
 # ── Valores por defecto ───────────────────────────────────────────────────────
 DOMAIN="${SOCKSDECK_DOMAIN:-}"
@@ -49,6 +49,7 @@ FORCE=0
 DRY_RUN=0
 PREVIEW=0
 UNINSTALL=0
+NON_INTERACTIVE=0
 
 usage() {
   cat <<'EOF'
@@ -132,7 +133,7 @@ while (($#)); do
     --force) FORCE=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --preview|--ephemeral) PREVIEW=1; DRY_RUN=1; shift ;;
-    --non-interactive|--yes|-y) shift ;;
+    --non-interactive|--yes|-y) NON_INTERACTIVE=1; shift ;;
     --help|-h) usage ;;
     *) fail "Argumento desconocido: $1 (usa --help)" ;;
   esac
@@ -147,6 +148,30 @@ case "$(printf '%s' "$LANG_CODE" | tr '[:upper:]' '[:lower:]')" in
   pt*|portugu*) LANG_CODE=pt ;;
   *) fail "Idioma inválido: $LANG_CODE (usa es, en o pt)" ;;
 esac
+
+# ── Preguntas interactivas (perfil y puertos) ──────────────────────────────────
+if [[ "$NON_INTERACTIVE" -eq 0 && "$UNINSTALL" -eq 0 && "$DRY_RUN" -eq 0 && -r /dev/tty ]]; then
+  echo ""
+  printf 'Perfil [full|lite]: '
+  IFS= read -r ANS </dev/tty || ANS=""
+  if [[ -n "${ANS:-}" ]]; then PROFILE="$(printf '%s' "$ANS" | tr '[:upper:]' '[:lower:]')"; fi
+  case "$PROFILE" in full|lite) ;; *) fail "Perfil inválido: $PROFILE (usa full o lite)" ;; esac
+  printf 'Puerto SOCKS5 [%s]: ' "$SOCKS_PORT"
+  IFS= read -r ANS </dev/tty || ANS=""
+  [[ -n "${ANS:-}" ]] && SOCKS_PORT="$ANS"
+  printf 'Puerto HTTP CONNECT [%s]: ' "$PROXY_HTTP_PORT"
+  IFS= read -r ANS </dev/tty || ANS=""
+  [[ -n "${ANS:-}" ]] && PROXY_HTTP_PORT="$ANS"
+  printf 'Puerto Xray [%s]: ' "$XRAY_PORT"
+  IFS= read -r ANS </dev/tty || ANS=""
+  [[ -n "${ANS:-}" ]] && XRAY_PORT="$ANS"
+  printf 'Puerto Shadowsocks [%s]: ' "$SHADOWSOCKS_PORT"
+  IFS= read -r ANS </dev/tty || ANS=""
+  [[ -n "${ANS:-}" ]] && SHADOWSOCKS_PORT="$ANS"
+  printf 'Puerto del panel [%s]: ' "$PANEL_PORT"
+  IFS= read -r ANS </dev/tty || ANS=""
+  [[ -n "${ANS:-}" ]] && PANEL_PORT="$ANS"
+fi
 
 # Optional ADM license key: format is validated before any download or host change.
 if [[ -n "$ADM_KEY" ]]; then
@@ -200,6 +225,26 @@ for ((i=0; i<${#used_ports[@]}; i++)); do
     fi
   done
 done
+
+# ── Spinner helper for downloads/validation (non-blocking, respects NO_COLOR/TERM) ──
+spin() {
+  local msg="$1"; shift
+  local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+  local i=0 pid rc
+  if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != "dumb" ]]; then
+    "$@" & pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      printf '\r%s%s%s %s\n' "$C_CYAN" "$(date '+%H:%M:%S')" "$C_RESET" "$msg" >&2
+      i=$(( (i+1) % 10 ))
+      sleep 0.08
+    done
+    wait "$pid"; rc=$?
+    printf '\r\033[K\n'
+    return "$rc"
+  else
+    "$@"; return $?
+  fi
+}
 
 # ── Root y dependencias base ──────────────────────────────────────────────────
 if [[ "$EUID" -ne 0 ]]; then
@@ -319,6 +364,17 @@ printf '\n'
 
 if [[ "$MODE" == "ip" ]]; then
   warn "Asegúrate de permitir TCP/$PANEL_PORT (panel) en el firewall/security group del VPS."
+fi
+
+# ── Confirmación ────────────────────────────────────────────────────────────────
+if [[ "$NON_INTERACTIVE" -eq 0 && "$DRY_RUN" -eq 0 && "$MODE" != "uninstall" && -r /dev/tty ]]; then
+  echo ""
+  printf '¿Continuar con la instalación? [s/N]: '
+  IFS= read -r ANS </dev/tty || ANS=""
+  case "$ANS" in
+    s|S|y|Y) : ;;
+    *) err "Instalación cancelada por el usuario."; exit 0 ;;
+  esac
 fi
 
 # ── Descargar y verificar release desde GitHub ────────────────────────────────
