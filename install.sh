@@ -407,6 +407,10 @@ ACTUAL_KEY_SHA256="$(sha256sum "$TMP_DIR/SocksDeck-Release-Public-Key.pub" | awk
 [[ "$ACTUAL_KEY_SHA256" == "$PINNED_RELEASE_PUBLIC_KEY_SHA256" ]] || \
   fail "La huella de la clave pública de release no coincide con la clave fijada."
 
+# Normalizar finales de línea a LF antes de verificar (el manifiesto puede venir con CRLF desde Windows)
+# Usamos sed para limpiar in-place y evitar diferencias de hash por EOL
+sed -i 's/\r$//' "$TMP_DIR/SHA256SUMS.txt"
+
 openssl pkeyutl -verify -rawin -pubin \
   -inkey "$TMP_DIR/SocksDeck-Release-Public-Key.pub" \
   -in "$TMP_DIR/SHA256SUMS.txt" \

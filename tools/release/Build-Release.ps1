@@ -315,7 +315,8 @@ $ManifestLines = foreach ($Artifact in ($Artifacts | Sort-Object)) {
     $Hash = (Get-FileHash -LiteralPath $Artifact -Algorithm SHA256).Hash.ToLowerInvariant()
     "$Hash  $([System.IO.Path]::GetFileName($Artifact))"
 }
-$ManifestLines | Set-Content -LiteralPath $ManifestPath -Encoding ASCII
+# Write manifest con LF (Unix) para que funcione en cualquier cliente Linux
+$null = [System.IO.File]::WriteAllLines($ManifestPath, $ManifestLines, [System.Text.Encoding]::ASCII)
 
 if (-not [string]::IsNullOrWhiteSpace($SigningKeyPath)) {
     $SigningKeyPath = (Resolve-Path -LiteralPath $SigningKeyPath -ErrorAction Stop).Path
