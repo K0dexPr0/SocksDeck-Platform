@@ -151,8 +151,13 @@ fi
 step "Aplicando marca SocksDeck (alias de CLI)"
 HIDDIFY_CLI="${INSTALL_DIR}/scripts/hiddify"
 if [[ -f "$HIDDIFY_CLI" ]]; then
-  ln -sf "$HIDDIFY_CLI" /usr/local/bin/socksdeck
-  ok "Comando 'socksdeck' disponible (alias de 'hiddify')."
+  cat > /usr/local/bin/socksdeck <<WRAPPER_EOF
+#!/usr/bin/env bash
+# Wrapper SocksDeck -> CLI del motor Hiddify Manager
+exec bash "${HIDDIFY_CLI}" "\$@"
+WRAPPER_EOF
+  chmod 0755 /usr/local/bin/socksdeck
+  ok "Comando 'socksdeck' disponible (wrapper del CLI de Hiddify)."
 fi
 cat > /etc/profile.d/socksdeck.sh <<'PROFILE_EOF'
 # SocksDeck Manager — alias de compatibilidad con el motor Hiddify
