@@ -31,6 +31,34 @@ if [ ! -d "$HIDDIFY_DIR" ]; then
   exit 1
 fi
 
+# ── Retirar el sistema SOCKS inyectado legado (v1) ────────────────────────────
+# La version anterior inyectaba un inbound socks5-direct-in directamente en
+# xray.json mediante un bloque en pre-start.sh + un cron. Eso creaba un SOCKS
+# "paralelo" invisible para el Panel y podia chocar por el puerto 10808 con el
+# Custom Proxy nativo del Panel. Se desactiva de forma segura (con backup),
+# conservando socks5_users.txt y el inyector como respaldo.
+cleanup_legacy_injector() {
+  local pre="$HIDDIFY_DIR/services/xray/pre-start.sh"
+  if [ -f "$pre" ] && grep -q "CUSTOM_SOCKS5_INJECT_START" "$pre"; then
+    cp -a "$pre" "${pre}.bak-socksdeck-legacy" 2>/dev/null || true
+    PYBIN="$(command -v python3 || echo /opt/hiddify-manager/.venv313/bin/python)"
+    "$PYBIN" - "$pre" <<'PYCLEAN'
+import re, sys, pathlib
+p = pathlib.Path(sys.argv[1])
+s = p.read_text(encoding="utf-8", errors="replace")
+s2 = re.sub(r"\n?# CUSTOM_SOCKS5_INJECT_START.*?# CUSTOM_SOCKS5_INJECT_END\n?",
+            "\n", s, flags=re.S)
+p.write_text(s2, encoding="utf-8")
+print("legacy pre-start hook removido")
+PYCLEAN
+  fi
+  if [ -f /etc/cron.d/socks5-expiration ]; then
+    rm -f /etc/cron.d/socks5-expiration
+    echo "cron legado socks5-expiration removido"
+  fi
+}
+cleanup_legacy_injector
+
 export DEBIAN_FRONTEND=noninteractive
 command -v whiptail >/dev/null 2>&1 || { apt-get update -qq || true; apt-get install -y -qq whiptail || true; }
 command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl || true
