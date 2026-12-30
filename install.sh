@@ -1,171 +1,210 @@
 #!/usr/bin/env bash
 # =============================================================================
-# SocksDeck ADM — Instalador de un comando desde GitHub
-# Estilo Hiddify Manager: una línea, sin claves, sin dominio obligatorio.
-#
-# Ejecutar como root en tu VPS:
+# SocksDeck ADM — Instalador de un comando (estilo Hiddify Manager)
 #
 #   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | bash
 #
-# Opciones (variables de entorno o argumentos):
-#   SOCKSDECK_DOMAIN   --domain   Dominio del panel (opcional; por defecto usa IP del VPS)
-#   SOCKSDECK_HTTP_PORT --http-port Puerto del panel web (defecto 8080)
-#   SOCKSDECK_SOCKS_PORT --socks-port Puerto SOCKS5 (defecto 1080)
-#   SOCKSDECK_PROFILE --profile   full|lite (defecto lite)
-#   SOCKSDECK_ADM_KEY --adm-key   Clave de licencia ADM (opcional; modo gratuito si no se especifica)
-#   SOCKSDECK_NO_KEY --no-key     Forzar modo gratuito sin licencia
-#
-# Sin clave de licencia = modo gratuito completo.
-# Sin dominio = panel accesible por http://IP_DEL_VPS:PUERTO
+# Descarga el release bundle pre-compilado, lo verifica y lo instala.
+# Sin clave de licencia obligatoria. Panel por http://IP:PUERTO si no hay dominio.
 # =============================================================================
 set -Eeuo pipefail
 
-# ── Valores por defecto (sobrescritos por variables de entorno o argumentos) ──
+# ── Colores estilo Hiddify ──
+C_RESET="\033[0m"
+C_BOLD="\033[1m"
+C_CYAN="\033[38;5;45m"
+C_EMERALD="\033[38;5;48m"
+C_AMBER="\033[38;5;214m"
+C_CRIMSON="\033[38;5;197m"
+C_WHITE="\033[38;5;255m"
+
+have_tty() { [[ -t 1 ]] && [[ -z "${NO_COLOR:-}" ]] && [[ "${TERM:-dumb}" != "dumb" ]]; }
+c() { if have_tty; then printf '%s' "$1"; fi; }
+
+log()   { printf '%b[%s]%b %s\n' "$(c $C_CYAN)" "$(date '+%H:%M:%S')" "$(c $C_RESET)" "$*"; }
+ok()    { printf '%b✓%b %s\n' "$(c $C_EMERALD)" "$(c $C_RESET)" "$*"; }
+warn()  { printf '%b⚠%b %s\n' "$(c $C_AMBER)" "$(c $C_RESET)" "$*"; }
+err()   { printf '%b✗%b %s\n' "$(c $C_CRIMSON)" "$(c $C_RESET)" "$*" >&2; }
+info()  { printf '%bℹ%b %s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$*"; }
+
+spin() {
+  local pid=$1 msg=$2
+  local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' i=0
+  while kill -0 "$pid" 2>/dev/null; do
+    i=$(( (i+1) % 10 ))
+    printf '\r%s%s%s %s' "$(c $C_CYAN)" "${frames:$i:1}" "$(c $C_RESET)" "$msg"
+    sleep 0.1
+  done
+  printf '\r\033[K'
+}
+
+# ── Valores por defecto ──
 DOMAIN="${SOCKSDECK_DOMAIN:-}"
 HTTP_PORT="${SOCKSDECK_HTTP_PORT:-8080}"
 SOCKS_PORT="${SOCKSDECK_SOCKS_PORT:-1080}"
 PROFILE="${SOCKSDECK_PROFILE:-lite}"
 ADM_KEY="${SOCKSDECK_ADM_KEY:-}"
 NON_INTERACTIVE=1
+ADM_API="${SOCKSDECK_API:-https://api.socksdeck-jdlc.online/v1}"
 
 usage() {
-  cat <<'EOF'
+  cat <<EOF
 SocksDeck ADM — Instalador de un comando desde GitHub
 
-Uso:
   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | bash
 
-Opciones (pueden ir como variable de entorno o como argumento --opcion=valor):
+Opciones (variable de entorno o --opcion=valor):
 
-  SOCKSDECK_DOMAIN / --domain=FQDN
-      Dominio público del panel. Si no se indica, el panel se sirve por
-      http://IP_DEL_VPS:PUERTO (sin TLS, sin dominio).
-
-  SOCKSDECK_HTTP_PORT / --http-port=PUERTO
-      Puerto del panel web (defecto: 8080).
-
-  SOCKSDECK_SOCKS_PORT / --socks-port=PUERTO
-      Puerto SOCKS5 / HTTP CONNECT (defecto: 1080).
-
-  SOCKSDECK_PROFILE / --profile=full|lite
-      full  = 3proxy + Xray VLESS/REALITY + sing-box Shadowsocks 2022
-      lite  = solo 3proxy (recomendado para VPS con pocos recursos)
-      (defecto: lite)
-
-  SOCKSDECK_ADM_KEY / --adm-key=KEY
-      Clave de licencia ADM (formato ADM-XXXX-XXXX-XXXX).
-      Si no se especifica, se instala en modo gratuito sin clave.
-
-  SOCKSDECK_NO_KEY / --no-key
-      Forzar modo gratuito sin licencia (ignora SOCKSDECK_ADM_KEY).
-
-  --help / -h
-      Mostrar esta ayuda.
+  SOCKSDECK_DOMAIN / --domain=FQDN      Dominio del panel (opcional; sin él: http://IP:PUERTO)
+  SOCKSDECK_HTTP_PORT / --http-port=N   Puerto del panel (defecto 8080)
+  SOCKSDECK_SOCKS_PORT / --socks-port=N Puerto SOCKS5 (defecto 1080)
+  SOCKSDECK_PROFILE / --profile=lite|full  (defecto lite)
+  SOCKSDECK_ADM_KEY / --adm-key=KEY     Clave de licencia ADM (opcional; modo gratuito sin ella)
+  SOCKSDECK_NO_KEY / --no-key           Forzar modo gratuito
+  --help / -h                           Esta ayuda
 
 Ejemplos:
 
-  # Instalación gratuita rápida por IP (sin clave, sin dominio)
+  # Gratuito, rápido, por IP (sin clave, sin dominio)
   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | bash
 
-  # Con dominio y clave de licencia
-  SOCKSDECK_DOMAIN=panel.midominio.com SOCKSDECK_ADM_KEY=ADM-ABCD-EFGH-IJKL \
+  # Con dominio y clave
+  SOCKSDECK_DOMAIN=panel.midominio.com SOCKSDECK_ADM_KEY=ADM-ABCD-EFGH-IJKL \\
     bash <(curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh)
 
   # Perfil completo con puertos personalizados
-  curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh \
+  curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh \\
     | bash -s -- --profile full --http-port 8443 --socks-port 1080
 EOF
+  exit 0
 }
 
-# ── Parsear argumentos (acepta --opcion=valor y --opcion valor) ──
+# ── Parsear argumentos ──
 while (($#)); do
   case "$1" in
-    --domain) [[ $# -ge 2 ]] || { echo "Falta valor para --domain"; exit 64; }; DOMAIN="$2"; shift 2 ;;
+    --domain) [[ $# -ge 2 ]] || { err "Falta valor para --domain"; exit 64; }; DOMAIN="$2"; shift 2 ;;
     --domain=*) DOMAIN="${1#*=}"; shift ;;
-    --http-port) [[ $# -ge 2 ]] || { echo "Falta valor para --http-port"; exit 64; }; HTTP_PORT="$2"; shift 2 ;;
+    --http-port) [[ $# -ge 2 ]] || { err "Falta valor para --http-port"; exit 64; }; HTTP_PORT="$2"; shift 2 ;;
     --http-port=*) HTTP_PORT="${1#*=}"; shift ;;
-    --socks-port) [[ $# -ge 2 ]] || { echo "Falta valor para --socks-port"; exit 64; }; SOCKS_PORT="$2"; shift 2 ;;
+    --socks-port) [[ $# -ge 2 ]] || { err "Falta valor para --socks-port"; exit 64; }; SOCKS_PORT="$2"; shift 2 ;;
     --socks-port=*) SOCKS_PORT="${1#*=}"; shift ;;
-    --profile) [[ $# -ge 2 ]] || { echo "Falta valor para --profile"; exit 64; }; PROFILE="$2"; shift 2 ;;
+    --profile) [[ $# -ge 2 ]] || { err "Falta valor para --profile"; exit 64; }; PROFILE="$2"; shift 2 ;;
     --profile=*) PROFILE="${1#*=}"; shift ;;
-    --adm-key) [[ $# -ge 2 ]] || { echo "Falta valor para --adm-key"; exit 64; }; ADM_KEY="$2"; shift 2 ;;
+    --adm-key) [[ $# -ge 2 ]] || { err "Falta valor para --adm-key"; exit 64; }; ADM_KEY="$2"; shift 2 ;;
     --adm-key=*) ADM_KEY="${1#*=}"; shift ;;
     --no-key) ADM_KEY=""; shift ;;
-    --help|-h) usage; exit 0 ;;
-    *) echo "Argumento desconocido: $1"; usage; exit 64 ;;
+    --help|-h) usage ;;
+    *) err "Argumento desconocido: $1"; usage; exit 64 ;;
   esac
 done
 
-# ── Validar perfil ──
+# ── Validaciones básicas ──
 case "$PROFILE" in
   full|lite) ;;
-  *) echo "Perfil inválido: $PROFILE (usa full o lite)"; exit 64 ;;
+  *) err "Perfil inválido: $PROFILE (usa lite o full)"; exit 64 ;;
 esac
 
-# ── Validar puertos ──
 for p in "$HTTP_PORT" "$SOCKS_PORT"; do
-  [[ "$p" =~ ^[0-9]+$ ]] || { echo "Puerto inválido: $p"; exit 64; }
-  (( p >= 1024 && p <= 65535 )) || { echo "Puerto fuera de rango: $p"; exit 64; }
+  [[ "$p" =~ ^[0-9]+$ ]] || { err "Puerto inválido: $p"; exit 64; }
+  (( p >= 1024 && p <= 65535 )) || { err "Puerto fuera de rango: $p"; exit 64; }
 done
 
-# ── Verificar root ──
 if [[ "$EUID" -ne 0 ]]; then
-  echo "ERROR: Este script debe ejecutarse como root (usa sudo)."
+  err "Este script debe ejecutarse como root (usa sudo)."
   exit 77
 fi
 
-# ── Verificar dependencias básicas ──
-for cmd in curl tar bash awk hostname; do
-  command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: Falta dependencia: $cmd"; exit 1; }
+for cmd in curl tar sha256sum awk hostname; do
+  command -v "$cmd" >/dev/null 2>&1 || { err "Falta dependencia: $cmd"; exit 1; }
 done
 
-echo ""
-echo "============================================================"
-echo "  SocksDeck ADM — Instalación desde GitHub"
-echo "============================================================"
-echo ""
-echo "  Modo:          $PROFILE"
-echo "  Puerto HTTP:   $HTTP_PORT"
-echo "  Puerto SOCKS5: $SOCKS_PORT"
-echo "  Licencia:      ${ADM_KEY:-gratuita (sin clave)}"
-echo ""
+# ── Detectar arquitectura ──
+ARCH="$(uname -m 2>/dev/null || echo unknown)"
+case "$ARCH" in
+  x86_64|amd64) ARCH_NAME="linux-x64"; BUNDLE="SocksDeck-ControlPlane-linux-x64.tgz" ;;
+  aarch64|arm64) ARCH_NAME="linux-arm64"; BUNDLE="SocksDeck-ControlPlane-linux-arm64.tgz" ;;
+  *) err "Arquitectura no soportada: $ARCH"; exit 1 ;;
+esac
 
 # ── Detectar IP del VPS ──
 VPS_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
-if [[ -z "$VPS_IP" || "$VPS_IP" == "0.0.0.0" ]]; then
-  VPS_IP="$(hostname -i 2>/dev/null || echo '0.0.0.0')"
-fi
-echo "  IP del VPS:    $VPS_IP"
-echo ""
+[[ -z "$VPS_IP" || "$VPS_IP" == "0.0.0.0" ]] && VPS_IP="$(hostname -i 2>/dev/null || echo '0.0.0.0')"
 
-# ── Descargar el repositorio desde GitHub ──
+# ── Banner ──
+printf '\n'
+printf '%b================================================================%b\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '%b  SocksDeck ADM — Instalación desde GitHub%b\n' "$(c $C_BOLD)$(c $C_WHITE)" "$(c $C_RESET)"
+printf '%b================================================================%b\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '\n'
+printf '  %bModo:%b         %s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$PROFILE"
+printf '  %bPuerto HTTP:%b  %s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$HTTP_PORT"
+printf '  %bPuerto SOCKS5:%b %s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$SOCKS_PORT"
+printf '  %bLicencia:%b     %s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "${ADM_KEY:-gratuita (sin clave)}"
+printf '  %bIP del VPS:%b   %s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$VPS_IP"
+printf '\n'
+
+# ── Descargar el release bundle pre-compilado ──
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-echo "▶ Descargando SocksDeck desde GitHub..."
-if ! curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 30 --max-time 300 \
-    -o "$TMP_DIR/socksdeck.tar.gz" \
-    "https://github.com/K0dexPr0/SocksDeck-Platform/archive/refs/heads/main.tar.gz"; then
-  echo "ERROR: No se pudo descargar el repositorio desde GitHub."
+log "Descargando release bundle ($ARCH_NAME) desde el servidor de licencias..."
+
+# Obtener SHA-256 esperado del manifest
+MANIFEST_URL="${ADM_API%/v1}/v1/manifest"
+EXPECTED_SHA="$(curl -fsS --max-time 30 "$MANIFEST_URL" 2>/dev/null | \
+  awk -v arch="$ARCH_NAME" -v bundle="$BUNDLE" '
+    BEGIN { found=0 }
+    /"'"$ARCH_NAME"'"/ { in_block=1 }
+    in_block && /"sha256"/ { gsub(/[^0-9a-f]/, "", $2); print $2; found=1; exit }
+  ')"
+if [[ -z "$EXPECTED_SHA" ]]; then
+  err "No se pudo leer el manifest desde $MANIFEST_URL"
+  exit 1
+fi
+info "SHA-256 esperado: ${EXPECTED_SHA:0:16}..."
+
+# Descargar el bundle
+BUNDLE_URL="https://api.socksdeck-jdlc.online/v1/blob/${BUNDLE}"
+(
+  curl -fsS --retry 3 --retry-delay 3 --connect-timeout 30 --max-time 600 \
+    "$BUNDLE_URL" -o "$TMP_DIR/$BUNDLE" &
+  spin $! "Descargando $BUNDLE..."
+)
+
+if [[ ! -s "$TMP_DIR/$BUNDLE" ]]; then
+  err "No se pudo descargar el bundle desde $BUNDLE_URL"
   exit 1
 fi
 
-echo "▮ Extrayendo..."
-tar -xzf "$TMP_DIR/socksdeck.tar.gz" -C "$TMP_DIR"
+# Verificar SHA-256
+ACTUAL_SHA="$(sha256sum "$TMP_DIR/$BUNDLE" | awk '{print $1}')"
+if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
+  err "SHA-256 no coincide:"
+  err "  Esperado: $EXPECTED_SHA"
+  err "  Obtenido: $ACTUAL_SHA"
+  exit 1
+fi
+ok "SHA-256 verificado"
 
-REPO_DIR="$TMP_DIR/SocksDeck-Platform-main"
+# ── Extraer ──
+log "Extrayendo bundle..."
+(
+  tar -xzf "$TMP_DIR/$BUNDLE" -C "$TMP_DIR" &
+  spin $! "Extrayendo archivos..."
+)
 
-# Verificar que el instalador existe
-INSTALLER="$REPO_DIR/deploy/installer/linux/install-standalone.sh"
+RELEASE_DIR="$TMP_DIR"
+INSTALLER="$RELEASE_DIR/deploy/installer/linux/install-standalone.sh"
 if [[ ! -f "$INSTALLER" ]]; then
-  echo "ERROR: El instalador no se encontró en el paquete descargado."
+  err "El instalador no se encontró en el bundle descargado."
   exit 1
 fi
+ok "Bundle extraído correctamente"
 
-echo "▮ Ejecutando instalador de SocksDeck..."
-echo ""
+# ── Ejecutar instalador ──
+log "Ejecutando instalador de SocksDeck..."
+printf '\n'
 
-# Construir argumentos para el instalador standalone
 INSTALL_ARGS=(
   --domain "$DOMAIN"
   --ip "$VPS_IP"
@@ -174,29 +213,23 @@ INSTALL_ARGS=(
   --profile "$PROFILE"
   --non-interactive
 )
-
-if [[ -n "$ADM_KEY" ]]; then
-  INSTALL_ARGS+=(--adm-key "$ADM_KEY")
-else
-  INSTALL_ARGS+=(--no-key)
-fi
+[[ -n "$ADM_KEY" ]] && INSTALL_ARGS+=(--adm-key "$ADM_KEY") || INSTALL_ARGS+=(--no-key)
 
 bash "$INSTALLER" "${INSTALL_ARGS[@]}"
 
 echo ""
-echo "============================================================"
-echo "  ¡Instalación completada!"
-echo "============================================================"
-echo ""
+printf '%b================================================================%b\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '%b  ¡Instalación completada!%b\n' "$(c $C_BOLD)$(c $C_EMERALD)" "$(c $C_RESET)"
+printf '%b================================================================%b\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '\n'
 if [[ -z "$DOMAIN" ]]; then
-  echo "  Panel web:  http://${VPS_IP}:${HTTP_PORT}"
+  printf '  %bPanel web:%b   http://%s:%s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$VPS_IP" "$HTTP_PORT"
 else
-  echo "  Panel web:  https://${DOMAIN}"
+  printf '  %bPanel web:%b   https://%s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$DOMAIN"
 fi
-echo "  SOCKS5:     ${VPS_IP}:${SOCKS_PORT}"
-echo "  Menú ADM:   sudo socksdeck menu"
-echo "  Estado:     sudo socksdeck status"
-echo ""
-echo "  Si no tienes clave de licencia, el panel está en modo gratuito."
-echo "  Puedes agregar una clave después con: sudo socksdeck-adm"
-echo ""
+printf '  %bSOCKS5:%b       %s:%s\n' "$(c $C_CYAN)" "$(c $C_RESET)" "$VPS_IP" "$SOCKS_PORT"
+printf '  %bMenú ADM:%b     sudo socksdeck menu\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '  %bEstado:%b       sudo socksdeck status\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '\n'
+printf '  %bModo gratuito sin clave de licencia.%b\n' "$(c $C_CYAN)" "$(c $C_RESET)"
+printf '\n'
