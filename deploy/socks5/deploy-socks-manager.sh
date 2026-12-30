@@ -1,17 +1,12 @@
 #!/bin/bash
 # =============================================================================
-# SocksDeck SOCKS5 Manager - Despliegue idempotente sobre Hiddify Manager
+# SocksDeck - Despliegue del Gestor de Usuarios SOCKS/Panel (NATIVO Hiddify)
 #
-# En el VPS (como root):
 #   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/deploy/socks5/deploy-socks-manager.sh | sudo bash
 #
-# Que hace:
-#   - Instala scripts/socks-manager.sh + inyector Python + cron horario
-#   - Anade el hook CUSTOM_SOCKS5_INJECT a services/xray/pre-start.sh
-#   - Anade la entrada "SOCKS5 Manager" al menu whiptail (si no existe)
-#   - Crea /usr/local/bin/socks-manager
-#   - Crea /etc/cron.d/socks5-expiration
-# No reinicia Xray si no hay usuarios/cambios; usa el menu (opcion 9) para aplicar.
+# Instala un menu whiptail que crea/edita/elimina usuarios a traves de la API
+# oficial de Hiddify Panel (los usuarios aparecen en la web y el panel les mide
+# trafico/caducidad). No inyecta configs paralelas en xray.json.
 # =============================================================================
 set -u
 
@@ -36,16 +31,13 @@ if [ ! -d "$HIDDIFY_DIR" ]; then
   exit 1
 fi
 
-# Dependencias minimas
 export DEBIAN_FRONTEND=noninteractive
 command -v whiptail >/dev/null 2>&1 || { apt-get update -qq || true; apt-get install -y -qq whiptail || true; }
 command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl || true
-command -v cron >/dev/null 2>&1 || apt-get install -y -qq cron || true
-systemctl enable --now cron >/dev/null 2>&1 || systemctl enable --now crond >/dev/null 2>&1 || true
 
-mkdir -p "$HIDDIFY_DIR/scripts/common" "$HIDDIFY_DIR/data/log"
+mkdir -p "$HIDDIFY_DIR/scripts/common"
 
-install_file() { # $1 = ruta relativa dentro del repo
+install_file() {
   local rel="$1"
   local dst="$HIDDIFY_DIR/$rel"
   mkdir -p "$(dirname "$dst")"
@@ -58,48 +50,18 @@ install_file() { # $1 = ruta relativa dentro del repo
   fi
 }
 
-info "Instalando componentes..."
+info "Instalando gestor nativo de panel..."
 install_file "scripts/socks-manager.sh" || exit 1
-install_file "scripts/common/socks5_xray_inject.py" || exit 1
-install_file "scripts/common/socks5-cron.sh" || exit 1
-chmod 0755 "$HIDDIFY_DIR/scripts/socks-manager.sh" "$HIDDIFY_DIR/scripts/common/socks5-cron.sh"
-chmod 0644 "$HIDDIFY_DIR/scripts/common/socks5_xray_inject.py"
+install_file "scripts/common/socks_panel.py" || exit 1
+chmod 0755 "$HIDDIFY_DIR/scripts/socks-manager.sh"
+chmod 0644 "$HIDDIFY_DIR/scripts/common/socks_panel.py"
 
-# Datos por defecto (no se sobrescriben)
-[ -f "$HIDDIFY_DIR/socks5_port.conf" ] || echo "10808" > "$HIDDIFY_DIR/socks5_port.conf"
-if [ ! -f "$HIDDIFY_DIR/socks5_users.txt" ]; then
-  cat > "$HIDDIFY_DIR/socks5_users.txt" <<'USERS'
-# SocksDeck SOCKS5 users - formato: usuario:contrasena:AAAA-MM-DD|ilimitado
-# Gestiona con: sudo socks-manager
-USERS
-  chmod 600 "$HIDDIFY_DIR/socks5_users.txt"
-fi
+# Symlink global
+ln -sf "$HIDDIFY_DIR/scripts/socks-manager.sh" /usr/local/bin/socks-manager
+chmod 0755 /usr/local/bin/socks-manager
+ok "Comando global: socks-manager"
 
-# ── Hook en pre-start.sh (idempotente) ───────────────────────────────────────
-PRE="$HIDDIFY_DIR/services/xray/pre-start.sh"
-if [ -f "$PRE" ] && ! grep -q "CUSTOM_SOCKS5_INJECT_START" "$PRE"; then
-  cp -a "$PRE" "${PRE}.bak-socksdeck" 2>/dev/null || true
-  cat >> "$PRE" <<'HOOK'
-
-# CUSTOM_SOCKS5_INJECT_START
-# Inyecta el inbound SOCKS5 directo multi-usuario (0.0.0.0) antes de arrancar Xray.
-SOCKS5_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-SOCKS5_INJECTOR="$SOCKS5_SELF_DIR/../../scripts/common/socks5_xray_inject.py"
-if [ -f "$SOCKS5_INJECTOR" ]; then
-  if [ -x /opt/hiddify-manager/.venv313/bin/python ]; then
-    /opt/hiddify-manager/.venv313/bin/python "$SOCKS5_INJECTOR" >/dev/null 2>&1 || true
-  else
-    python3 "$SOCKS5_INJECTOR" >/dev/null 2>&1 || true
-  fi
-fi
-# CUSTOM_SOCKS5_INJECT_END
-HOOK
-  ok "Hook anadido a services/xray/pre-start.sh"
-else
-  ok "Hook pre-start ya presente (o no existe pre-start.sh)"
-fi
-
-# ── Entrada en menu.sh (idempotente, via Python) ──────────────────────────────
+# Entrada en menu.sh (idempotente, via Python)
 MENU="$HIDDIFY_DIR/scripts/menu.sh"
 if [ -f "$MENU" ] && ! grep -q "socks-manager" "$MENU"; then
   cp -a "$MENU" "${MENU}.bak-socksdeck" 2>/dev/null || true
@@ -108,61 +70,42 @@ if [ -f "$MENU" ] && ! grep -q "socks-manager" "$MENU"; then
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
 s = p.read_text(encoding="utf-8", errors="replace")
-
 opt_anchor = '        admin "Show admin link"\n'
 opt_add = ('        admin "Show admin link"\n'
-           '        socks "SOCKS5 Manager (multi-user + expiry)"\n')
+           '        socks "SOCKS5 / Usuarios (SocksDeck)"\n')
 if opt_anchor in s and '"socks"' not in s:
     s = s.replace(opt_anchor, opt_add, 1)
-
 case_anchor = '    "status")\n'
 case_block = (
     '    "socks")\n'
-    '        if [ -x /usr/local/bin/socks-manager ]; then\n'
-    '            /usr/local/bin/socks-manager\n'
-    '        elif [ -f /opt/hiddify-manager/scripts/socks-manager.sh ]; then\n'
-    '            bash /opt/hiddify-manager/scripts/socks-manager.sh\n'
-    '        fi\n'
+    '        if [ -x /usr/local/bin/socks-manager ]; then /usr/local/bin/socks-manager;\n'
+    '        elif [ -f /opt/hiddify-manager/scripts/socks-manager.sh ]; then bash /opt/hiddify-manager/scripts/socks-manager.sh; fi\n'
     '        NEED_KEY=0\n'
     '        ;;\n'
     '    "status")\n'
 )
 if case_anchor in s and '"socks")' not in s:
     s = s.replace(case_anchor, case_block, 1)
-
 p.write_text(s, encoding="utf-8")
 print("menu patched")
 PYMENU
-  if bash -n "$MENU" 2>/dev/null; then ok "Entrada SOCKS5 anadida a menu.sh"; else err "menu.sh quedo con sintaxis rara; revisa ${MENU}.bak-socksdeck"; fi
+  if bash -n "$MENU" 2>/dev/null; then ok "Entrada anadida a menu.sh"; else err "menu.sh sintaxis rara; revisa backup .bak-socksdeck"; fi
 else
   ok "menu.sh ya contiene la entrada (o no existe)"
 fi
 
-# ── Symlink global ────────────────────────────────────────────────────────────
-ln -sf "$HIDDIFY_DIR/scripts/socks-manager.sh" /usr/local/bin/socks-manager
-chmod 0755 /usr/local/bin/socks-manager
-ok "Comando global: socks-manager"
-
-# ── Cron de expiracion ────────────────────────────────────────────────────────
-cat > /etc/cron.d/socks5-expiration <<'CRON'
-# SocksDeck SOCKS5: expiracion horaria y reinicio de hiddify-xray si cambian cuentas
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-7 * * * * root /opt/hiddify-manager/scripts/common/socks5-cron.sh
-CRON
-chmod 0644 /etc/cron.d/socks5-expiration
-ok "Cron /etc/cron.d/socks5-expiration instalado (minuto 7 de cada hora)"
-
-# ── Primera pasada del inyector (no reinicia si no hay cambios) ───────────────
+# Verificacion de conexion con la API del panel (solo lectura)
 PYBIN="$(command -v python3 || echo /opt/hiddify-manager/.venv313/bin/python)"
-"$PYBIN" "$HIDDIFY_DIR/scripts/common/socks5_xray_inject.py" --check 2>/dev/null || true
+if "$PYBIN" "$HIDDIFY_DIR/scripts/common/socks_panel.py" health >/tmp/socksdeck-health 2>&1; then
+  ok "API del panel: $(cat /tmp/socksdeck-health)"
+else
+  err "No se pudo verificar la API del panel (el gestor intentara autodescubrir credenciales)."
+  sed 's/^/    /' /tmp/socksdeck-health 2>/dev/null | head -n 6
+fi
+rm -f /tmp/socksdeck-health
 
 echo
 ok "Despliegue completado."
-echo "  Gestion interactiva : sudo socks-manager"
-echo "  Archivo de usuarios : $HIDDIFY_DIR/socks5_users.txt"
-echo "  Puerto por defecto  : $(cat "$HIDDIFY_DIR/socks5_port.conf")"
-echo "  Exportar activos     : opcion 6 del menu -> /root/proxies_socks5_export.txt"
-echo
-echo "Para aplicar el primer usuario: abre 'socks-manager', agrega una cuenta y elige"
-echo "'Si' para aplicar+reiniciar Xray (o usa la opcion 9 del menu)."
+echo "  Gestion:  sudo socks-manager   (o la opcion SOCKS5 del menu de Hiddify)"
+echo "  Los usuarios se crean en el Panel: aparecen en la web y con trafico/caducidad."
+echo "  Exportar: opcion 6 -> /root/socks_panel_users.csv"

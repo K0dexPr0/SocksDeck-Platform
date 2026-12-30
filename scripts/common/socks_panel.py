@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+SocksDeck <-> Hiddify Panel admin-API bridge.
+
+Gestiona USUARIOS NATIVOS del panel (no inyeccion manual de xray.json) para que
+aparezcan en la interfaz web y el panel les registre trafico, caducidad y limites.
+
+Funciona en el VPS con solo la biblioteca estandar. Descubre el path secreto del
+admin y la API key (uuid del admin) desde data/current.json, o por variables:
+  SOCKS_PANEL_BASE   (ej. https://127.0.0.1)
+  SOCKS_PANEL_SECRET (proxy_path admin, ej. kTy3... )
+  SOCKS_PANEL_KEY    (uuid del admin)
+
+Subcomandos:
+  health
+  list [--json]
+  create  --name N [--days D] [--gb G] [--comment C]
+  bulk    --prefix P --count N [--days D] [--gb G]
+  import  --file F [--days D] [--gb G]
+  renew   --uuid U --days D
+  delete  --uuid U [--yes]
+  export  [--csv /ruta] [--proxies /ruta]
+  socks-endpoint
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import ssl
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HIDDIFY_DIR = Path(os.environ.get("HIDDIFY_DIR", "/opt/hiddify-manager"))
+CURRENT_JSON = HIDDIFY_DIR / "data" / "current.json"
+CONF_FILE = HIDDIFY_DIR / "socks_panel.conf"
+EXPORT_CSV = Path("/root/socks_panel_users.csv")
+EXPORT_PROXIES = Path("/root/proxies_socks5_export.txt")
+GENERATED_DIR = HIDDIFY_DIR / "generated"
+
+# El panel corre detras de HAProxy con certificado autofirmado en el acceso local.
+_SSL = ssl._create_unverified_context()  # noqa: SLF001
+
+
+# ── Descubrimiento de credenciales ────────────────────────────────────────────
+def _read_conf() -> dict[str, str]:
+    out: dict[str, str] = {}
+    if CONF_FILE.is_file():
+        for line in CONF_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def discover() -> tuple[str, str, str]:
+    """Devuelve (base_url, secret, api_key)."""
+    conf = _read_conf()
+    base = os.environ.get("SOCKS_PANEL_BASE") or conf.get("SOCKS_PANEL_BASE") or "https://127.0.0.1"
+    secret = os.environ.get("SOCKS_PANEL_SECRET") or conf.get("SOCKS_PANEL_SECRET") or ""
+    key = os.environ.get("SOCKS_PANEL_KEY") or conf.get("SOCKS_PANEL_KEY") or ""
+
+    if (not secret or not key) and CURRENT_JSON.is_file():
+        try:
+            data = json.loads(CURRENT_JSON.read_text(encoding="utf-8", errors="replace"))
+            links = data.get("admin_links") or data.get("panel_links") or []
+            blob = " ".join(links) if isinstance(links, list) else str(links)
+            m = re.search(r"/([A-Za-z0-9_\-]{4,})/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?", blob)
+            if m:
+                secret = secret or m.group(1)
+                key = key or m.group(2)
+            # a veces el api key es el uuid del admin en otro campo
+            key = key or str(data.get("admin_uuid") or data.get("uuid") or "")
+        except Exception:
+            pass
+
+    # No abortar aqui: los argumentos CLI pueden aportar secret/key (o usarse en tests).
+    return base.rstrip("/"), secret, key
+
+
+# ── Cliente HTTP ──────────────────────────────────────────────────────────────
+class Panel:
+    def __init__(self, base: str, secret: str, key: str):
+        self.base, self.secret, self.key = base, secret, key
+
+    def _url(self, path: str) -> str:
+        return f"{self.base}/{self.secret}/api/v2/admin{path}"
+
+    def call(self, method: str, path: str, body: dict | None = None, timeout: int = 60):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            self._url(path), data=data, method=method,
+            headers={
+                "Hiddify-API-Key": self.key,
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "User-Agent": "socks-manager/2.0",
+            })
+        try:
+            with urllib.request.urlopen(req, context=_SSL, timeout=timeout) as r:
+                raw = r.read().decode("utf-8", "replace")
+                return r.status, (json.loads(raw) if raw.strip() else None)
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")
+            try:
+                detail = json.loads(raw)
+            except Exception:
+                detail = raw[:500]
+            raise RuntimeError(f"API {method} {path} -> {e.code}: {detail}") from None
+        except urllib.error.URLError as e:
+            # Reintento contra el origen publico de current.json si es localhost
+            if "127.0.0.1" in self.base:
+                alt = _public_origin()
+                if alt:
+                    self.base = alt.rstrip("/")
+                    return self.call(method, path, body, timeout)
+            raise RuntimeError(f"No se puede conectar al panel ({self.base}): {e}") from None
+
+
+def _public_origin() -> str | None:
+    try:
+        data = json.loads(CURRENT_JSON.read_text(encoding="utf-8", errors="replace"))
+        links = data.get("admin_links") or data.get("panel_links") or []
+        for link in links if isinstance(links, list) else []:
+            m = re.match(r"https?://[^/]+", str(link))
+            if m and "127.0.0.1" not in m.group(0):
+                return m.group(0)
+    except Exception:
+        return None
+    return None
+
+
+# ── Utilidades de fecha / formato ──────────────────────────────────────────────
+def parse_date(s: str | None) -> dt.date | None:
+    if not s:
+        return None
+    try:
+        return dt.datetime.strptime(str(s)[:10], "%Y-%m-%d").date()
+    except Exception:
+        return None
+
+
+def user_expiry(u: dict) -> dt.date | None:
+    start = parse_date(u.get("start_date"))
+    days = u.get("package_days")
+    if start and isinstance(days, (int, float)):
+        return start + dt.timedelta(days=int(days))
+    return None
+
+
+def days_left(u: dict) -> int | None:
+    exp = user_expiry(u)
+    if not exp:
+        return None
+    return (exp - dt.date.today()).days
+
+
+def fmt_gb(v) -> str:
+    try:
+        return f"{float(v or 0):.2f}"
+    except Exception:
+        return "0"
+
+
+def short(uuid: str) -> str:
+    return (uuid or "")[:8]
+
+
+# ── Operaciones ────────────────────────────────────────────────────────────────
+def cmd_health(p: Panel, _a) -> int:
+    st, me = p.call("GET", "/me/")
+    print(f"OK panel={p.base} admin={me.get('name')} role={me.get('mode')} uuid={me.get('uuid')}")
+    return 0
+
+
+def cmd_list(p: Panel, a) -> int:
+    _, users = p.call("GET", "/user/")
+    users = users or []
+    if a.json:
+        print(json.dumps(users, ensure_ascii=False, indent=2))
+        return 0
+    print(f"{'NOMBRE':<18}{'UUID':<10}{'ESTADO':<10}{'DIAS':>6}  {'USO_GB':>9}/{'LIM_GB':>9}  ONLINE")
+    print("-" * 92)
+    for u in users:
+        dl = days_left(u)
+        if not u.get("enable", True) or (dl is not None and dl < 0):
+            state = "EXPIRADO" if (dl is not None and dl < 0) else "DESHABIL."
+        else:
+            state = "ACTIVO"
+        dl_s = "∞" if dl is None else str(dl)
+        print(f"{str(u.get('name'))[:18]:<18}{short(u.get('uuid')):<10}{state:<10}{dl_s:>6}  "
+              f"{fmt_gb(u.get('current_usage_GB')):>9}/{fmt_gb(u.get('usage_limit_GB')):>9}  "
+              f"{str(u.get('last_online') or '-')[:19]}")
+    print("-" * 92)
+    print(f"Total: {len(users)}")
+    return 0
+
+
+def _create_one(p: Panel, name: str, days: int, gb: float, comment: str = "") -> dict:
+    payload = {"name": name, "package_days": int(days), "usage_limit_GB": float(gb)}
+    if comment:
+        payload["comment"] = comment
+    _, u = p.call("POST", "/user/", payload)
+    return u
+
+
+def cmd_create(p: Panel, a) -> int:
+    u = _create_one(p, a.name, a.days, a.gb, a.comment or "")
+    exp = user_expiry(u)
+    print(f"CREADO name={u.get('name')} uuid={u.get('uuid')} expira={exp} dias={a.days} gb={a.gb}")
+    return 0
+
+
+def cmd_bulk(p: Panel, a) -> int:
+    made = []
+    for i in range(1, a.count + 1):
+        name = f"{a.prefix}{i:03d}"
+        try:
+            u = _create_one(p, name, a.days, a.gb, f"bulk {a.prefix}")
+            made.append(u)
+            print(f"[{i}/{a.count}] {name} {u.get('uuid')}")
+        except Exception as e:
+            print(f"[{i}/{a.count}] ERROR {name}: {e}", file=sys.stderr)
+    print(f"Generados {len(made)}/{a.count}")
+    return 0 if made else 1
+
+
+def _parse_import_line(line: str, default_days: int, default_gb: float):
+    """name | name:days | name:days:gb | user:pass:YYYY-MM-DD (formato legado)."""
+    parts = line.split(":")
+    if len(parts) >= 3 and re.match(r"^\d{4}-\d{2}-\d{2}$", parts[-1].strip()):
+        name = parts[0].strip()
+        end = parse_date(parts[-1].strip())
+        days = max(1, (end - dt.date.today()).days) if end else default_days
+        return name, days, default_gb
+    name = parts[0].strip()
+    days = int(parts[1]) if len(parts) > 1 and parts[1].strip().isdigit() else default_days
+    gb = float(parts[2]) if len(parts) > 2 and re.match(r"^\d+(\.\d+)?$", parts[2].strip()) else default_gb
+    return name, days, gb
+
+
+def cmd_import(p: Panel, a) -> int:
+    path = Path(a.file)
+    if not path.is_file():
+        print(f"archivo no existe: {path}", file=sys.stderr)
+        return 2
+    ok = fail = 0
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            name, days, gb = _parse_import_line(line, a.days, a.gb)
+            if not name:
+                continue
+            u = _create_one(p, name, days, gb, "import")
+            ok += 1
+            print(f"OK {name} {u.get('uuid')} ({days}d/{gb}GB)")
+        except Exception as e:
+            fail += 1
+            print(f"ERROR '{line[:40]}': {e}", file=sys.stderr)
+    print(f"Importados={ok} fallidos={fail}")
+    return 0 if ok else 1
+
+
+def cmd_renew(p: Panel, a) -> int:
+    _, users = p.call("GET", "/user/")
+    u = next((x for x in (users or []) if x.get("uuid") == a.uuid or x.get("uuid", "").startswith(a.uuid)), None)
+    if not u:
+        print("usuario no encontrado", file=sys.stderr)
+        return 2
+    current_exp = user_expiry(u) or dt.date.today()
+    base = max(current_exp, dt.date.today())
+    new_exp = base + dt.timedelta(days=a.days)
+    total_days = max(1, (new_exp - dt.date.today()).days)
+    _, updated = p.call("PATCH", f"/user/{u['uuid']}/", {
+        "start_date": dt.date.today().isoformat(),
+        "package_days": total_days,
+    })
+    print(f"RENOVADO {u.get('name')} {u.get('uuid')} nueva_expiracion={new_exp}")
+    return 0
+
+
+def cmd_delete(p: Panel, a) -> int:
+    if not a.yes:
+        print("usa --yes para confirmar", file=sys.stderr)
+        return 2
+    _, users = p.call("GET", "/user/")
+    u = next((x for x in (users or []) if x.get("uuid") == a.uuid or x.get("uuid", "").startswith(a.uuid)), None)
+    if not u:
+        print("usuario no encontrado", file=sys.stderr)
+        return 2
+    p.call("DELETE", f"/user/{u['uuid']}/")
+    print(f"ELIMINADO {u.get('name')} {u.get('uuid')}")
+    return 0
+
+
+def _scan_socks_inbounds() -> list[dict]:
+    found = []
+    for cfg_name in ("hiddify-core.json", "xray.json"):
+        f = GENERATED_DIR / cfg_name
+        if not f.is_file():
+            continue
+        try:
+            cfg = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            continue
+        for ib in cfg.get("inbounds", []) or []:
+            proto = str(ib.get("protocol") or ib.get("type") or "").lower()
+            if proto == "socks":
+                found.append({
+                    "file": cfg_name,
+                    "tag": ib.get("tag"),
+                    "listen": ib.get("listen"),
+                    "port": ib.get("port"),
+                    "settings": ib.get("settings", {}),
+                })
+    return found
+
+
+def cmd_pick(p: Panel, _a) -> int:
+    """Lineas TSV uuid<TAB>etiqueta para construir menus whiptail."""
+    _, users = p.call("GET", "/user/")
+    for u in users or []:
+        dl = days_left(u)
+        state = "EXP" if (dl is not None and dl < 0) else ("off" if not u.get("enable", True) else "ok")
+        label = f"{u.get('name')} | {state} | {dl if dl is not None else '∞'}d | {fmt_gb(u.get('current_usage_GB'))}GB"
+        print(f"{u.get('uuid')}\t{label}")
+    return 0
+
+
+def cmd_socks_enable(p: Panel, _a) -> int:
+    """Activa el switch nativo socks_enable del panel (idempotente)."""
+    _, cur = p.call("GET", "/protocols/")
+    items = (cur or {}).get("items", [])
+    socks = next((i for i in items if i.get("key") == "socks_enable"), None)
+    if socks and socks.get("enabled"):
+        print("socks_enable ya estaba activo")
+        return 0
+    _, res = p.call("PUT", "/protocols/", {"values": {"socks_enable": True}})
+    print("socks_enable activado; restart_mode=", (res or {}).get("restart_mode"))
+    return 0
+
+
+def cmd_socks_endpoint(p: Panel, _a) -> int:
+    inbound = _scan_socks_inbounds()
+    print(json.dumps(inbound, ensure_ascii=False, indent=2))
+    if not inbound:
+        print("# No se encontro inbound SOCKS en generated/. Revisa que socks_enable=true y aplica config.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_export(p: Panel, a) -> int:
+    _, users = p.call("GET", "/user/")
+    users = [u for u in (users or []) if u.get("enable", True)]
+    # CSV completo
+    csv_path = Path(a.csv)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    import csv
+    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["name", "uuid", "expiry", "days_left", "usage_GB", "limit_GB", "enable"])
+        for u in users:
+            w.writerow([u.get("name"), u.get("uuid"), user_expiry(u), days_left(u),
+                        f"{float(u.get('current_usage_GB') or 0):.3f}",
+                        f"{float(u.get('usage_limit_GB') or 0):.1f}", u.get("enable")])
+    print(f"CSV: {csv_path} ({len(users)} usuarios)")
+
+    # Mejor esfuerzo de lineas IP:PUERTO:UUID:PASS para el inbound SOCKS del panel
+    inbounds = _scan_socks_inbounds()
+    pub_ip = _public_ip()
+    lines = []
+    for ib in inbounds:
+        port = ib.get("port")
+        settings = ib.get("settings") or {}
+        accounts = settings.get("accounts") or settings.get("users") or []
+        # mapa uuid -> password si el inbound las trae
+        pw_by_user = {}
+        for acc in accounts:
+            if isinstance(acc, dict):
+                pw_by_user[str(acc.get("user") or acc.get("username"))] = acc.get("pass") or acc.get("password") or ""
+        for u in users:
+            uuid = u.get("uuid")
+            pw = pw_by_user.get(uuid, "")
+            lines.append(f"{pub_ip}:{port}:{uuid}:{pw}")
+    if lines:
+        proxies_path = Path(a.proxies)
+        proxies_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"PROXIES: {proxies_path} ({len(lines)} lineas)")
+    else:
+        print("# Export SOCKS IP:PUERTO:USER:PASS omitido: no se detecto inbound SOCKS publico con cuentas.")
+        print("# El CSV incluye UUIDs; usa los enlaces de suscripcion del panel para cada usuario.")
+    return 0
+
+
+def _public_ip() -> str:
+    import urllib.request as _u
+    for url in ("https://api.ipify.org", "https://ifconfig.me/ip"):
+        try:
+            return _u.urlopen(url, timeout=8).read().decode().strip()
+        except Exception:
+            continue
+    return "SERVER_IP"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="socks_panel")
+    ap.add_argument("--base"); ap.add_argument("--secret"); ap.add_argument("--key")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("health")
+    ls = sub.add_parser("list"); ls.add_argument("--json", action="store_true")
+
+    c = sub.add_parser("create")
+    c.add_argument("--name", required=True); c.add_argument("--days", type=int, default=30)
+    c.add_argument("--gb", type=float, default=100000.0); c.add_argument("--comment", default="")
+
+    b = sub.add_parser("bulk")
+    b.add_argument("--prefix", default="user"); b.add_argument("--count", type=int, default=10)
+    b.add_argument("--days", type=int, default=30); b.add_argument("--gb", type=float, default=100000.0)
+
+    i = sub.add_parser("import"); i.add_argument("--file", required=True)
+    i.add_argument("--days", type=int, default=30); i.add_argument("--gb", type=float, default=100000.0)
+
+    r = sub.add_parser("renew"); r.add_argument("--uuid", required=True); r.add_argument("--days", type=int, required=True)
+    d = sub.add_parser("delete"); d.add_argument("--uuid", required=True); d.add_argument("--yes", action="store_true")
+
+    sub.add_parser("socks-endpoint")
+    sub.add_parser("socks-enable")
+    sub.add_parser("pick")
+    e = sub.add_parser("export")
+    e.add_argument("--csv", default=str(EXPORT_CSV)); e.add_argument("--proxies", default=str(EXPORT_PROXIES))
+
+    a = ap.parse_args()
+    base, secret, key = discover()
+    base = a.base or base; secret = a.secret or secret; key = a.key or key
+    if not secret or not key:
+        raise SystemExit(
+            "Faltan SOCKS_PANEL_SECRET/SOCKS_PANEL_KEY.\n"
+            f"En el VPS se autodescubren de {CURRENT_JSON}; o define {CONF_FILE}; "
+            "o pasa --secret/--key. Ver: sudo hiddify admin"
+        )
+    panel = Panel(base, secret, key)
+
+    handlers = {
+        "health": cmd_health, "list": cmd_list, "create": cmd_create, "bulk": cmd_bulk,
+        "import": cmd_import, "renew": cmd_renew, "delete": cmd_delete,
+        "socks-endpoint": cmd_socks_endpoint, "socks-enable": cmd_socks_enable,
+        "pick": cmd_pick, "export": cmd_export,
+    }
+    return handlers[a.cmd](panel, a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
