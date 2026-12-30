@@ -45,4 +45,14 @@ if [ "$rc" -eq 2 ]; then
   fi
 fi
 
+# Re-afirmar la regla de firewall del puerto SOCKS (Hiddify puede regenerar iptables).
+SPORT="$(head -n1 "$HIDDIFY_DIR/socks5_port.conf" 2>/dev/null | tr -dc '0-9')"
+if [[ "$SPORT" =~ ^[0-9]+$ ]] && command -v iptables >/dev/null 2>&1; then
+  for proto in tcp udp; do
+    if ! iptables -C INPUT -p "$proto" --dport "$SPORT" -j ACCEPT >/dev/null 2>&1; then
+      iptables -I INPUT 1 -p "$proto" --dport "$SPORT" -j ACCEPT >/dev/null 2>&1 || true
+    fi
+  done
+fi
+
 exit 0

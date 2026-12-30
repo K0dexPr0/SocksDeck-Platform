@@ -114,6 +114,26 @@ server_ip() {
   echo "${ip:-127.0.0.1}"
 }
 
+# Abre el puerto SOCKS en el firewall del SO (Hiddify gestiona iptables y podria
+# dejarlo fuera). Inserta ACCEPT al principio de INPUT y persiste si existe
+# netfilter-persistent. Idempotente; no toca SSH (22).
+ensure_firewall_port() {
+  local port="$1"
+  command -v iptables >/dev/null 2>&1 || return 0
+  [[ "$port" =~ ^[0-9]+$ ]] || return 0
+  local proto
+  for proto in tcp udp; do
+    if ! iptables -C INPUT -p "$proto" --dport "$port" -j ACCEPT >/dev/null 2>&1; then
+      iptables -I INPUT 1 -p "$proto" --dport "$port" -j ACCEPT >/dev/null 2>&1 || true
+    fi
+  done
+  if command -v netfilter-persistent >/dev/null 2>&1; then
+    netfilter-persistent save >/dev/null 2>&1 || true
+  elif command -v iptables-save >/dev/null 2>&1 && [ -d /etc/iptables ]; then
+    iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+  fi
+}
+
 # ── Almacen de lineas (user:pass:expiry) ─────────────────────────────────────
 load_lines() {
   LINES=()
@@ -172,6 +192,9 @@ apply_xray() {
   else
     whiptail --msgbox "Configuracion escrita. Reinicia Xray manualmente." 8 60
   fi
+  # Garantiza acceso directo al puerto SOCKS aunque el firewall de Hiddify
+  # regenere sus cadenas. La regla queda arriba en INPUT.
+  ensure_firewall_port "$(get_port)"
 }
 
 maybe_apply() {
