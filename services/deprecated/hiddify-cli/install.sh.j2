@@ -1,0 +1,25 @@
+#!/bin/bash
+source /opt/socksdeck-manager/scripts/common/utils.sh
+
+useradd -m socksdeck-cli -s /bin/bash >/dev/null 2>&1
+usermod -aG socksdeck-common socksdeck-cli
+
+latest=$(get_release_version socksdeck-core)
+
+if [ "$(cat 'VERSION' 2>/dev/null)" != "$latest" ] || ! is_installed ./SocksDeckCli; then
+    echo "Downloading SocksDeckCli..."
+    pkg=$(dpkg --print-architecture)
+
+    curl -sLo socksdeck-core.tar.gz https://github.com/socksdeck/socksdeck-core/releases/download/v$latest/socksdeck-core-linux-$pkg.tar.gz
+
+    tar -xzf socksdeck-core.tar.gz
+    rm  socksdeck-core.tar.gz
+    mv socksdeck-core-*/* ./
+    echo $latest> VERSION
+fi
+
+ln -sf /opt/socksdeck-manager/services/socksdeck-cli/socksdeck-cli.service /etc/systemd/system/socksdeck-cli.service
+systemctl enable socksdeck-cli.service
+
+systemctl stop socksdeck-cli.service
+systemctl disable socksdeck-cli.service

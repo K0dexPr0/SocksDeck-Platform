@@ -1,0 +1,14 @@
+[Unit]
+Description=Telemt
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/socksdeck-manager/services/telegram/telemt/
+ExecStart=/opt/socksdeck-manager/services/telegram/telemt/telemt /opt/socksdeck-manager/generated/telemt.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

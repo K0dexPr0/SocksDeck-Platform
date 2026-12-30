@@ -1,0 +1,118 @@
+#!/bin/bash
+# SocksDeck Manager CLI. Installed as /usr/bin/socksdeck
+SOCKSDECK_DIR="${SOCKSDECK_DIR:-/opt/socksdeck-manager}"
+SCRIPTS="$SOCKSDECK_DIR/scripts"
+
+usage() {
+    cat <<EOF
+Usage: socksdeck [command] [options]
+
+Commands:
+  install           Install or reinstall SocksDeck Manager
+  apply             Apply panel configs to the system
+  upgrade           Upgrade SocksDeck Manager
+  start               Start SocksDeck services
+  stop              Stop all SocksDeck services
+  restart           Restart services
+  status            Show service status
+  sync-configs      Regenerate server configs from the panel
+  uninstall         Uninstall SocksDeck Manager
+  admin             Show admin panel links
+  reset-password    Reset the owner admin password
+
+If no command is given, the interactive menu is shown.
+
+Hints:
+  socksdeck admin
+  socksdeck reset-password
+  Open a Secure https admin link in the browser (avoid the http/IP ones if a domain link works).
+
+Examples:
+  socksdeck
+  socksdeck install --no-gui
+  socksdeck upgrade release
+  socksdeck apply --no-gui
+  socksdeck sync-configs
+  socksdeck admin
+  socksdeck reset-password    
+  socksdeck uninstall
+  socksdeck start
+  socksdeck stop
+  socksdeck restart
+  socksdeck status
+EOF
+}
+
+cmd="${1:-}"
+if [[ -n "$cmd" ]]; then
+    shift
+fi
+
+case "$cmd" in
+-h | --help | help)
+    usage
+    exit 0
+    ;;
+esac
+
+cd "$SOCKSDECK_DIR" || {
+    echo "SocksDeck Manager is not installed at $SOCKSDECK_DIR" >&2
+    exit 1
+}
+
+case "$cmd" in
+"" | menu)
+    exec bash "$SCRIPTS/menu.sh" "$@"
+    ;;
+install)
+    exec bash "$SCRIPTS/install.sh" "$@"
+    ;;
+start)
+    SOCKSDECK_SYSTEMCTL_ACTION=start exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+stop)
+    SOCKSDECK_SYSTEMCTL_ACTION=stop exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+upgrade | update)
+    exec bash "$SCRIPTS/update.sh" "$@"
+    ;;
+status)
+    exec bash "$SCRIPTS/status.sh" "$@"
+    ;;
+restart)
+    exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+apply)
+    exec bash "$SCRIPTS/apply_configs.sh" "$@"
+    ;;
+sync-configs | sync-config)
+    exec bash "$SCRIPTS/sync_configs.sh" "$@"
+    ;;
+uninstall)
+    exec bash "$SCRIPTS/uninstall.sh" "$@"
+    ;;
+admin)
+    # shellcheck source=/opt/socksdeck-manager/scripts/common/utils.sh
+    source "$SCRIPTS/common/utils.sh"
+    check_socksdeck_panel
+    echo
+    echo "Hint: socksdeck reset-password"
+    ;;
+reset-password)
+    # shellcheck source=/opt/socksdeck-manager/scripts/common/utils.sh
+    source "$SCRIPTS/common/utils.sh"
+    echo "resetting owner password..."
+    socksdeck-panel-cli reset-owner-password
+    # The panel CLI prints nothing on its own; show the follow-up right here,
+    # so the user can immediately sign in (empty password) and set a new one.
+    echo
+    echo "The owner admin password has been reset. Sign in on one of the links below with an EMPTY password, then set a new password on the Admins page."
+    print_panel_links
+    ;;
+*)
+    echo "Unknown command: $cmd" >&2
+    echo >&2
+    usage >&2
+    exit 1
+    ;;
+esac

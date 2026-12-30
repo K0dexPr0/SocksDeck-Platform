@@ -1,0 +1,14 @@
+[Unit]
+Description=SocksDeckCli service
+After=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=3
+WorkingDirectory=/opt/socksdeck-manager/services/socksdeck-cli
+EnvironmentFile=/opt/socksdeck-manager/services/socksdeck-cli/.env
+ExecStart=/opt/socksdeck-manager/services/socksdeck-cli/socksdeck-core run -c $SUB_LINK -d h_client_config.json
+User=socksdeck-cli
+[Install]
+WantedBy=multi-user.target

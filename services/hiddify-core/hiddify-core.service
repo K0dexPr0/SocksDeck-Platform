@@ -1,0 +1,17 @@
+[Unit]
+After=network.target nss-lookup.target
+
+[Service]
+User=root
+WorkingDirectory=/opt/socksdeck-manager/services/socksdeck-core
+#CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
+#AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
+ExecStart=/opt/socksdeck-manager/services/socksdeck-core/socksdeck-core srun -c /opt/socksdeck-manager/generated/socksdeck-core.json
+ExecReload=/bin/bash /opt/socksdeck-manager/services/socksdeck-core/reload_core.sh $MAINPID
+Restart=always
+RestartSec=5
+LimitNOFILE=infinity
+StandardOutput=file:/opt/socksdeck-manager/data/log/socksdeck-core.out.log
+StandardError=file:/opt/socksdeck-manager/data/log/socksdeck-core.err.log
+[Install]
+WantedBy=multi-user.target
