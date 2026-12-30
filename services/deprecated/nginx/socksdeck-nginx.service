@@ -1,0 +1,20 @@
+[Unit]
+Description=socksdeck-nginx - high performance web server
+Documentation=https://nginx.org/en/docs/
+After=network-online.target remote-fs.target nss-lookup.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/run/socksdeck-nginx.pid
+ExecStartPre=/opt/socksdeck-manager/services/nginx/pre-start.sh
+ExecStart=/usr/sbin/nginx -c /opt/socksdeck-manager/generated/nginx.cfg
+# -g "daemon off;"
+ExecReload=/bin/sh -c "/bin/kill -s HUP $(/bin/cat /run/socksdeck-nginx.pid)"
+ExecStop=/bin/sh -c "/bin/kill -s TERM $(/bin/cat /run/socksdeck-nginx.pid)"
+#ExecReload=/bin/kill -s HUP $MAINPID
+#ExecStop=/bin/kill -s TERM $MAINPID
+RestartSec=3
+Restart=always
+[Install]
+WantedBy=multi-user.target

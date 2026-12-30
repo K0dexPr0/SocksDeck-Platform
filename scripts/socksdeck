@@ -1,136 +1,116 @@
-#!/usr/bin/env bash
-# SocksDeck ADM — CLI principal. Instalado como /usr/bin/socksdeck
-# Uso: socksdeck [comando] [opciones]
-set -Euo pipefail
-
-SOCKSDECK_DIR="${SOCKSDECK_DIR:-/opt/socksdeck}"
-SCRIPTS="${SOCKSDECK_DIR}/scripts"
+#!/bin/bash
+# SocksDeck Manager CLI. Installed as /usr/bin/socksdeck
+SOCKSDECK_DIR="${SOCKSDECK_DIR:-/opt/socksdeck-manager}"
+SCRIPTS="$SOCKSDECK_DIR/scripts"
 
 usage() {
-    cat <<'EOF'
-SocksDeck ADM — CLI de administración
+    cat <<EOF
+Usage: socksdeck [command] [options]
 
-Uso: socksdeck <comando> [opciones]
+Commands:
+  install           Install or reinstall SocksDeck Manager
+  apply             Apply panel configs to the system
+  upgrade           Upgrade SocksDeck Manager
+  start               Start SocksDeck services
+  stop              Stop all SocksDeck services
+  restart           Restart services
+  status            Show service status
+  sync-configs      Regenerate server configs from the panel
+  uninstall         Uninstall SocksDeck Manager
+  admin             Show admin panel links
+  reset-password    Reset the owner admin password
 
-Comandos:
-  install           Instalar o reinstalar SocksDeck ADM
-  apply             Aplicar configuración del panel al sistema
-  upgrade           Actualizar SocksDeck ADM
-  start             Iniciar servicios SocksDeck
-  stop              Detener servicios SocksDeck
-  restart           Reiniciar servicios
-  status            Mostrar estado de servicios
-  uninstall         Desinstalar SocksDeck ADM
-  admin             Mostrar enlaces del panel admin
-  reset-password    Restablecer contraseña del admin
+If no command is given, the interactive menu is shown.
 
-Sin argumentos, muestra el menú interactivo.
-
-Ejemplos:
-  socksdeck
-  socksdeck install --domain panel.ejemplo.com
-  socksdeck upgrade
-  socksdeck apply
-  socksdeck status
+Hints:
   socksdeck admin
   socksdeck reset-password
+  Open a Secure https admin link in the browser (avoid the http/IP ones if a domain link works).
+
+Examples:
+  socksdeck
+  socksdeck install --no-gui
+  socksdeck upgrade release
+  socksdeck apply --no-gui
+  socksdeck sync-configs
+  socksdeck admin
+  socksdeck reset-password    
+  socksdeck uninstall
+  socksdeck start
+  socksdeck stop
+  socksdeck restart
+  socksdeck status
 EOF
 }
 
 cmd="${1:-}"
-[[ -n "$cmd" ]] && shift
+if [[ -n "$cmd" ]]; then
+    shift
+fi
 
 case "$cmd" in
-  -h|--help|help) usage; exit 0 ;;
+-h | --help | help)
+    usage
+    exit 0
+    ;;
 esac
 
-cd "$SCRIPTS" 2>/dev/null || {
-  echo "SocksDeck ADM no está instalado en $SOCKSDECK_DIR" >&2
-  echo "Instálalo con el instalador oficial de GitHub:" >&2
-  echo "  curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash" >&2
-  exit 1
+cd "$SOCKSDECK_DIR" || {
+    echo "SocksDeck Manager is not installed at $SOCKSDECK_DIR" >&2
+    exit 1
 }
 
 case "$cmd" in
-  ""|menu)
+"" | menu)
     exec bash "$SCRIPTS/menu.sh" "$@"
     ;;
-  install)
+install)
     exec bash "$SCRIPTS/install.sh" "$@"
     ;;
-  apply)
-    exec bash "$SCRIPTS/apply_configs.sh" "$@"
-    ;;
-  upgrade|update)
-    exec bash "$SCRIPTS/update.sh" "$@"
-    ;;
-  start)
+start)
     SOCKSDECK_SYSTEMCTL_ACTION=start exec bash "$SCRIPTS/restart.sh" "$@"
     ;;
-  stop)
+stop)
     SOCKSDECK_SYSTEMCTL_ACTION=stop exec bash "$SCRIPTS/restart.sh" "$@"
     ;;
-  restart)
-    SOCKSDECK_SYSTEMCTL_ACTION=restart exec bash "$SCRIPTS/restart.sh" "$@"
+upgrade | update)
+    exec bash "$SCRIPTS/update.sh" "$@"
     ;;
-  status)
+status)
     exec bash "$SCRIPTS/status.sh" "$@"
     ;;
-  uninstall)
+restart)
+    exec bash "$SCRIPTS/restart.sh" "$@"
+    ;;
+apply)
+    exec bash "$SCRIPTS/apply_configs.sh" "$@"
+    ;;
+sync-configs | sync-config)
+    exec bash "$SCRIPTS/sync_configs.sh" "$@"
+    ;;
+uninstall)
     exec bash "$SCRIPTS/uninstall.sh" "$@"
     ;;
-  admin)
+admin)
+    # shellcheck source=/opt/socksdeck-manager/scripts/common/utils.sh
     source "$SCRIPTS/common/utils.sh"
-    sd_init_colors
-    PANEL_URL="$(sd_get_panel_url)"
+    check_socksdeck_panel
     echo
-    echo "Enlaces del panel admin:"
-    echo "  ${PANEL_URL}"
+    echo "Hint: socksdeck reset-password"
+    ;;
+reset-password)
+    # shellcheck source=/opt/socksdeck-manager/scripts/common/utils.sh
+    source "$SCRIPTS/common/utils.sh"
+    echo "resetting owner password..."
+    socksdeck-panel-cli reset-owner-password
+    # The panel CLI prints nothing on its own; show the follow-up right here,
+    # so the user can immediately sign in (empty password) and set a new one.
     echo
-    echo "Comandos útiles:"
-    echo "  socksdeck status"
-    echo "  socksdeck reset-password"
+    echo "The owner admin password has been reset. Sign in on one of the links below with an EMPTY password, then set a new password on the Admins page."
+    print_panel_links
     ;;
-  reset-password)
-    if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
-      echo "Este comando requiere root: sudo socksdeck reset-password" >&2
-      exit 1
-    fi
-    ENV_FILE="/etc/socksdeck/control-plane.env"
-    API_BIN="/opt/socksdeck-control-plane/SocksDeck.Api"
-    if [[ ! -r "$ENV_FILE" || ! -x "$API_BIN" ]]; then
-      echo "SocksDeck no está instalado correctamente (falta $ENV_FILE o $API_BIN)." >&2
-      exit 1
-    fi
-    if [[ -t 0 ]]; then
-      IFS= read -r -s -p "Nueva contraseña del administrador (mín. 12 caracteres): " P1; echo
-      IFS= read -r -s -p "Repite la contraseña: " P2; echo
-    else
-      IFS= read -r P1 || true
-      P2="$P1"
-    fi
-    if [[ "$P1" != "$P2" ]]; then
-      echo "Las contraseñas no coinciden." >&2
-      exit 1
-    fi
-    if (( ${#P1} < 12 || ${#P1} > 128 )); then
-      echo "La contraseña debe tener entre 12 y 128 caracteres." >&2
-      exit 1
-    fi
-    if ! printf '%s\n' "$P1" | (
-      set -a
-      # shellcheck disable=SC1090
-      source "$ENV_FILE"
-      set +a
-      exec "$API_BIN" --reset-local-password
-    ); then
-      echo "No se pudo restablecer la contraseña. Revisa 'systemctl status socksdeck-api'." >&2
-      exit 1
-    fi
-    echo "Contraseña del administrador actualizada y sesiones previas invalidadas."
-    ;;
-  *)
-    echo "Comando desconocido: $cmd" >&2
+*)
+    echo "Unknown command: $cmd" >&2
     echo >&2
     usage >&2
     exit 1

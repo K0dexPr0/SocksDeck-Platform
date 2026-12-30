@@ -1,0 +1,63 @@
+
+services:
+  socksdeckmanager:
+    # Prebuilt image (stable / beta / tagged installs). For a local source build,
+    # comment out ``image`` and uncomment ``build``.
+    image: ghcr.io/socksdeck/socksdeck-manager:latest
+    #build: .
+    #image: ghcr.io/socksdeck/socksdeck-manager:beta
+    #image: ghcr.io/socksdeck/socksdeck-manager:dev
+    #image: ghcr.io/socksdeck/socksdeck-manager:v13.0.0
+
+    restart: always
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./docker-data/:/opt/socksdeck-manager/data/   # Persistent panel data: SSL, logs, backups, generated state
+    network_mode: host                               # Binds 80/443 and all proxy ports directly
+    env_file:
+      - path: ./docker.env
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  mariadb:
+    image: mariadb:latest
+
+    restart: always
+    ports:
+      - "127.0.0.1:3306:3306"
+
+    env_file:
+      - path: ./docker.env
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: 1       # Root user password
+      MYSQL_DATABASE: socksdeckpanel
+      MYSQL_USER: socksdeckpanel
+      # MYSQL_PASSWORD comes from docker.env (must match SQLALCHEMY_DATABASE_URI)
+    volumes:
+      - ./docker-data/mariadb_data:/var/lib/mysql          # Persistent storage for database files
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect"]
+      interval: 5s
+      retries: 10
+  redis:
+
+    image: redis:latest
+
+    restart: always
+    ports:
+      - "127.0.0.1:6379:6379"
+    env_file:
+      - path: ./docker.env
+    command: sh -c "redis-server --requirepass \"$$REDIS_PASSWORD\""
+    volumes:
+      - ./docker-data/redis_data:/data                # Persistent storage for Redis data
+
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      retries: 10

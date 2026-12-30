@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# SocksDeck ADM — Instalador de un comando (estilo Hiddify Manager)
+# SocksDeck ADM — Instalador de un comando (estilo SocksDeck Manager)
 #
 #   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | bash
 #

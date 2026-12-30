@@ -1,0 +1,61 @@
+# Docker install
+
+Docker is a supported way to run SocksDeck Manager. See the [step-by-step guide](https://socksdeck.com/manager/installation-and-setup/Install-SocksDeck-using-Docker/) on the site; this page has the technical details.
+
+## Quick start (published image)
+
+```bash
+bash <(curl -fsSL https://i.socksdeck.com/docker/release)   # ghcr …:latest
+bash <(curl -fsSL https://i.socksdeck.com/docker/beta)      # ghcr …:beta
+bash <(curl -fsSL https://i.socksdeck.com/docker/dev)       # ghcr …:dev
+```
+
+Those URLs curl `main/common/docker-installer.sh` (a shim) which runs
+`scripts/common/docker-installer.sh`. Direct form:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/socksdeck/SocksDeck-Manager/main/scripts/common/docker-installer.sh) beta
+```
+
+| One-liner arg | Image tag |
+|---|---|
+| `release` / `stable` / `latest` | `:latest` |
+| `beta` | `:beta` |
+| `dev` / `develop` | `:dev` (set `SOCKSDECK_DOCKER_BUILD=1` to clone `dev` and build instead) |
+
+The installer:
+
+1. Downloads `docker-compose.yml` + `docker.env` (no local Dockerfile required).
+2. Activates `image: ghcr.io/socksdeck/socksdeck-manager:<tag>` and disables `build: .`.
+3. Randomizes `MYSQL_PASSWORD` / `REDIS_PASSWORD` and **rewrites** `SQLALCHEMY_DATABASE_URI` / `REDIS_URI_MAIN` to match.
+
+## Network
+
+`docker-compose.yml` runs the panel container **privileged** with `network_mode: host`, so it uses the
+host's ports directly (80/443 and the proxy ports). Use a machine that is mainly for SocksDeck: another
+service that already listens on those ports conflicts with it.
+
+The URIs in `docker.env` use `127.0.0.1` (MariaDB/Redis are published on localhost only).
+
+For remote MySQL/MariaDB or Redis servers instead of the built-in containers, see
+[EXTERNAL_DATABASE.md](EXTERNAL_DATABASE.md) (override file:
+`docker-compose.external-db.yml`).
+
+## Runtime notes
+
+- Process model still uses a **python-systemctl** shim (not a dedicated container PID 1/supervisor).
+- The container uses **privileged + host network** because HAProxy/Xray/socksdeck-core open many listener ports.
+- Image entrypoint runs an apply/start pass on boot; editable `uv pip install -e` runs only when the panel source is bind-mounted or `SOCKSDECK_PANEL_EDITABLE=1`.
+
+## Develop against a mounted panel
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.override.yaml up -d
+# on the host, after UI changes:
+make ui
+```
+
+## Related issues
+
+- Huge port publish / memory: [#4737](https://github.com/socksdeck/SocksDeck-Manager/issues/4737)
+- Docker stable install / systemd bus: [#5134](https://github.com/socksdeck/SocksDeck-Manager/issues/5134)

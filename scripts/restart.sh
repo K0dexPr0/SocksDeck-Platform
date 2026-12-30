@@ -1,38 +1,69 @@
-#!/usr/bin/env bash
-# SocksDeck ADM — Iniciar, detener o reiniciar servicios.
-set -Euo pipefail
-IFS=$'\n\t'
+#!/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
-ACTION="${SOCKSDECK_SYSTEMCTL_ACTION:-${HIDDIFY_SYSTEMCTL_ACTION:-restart}}"
-SERVICES=(socksdeck-api caddy postgresql socksdeck-3proxy socksdeck-xray socksdeck-sing-box)
-
-cd "$(dirname -- "$0")"
-source ./common/utils.sh
-
-sd_init_colors
-
+cd /opt/socksdeck-manager
+source /opt/socksdeck-manager/scripts/common/utils.sh
+ACTION="${SOCKSDECK_SYSTEMCTL_ACTION:-restart}"
+LOG_NAME="restart"
 case "$ACTION" in
-  start)   echo "  Iniciando servicios SocksDeck..." ;;
-  stop)    echo "  Deteniendo servicios SocksDeck..." ;;
-  restart) echo "  Reiniciando servicios SocksDeck..." ;;
-  *) echo "Acción no válida: $ACTION" >&2; exit 2 ;;
+start) LOG_NAME="run" ;;
+stop) LOG_NAME="stop" ;;
 esac
-echo ""
+function restart_service() {
+    local s=$1
+    if systemctl is-enabled $s >/dev/null 2>&1 ; then
+        # The old state is not coloured: an "inactive"/"failed" before a (re)start is no problem by itself, and the
+        # install progress window counts every red line as an error. The new state is red only when $ACTION did not
+        # get the service where it goes (exact states: "inactive" also contains "active").
+        local before_stat new_state new_status target=active
+        [ "$ACTION" = "stop" ] && target=inactive
+        before_stat=$(systemctl is-active $s 2>/dev/null)
+        systemctl "$ACTION" $s &
+        sleep 2
+        for i in {1..10};do
+            new_state=$(systemctl is-active $s 2>/dev/null)
+            if [ "$ACTION" = "stop" ]; then
+                case "$new_state" in active | activating | deactivating | reloading) ;; *) break ;; esac
+            else
+                [ "$new_state" = "$target" ] && break
+                # crashed again ("activating" while it waits for Restart=): do not wait for a short "active" in between
+                service_crash_looping $s && { new_state=auto-restart; break; }
+            fi
+            sleep 1
+        done
+        if [ "$new_state" = "$target" ]; then
+            new_status=$(success "$new_state" 2>&1)
+        else
+            new_status=$(error "$new_state" 2>&1)
+        fi
+        # narrow enough for a phone (the panel shows this log)
+        printf "%-24s %-8s -> %s\n" "$s" "$before_stat" "$new_status"
+    fi
+}
+function main() {
+    echo -e "\n--------------------------------------------"
+    info "$(printf "%-24s %-12s%s" "Name" "Old Status" "New Status")"
+    
+    # Restart services and get their status (except socksdeck-panel)
+    for ss in $(socksdeck_service_units); do
+        case "$ss" in
+            *socksdeck-panel*|*socksdeck-cli*)
+                continue
+                ;;
+            wg-quick@warp|socksdeck-warp)
+                warp_in_use || continue
+                ;;
+        esac
+        restart_service $ss &
+    done
+    wait
+    # Restart socksdeck-panel separately from others
+    for ss in socksdeck-panel;do
+        restart_service $ss &
+    done
+    wait
 
-for unit in "${SERVICES[@]}"; do
-  if systemctl cat "$unit" >/dev/null 2>&1; then
-    case "$ACTION" in
-      start)   systemctl start "$unit" 2>/dev/null || true ;;
-      stop)    systemctl stop "$unit" 2>/dev/null || true ;;
-      restart) systemctl restart "$unit" 2>/dev/null || true ;;
-    esac
-    state="$(systemctl is-active "$unit" 2>/dev/null || echo 'inactive')"
-    color="${sd_emerald}"
-    [[ "$state" != "active" ]] && color="${sd_crimson}"
-    printf '  %s %s %-20s %s%s\n' "$color" "●" "$unit" "${state^^}" "${sd_reset}"
-  fi
-done
-
-echo ""
-echo "  ${sd_gray}Usa 'socksdeck status' para ver el estado detallado.${sd_reset}"
-echo ""
+    echo -e "--------------------------------------------\n"
+}
+mkdir -p /opt/socksdeck-manager/data/log/
+main $@|& tee /opt/socksdeck-manager/data/log/${LOG_NAME}.log

@@ -1,79 +1,61 @@
-#!/usr/bin/env bash
-# SocksDeck ADM — Estado detallado de servicios y sistema.
-set -Euo pipefail
-IFS=$'\n\t'
+#!/bin/bash
+cd /opt/socksdeck-manager
+source /opt/socksdeck-manager/scripts/common/utils.sh
 
-cd "$(dirname -- "$0")"
-source ./common/utils.sh
+function main(){
+    # XRAY_NEW_CONFIG_ERROR=0
+    # xray run -test -confdir xray/configs > /dev/null 2>&1
+    # XRAY_NEW_CONFIG_ERROR=$?
+    
+    
+    # SINGBOX_NEW_CONFIG_ERROR=0
+    # xray run -test -confdir xray/configs > /dev/null 2>&1
+    # SINGBOX_NEW_CONFIG_ERROR=$?
+    
+    
+    # systemctl status --no-pager socksdeck-xray socksdeck-core socksdeck-haproxy|cat
+    
+    if warp_in_use; then
+        echo -e "\n--------------------------------------------"
+        bash services/warp/status.sh
+    fi
+    
+    echo "--------------------------------------------"
+    info "- Global IP:"
+    proxy_port=2000 # socksdeck-core local socks5 port
+    global_ip=$(curl -s -x socks://127.0.0.1:$proxy_port --connect-timeout 3 --max-time 6 https://www.cloudflare.com/cdn-cgi/trace | sed -n 's/^ip=//p')
+    print_ip_place "$global_ip" | sed 's|^|  |'
+    echo "--------------------------------------------"
+    
+    info "- Services Status:"
+    
+    for s in $(socksdeck_service_units); do
+        { [ $s == "wg-quick@warp" ] || [ $s == "socksdeck-warp" ]; } && ! warp_in_use && continue
+        
+        [ $s == "socksdeck-mysql" ] && [ "$DOCKER_MODE" == "true" ] && continue
+        
+        (if systemctl is-enabled $s >/dev/null 2>&1 ; then
+            status=$(get_pretty_service_status $s 2>&1)
+            # narrow enough for a phone (the panel shows this log): the longest unit name is 22 characters
+            printf "    %-26s %s\n" "$s" "$status"
+        fi)&
+    done
+    wait
+    echo "--------------------------------------------"
+    
+    # echo "ignoring xray test"
+    
+    
+    # if [ "$XRAY_NEW_CONFIG_ERROR" != "0" ];then
+    # 	xray run -test -confdir xray/configs
+    # 	echo "There is a big error in xray configuration."
+    # fi
+    
+    # if [ "$SINGBOX_NEW_CONFIG_ERROR" != "0" ];then
+    # 	sing-box check -C singbox/configs
+    # 	echo "There is a big error in xray configuration."
+    # fi
+}
 
-sd_init_colors
-
-sd_banner
-echo ""
-
-source /etc/os-release 2>/dev/null || true
-echo "  ${sd_white}${sd_bold}INFORMACIÓN DEL SISTEMA${sd_reset}"
-echo "  ${sd_cyan}────────────────────────────────────────────────${sd_reset}"
-echo "  SO:       ${PRETTY_NAME:-$(uname -s)} ($(uname -m))"
-echo "  Hostname: $(hostname 2>/dev/null || echo 'N/A')"
-echo "  Kernel:   $(uname -r 2>/dev/null || echo 'N/A')"
-echo "  Uptime:   $(uptime -p 2>/dev/null | sed 's/^up //' || echo 'N/A')"
-echo "  Carga:    $(awk '{print $1, $2, $3}' /proc/loadavg 2>/dev/null || echo 'N/A')"
-echo "  RAM:      $(free -h 2>/dev/null | awk '/^Mem:/ {print $3 "/" $2}' || echo 'N/A')"
-echo "  Disco:    $(df -h / 2>/dev/null | awk 'NR==2 {print $3 "/" $2 " (" $5 ")"}' || echo 'N/A')"
-echo ""
-
-echo "  ${sd_white}${sd_bold}SOCKSDECK ADM${sd_reset}"
-echo "  ${sd_cyan}────────────────────────────────────────────────${sd_reset}"
-echo "  Versión:   $(sd_get_installed_version)"
-echo "  Panel:     $(sd_get_panel_url)"
-echo "  Directorio: $SOCKSDECK_DIR"
-echo "  Logs:      $SOCKSDECK_LOG"
-echo ""
-
-echo "  ${sd_white}${sd_bold}SERVICIOS${sd_reset}"
-echo "  ${sd_cyan}────────────────────────────────────────────────${sd_reset}"
-for unit in socksdeck-api caddy postgresql socksdeck-3proxy socksdeck-xray socksdeck-sing-box; do
-  if systemctl cat "$unit" >/dev/null 2>&1; then
-    state="$(systemctl is-active "$unit" 2>/dev/null || echo 'inactive')"
-    load_state="$(systemctl is-enabled "$unit" 2>/dev/null || echo 'disabled')"
-    color="${sd_emerald}"
-    [[ "$state" != "active" ]] && color="${sd_crimson}"
-    printf '  %s %s %-20s %-10s (%s)%s\n' "$color" "●" "$unit" "${state^^}" "$load_state" "${sd_reset}"
-  fi
-done
-
-# Puertos: base estándar + valores configurados en control-plane.env / panel-url
-PORTS=(80 443 1080 3128 5432 5080 8080 8443 8388)
-ENV_FILE="/etc/socksdeck/control-plane.env"
-if [[ -r "$ENV_FILE" ]]; then
-  for key in SocksDeck__Proxy__SocksPort SocksDeck__Proxy__HttpPort SocksDeck__ProtocolEngines__XrayPort SocksDeck__ProtocolEngines__SingBoxPort; do
-    value="$(sed -n "s/^${key}=\"\{0,1\}\([0-9][0-9]*\)\"\{0,1\}$/\1/p" "$ENV_FILE" | head -n 1)"
-    [[ -n "$value" ]] && PORTS+=("$value")
-  done
-fi
-PANEL_URL="$(sd_get_panel_url)"
-if [[ "$PANEL_URL" =~ :([0-9]+)(/|$) ]]; then
-  PORTS+=("${BASH_REMATCH[1]}")
-fi
-if [[ "$PANEL_URL" == https://* && "$PANEL_URL" != *:* ]]; then
-  PORTS+=(443)
-fi
-
-echo ""
-echo "  ${sd_white}${sd_bold}PUERTOS ESCUCHANDO${sd_reset}"
-echo "  ${sd_cyan}────────────────────────────────────────────────${sd_reset}"
-declare -A SEEN_PORTS=()
-for port in "${PORTS[@]}"; do
-  [[ -n "${SEEN_PORTS[$port]:-}" ]] && continue
-  SEEN_PORTS[$port]=1
-  if ss -tln "sport = :$port" 2>/dev/null | awk 'NR>1 {found=1} END {exit !found}'; then
-    echo "  Puerto $port: EN USO"
-  else
-    echo "  Puerto $port: libre"
-  fi
-done
-
-echo ""
-echo "  ${sd_gray}Ejecuta 'socksdeck menu' para el menú interactivo${sd_reset}"
-echo ""
+mkdir -p /opt/socksdeck-manager/data/log/
+main |& tee /opt/socksdeck-manager/data/log/status.log
