@@ -94,6 +94,39 @@ else
   ok "menu.sh ya contiene la entrada (o no existe)"
 fi
 
+# ── Parche persistente del validador SOCKS del Panel (Tarea A) ────────────────
+# Instala el parche y un cron que lo re-aplica si una actualizacion pip del panel
+# reemplaza custom_proxy_validate.py. El wrapper reinicia el panel solo si cambia.
+fetch_to() { # $1 = rel en repo, $2 = ruta absoluta destino
+  local rel="$1" dest="$2"
+  mkdir -p "$(dirname "$dest")"
+  if [ -n "$LOCAL_ROOT" ] && [ -f "$LOCAL_ROOT/$rel" ]; then
+    cp -a "$LOCAL_ROOT/$rel" "$dest"
+  else
+    curl -fsSL --retry 3 --connect-timeout 20 "$FILES_BASE/$rel" -o "$dest"
+  fi
+}
+
+PATCH_PY_DST="$HIDDIFY_DIR/scripts/common/patch_panel_socks.py"
+PATCH_SH_DST="$HIDDIFY_DIR/scripts/common/socks-panel-patch.sh"
+if fetch_to "deploy/socks5/patch_panel_socks.py" "$PATCH_PY_DST" \
+   && fetch_to "deploy/socks5/patch-panel-socks.sh" "$PATCH_SH_DST"; then
+  chmod 0644 "$PATCH_PY_DST"; chmod 0755 "$PATCH_SH_DST"
+  # Ejecutar una vez (parchea y reinicia panel solo si hace falta)
+  "$PATCH_SH_DST" || true
+  # Auto-reparacion horaria tras actualizar Hiddify Panel
+  cat > /etc/cron.d/socks-panel-patch <<'CRON'
+# SocksDeck: re-aplica el parche del validador SOCKS si una actualizacion del panel lo revierte
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+23 * * * * root /opt/hiddify-manager/scripts/common/socks-panel-patch.sh >> /opt/hiddify-manager/data/log/socks-panel-patch.log 2>&1
+CRON
+  chmod 0644 /etc/cron.d/socks-panel-patch
+  ok "Parche del validador SOCKS instalado + auto-reparacion horaria"
+else
+  err "No se pudieron instalar los archivos del parche del validador"
+fi
+
 # Verificacion de conexion con la API del panel (solo lectura)
 PYBIN="$(command -v python3 || echo /opt/hiddify-manager/.venv313/bin/python)"
 if "$PYBIN" "$HIDDIFY_DIR/scripts/common/socks_panel.py" health >/tmp/socksdeck-health 2>&1; then

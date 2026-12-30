@@ -411,6 +411,113 @@ def _public_ip() -> str:
     return "SERVER_IP"
 
 
+# ── KodexDev: proxies SOCKS directos como Custom Proxies del Panel ─────────────
+KODEX_TAG_PREFIX = "socks-direct-"
+
+
+def kodex_template(user: str, password: str) -> str:
+    # Las credenciales se insertan como JSON valido (escapa comillas/barras).
+    account = json.dumps({"user": user, "pass": password}, ensure_ascii=False)
+    return (
+        "{\n"
+        '  "tag": "{{ ctx.proxy.tag }}",\n'
+        '  "listen": "0.0.0.0",\n'
+        '  "port": {{ ctx.proxy.tcp_port }},\n'
+        '  "protocol": "socks",\n'
+        '  "settings": {\n'
+        '    "auth": "password",\n'
+        f'    "accounts": [ {account} ],\n'
+        '    "udp": true\n'
+        "  }\n"
+        "}"
+    )
+
+
+def _custom_proxies(p: "Panel") -> list[dict]:
+    _, items = p.call("GET", "/custom-proxies/?full=1")
+    return items or []
+
+
+def _kodex_payload(a) -> dict:
+    port = int(a.port)
+    return {
+        "name": a.name or f"KodexDev SOCKS {port}",
+        "slug": f"kodexdev-socks-{port}",
+        "mode": "ip",
+        "proto": "socks",
+        "transport": "tcp",
+        "tls_layer": "http",
+        "enable": True,
+        "server_config": {
+            "core": "xray",
+            "tag": f"{KODEX_TAG_PREFIX}{port}",
+            "inbound_tcp_ports": [port],
+            "inbound_udp_ports": [port],
+            "tcp_udp": "both",
+            "direct_port_access": True,
+            "inbound_template": kodex_template(a.user, a.password),
+        },
+    }
+
+
+def _find_kodex(existing: list[dict], port: int) -> dict | None:
+    tag = f"{KODEX_TAG_PREFIX}{port}"
+    # 1) Coincidencia exacta por slug/tag/puerto
+    for it in existing:
+        if str(it.get("proto", "")).lower() != "socks":
+            continue
+        sc = it.get("server_config") or {}
+        tpl = sc.get("inbound_template") or ""
+        ports = sc.get("inbound_tcp_ports") or []
+        if (
+            str(it.get("slug", "")).lower() == f"kodexdev-socks-{port}"
+            or tag in tpl
+            or port in ports
+        ):
+            return it
+    # 2) Adoptar cualquier proxy SOCKS KodexDev creado a mano (p.ej. id 119)
+    for it in existing:
+        if str(it.get("proto", "")).lower() == "socks" and "kodexdev" in str(it.get("name", "")).lower():
+            return it
+    return None
+
+
+def cmd_kodex_install(p: "Panel", a) -> int:
+    payload = _kodex_payload(a)
+    existing = _custom_proxies(p)
+    target = _find_kodex(existing, int(a.port))
+    if target:
+        p.call("PATCH", f"/custom-proxies/{target['id']}/", payload)
+        print(f"KODEX_ACTUALIZADO id={target['id']} puerto={a.port} user={a.user} pass={'*' * len(a.password)}")
+    else:
+        _, created = p.call("POST", "/custom-proxies/", payload)
+        print(f"KODEX_CREADO id={created.get('id')} puerto={a.port} user={a.user} pass={'*' * len(a.password)}")
+    print("El proxy ya aparece en Panel > Proxies. Aplica la configuracion para abrir el listener.")
+    return 0
+
+
+def cmd_kodex_list(p: "Panel", _a) -> int:
+    items = [x for x in _custom_proxies(p) if str(x.get("proto", "")).lower() == "socks"]
+    if not items:
+        print("(sin proxies SOCKS personalizados)")
+        return 0
+    print(f"{'ID':<5}{'ON':<5}{'MODO':<28}{'PUERTOS':<14}NOMBRE")
+    for x in items:
+        sc = x.get("server_config") or {}
+        ports = ",".join(map(str, sc.get("inbound_tcp_ports") or [])) or "-"
+        print(f"{x.get('id'):<5}{str(x.get('enable')):<5}{str(x.get('mode')):<28}{ports:<14}{x.get('name')}")
+    return 0
+
+
+def cmd_kodex_delete(p: "Panel", a) -> int:
+    if not a.yes:
+        print("requiere --yes", file=sys.stderr)
+        return 2
+    p.call("DELETE", f"/custom-proxies/{a.id}/")
+    print(f"KODEX_ELIMINADO id={a.id}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="socks_panel")
     ap.add_argument("--base"); ap.add_argument("--secret"); ap.add_argument("--key")
@@ -436,6 +543,15 @@ def main() -> int:
     sub.add_parser("socks-endpoint")
     sub.add_parser("socks-enable")
     sub.add_parser("pick")
+    ki = sub.add_parser("kodex-install")
+    ki.add_argument("--port", type=int, default=10808)
+    ki.add_argument("--user", default="JoelDLC")
+    ki.add_argument("--password", default="KodexDevProxy123")
+    ki.add_argument("--name", default="")
+    sub.add_parser("kodex-list")
+    kd = sub.add_parser("kodex-delete")
+    kd.add_argument("--id", type=int, required=True)
+    kd.add_argument("--yes", action="store_true")
     e = sub.add_parser("export")
     e.add_argument("--csv", default=str(EXPORT_CSV)); e.add_argument("--proxies", default=str(EXPORT_PROXIES))
 
@@ -455,6 +571,8 @@ def main() -> int:
         "import": cmd_import, "renew": cmd_renew, "delete": cmd_delete,
         "socks-endpoint": cmd_socks_endpoint, "socks-enable": cmd_socks_enable,
         "pick": cmd_pick, "export": cmd_export,
+        "kodex-install": cmd_kodex_install, "kodex-list": cmd_kodex_list,
+        "kodex-delete": cmd_kodex_delete,
     }
     return handlers[a.cmd](panel, a)
 

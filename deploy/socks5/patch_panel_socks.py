@@ -56,7 +56,7 @@ def patch_file(path: pathlib.Path) -> int:
     text = path.read_text(encoding="utf-8", errors="replace")
     if MARK in text:
         print(f"[OK] ya estaba parcheado: {path}")
-        return 0
+        return 0  # sin cambios
 
     original = text
     applied = 0
@@ -81,7 +81,7 @@ def patch_file(path: pathlib.Path) -> int:
     path.write_text(text, encoding="utf-8")
     print(f"[OK] backup: {backup}")
     print(f"[OK] parche aplicado ({applied}/{len(REPLACEMENTS)}) en {path}")
-    return 0
+    return 10  # cambio real: el wrapper reinicia el panel
 
 
 if __name__ == "__main__":

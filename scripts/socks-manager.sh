@@ -61,6 +61,23 @@ input() { # titulo prompt default -> INPUT_VALUE
 
 confirm() { whiptail --yesno "$1" 9 64; }
 
+# Abre un puerto en el firewall del SO (Hiddify gestiona iptables; regla idempotente).
+ensure_firewall_port() {
+  local port="$1" proto
+  command -v iptables >/dev/null 2>&1 || return 0
+  [[ "$port" =~ ^[0-9]+$ ]] || return 0
+  for proto in tcp udp; do
+    if ! iptables -C INPUT -p "$proto" --dport "$port" -j ACCEPT >/dev/null 2>&1; then
+      iptables -I INPUT 1 -p "$proto" --dport "$port" -j ACCEPT >/dev/null 2>&1 || true
+    fi
+  done
+  if command -v netfilter-persistent >/dev/null 2>&1; then
+    netfilter-persistent save >/dev/null 2>&1 || true
+  elif command -v iptables-save >/dev/null 2>&1 && [ -d /etc/iptables ]; then
+    iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+  fi
+}
+
 # Selector de usuario nativo -> PICKED_UUID
 pick_user() {
   local tmp
@@ -170,6 +187,65 @@ act_apply() {
   fi
 }
 
+# ── KodexDev Proxy SOCKS directo (Custom Proxy del Panel) ─────────────────────
+act_kodex_install() {
+  local port user pass name out rc
+  input "KodexDev Proxy" "Puerto SOCKS directo (0.0.0.0):" "10808" || return
+  port=$(echo "$INPUT_VALUE" | tr -dc '0-9'); [ -z "$port" ] && port=10808
+  input "KodexDev Proxy" "Usuario SOCKS:" "JoelDLC" || return
+  user="$INPUT_VALUE"; [ -z "$user" ] && user="JoelDLC"
+  input "KodexDev Proxy" "Contrasena SOCKS para '$user':" "KodexDevProxy123" || return
+  pass="$INPUT_VALUE"; [ -z "$pass" ] && pass="KodexDevProxy123"
+  input "KodexDev Proxy" "Nombre visible en el Panel (Enter = KodexDev SOCKS <puerto>):" "KodexDev SOCKS $port" || return
+  name="$INPUT_VALUE"
+
+  local tmp; tmp=$(mktemp)
+  "$PY" "$PANEL_PY" kodex-install --port "$port" --user "$user" --password "$pass" --name "$name" >"$tmp" 2>&1
+  rc=$?
+  whiptail --title "Instalar KodexDev Proxy" --textbox "$tmp" 14 82
+  rm -f "$tmp"
+  [ $rc -ne 0 ] && return
+
+  ensure_firewall_port "$port"
+  if confirm "Proxy guardado en el Panel (puerto $port, usuario $user).\n\n¿Aplicar configuracion ahora para abrir el listener y regenerar Xray?"; then
+    clear
+    if [ -x /usr/bin/hiddify ]; then
+      /usr/bin/hiddify apply --no-gui 2>&1 | tail -n 30
+    else
+      systemctl restart hiddify-xray hiddify-haproxy 2>&1 | tail -n 10 || true
+    fi
+    ensure_firewall_port "$port"
+    echo
+    echo "Proxy disponible en 0.0.0.0:$port  user=$user"
+    read -r -p "Pulsa Enter para volver al menu..." _
+  fi
+}
+
+act_kodex_manage() {
+  local tmp choice id
+  tmp=$(mktemp)
+  "$PY" "$PANEL_PY" kodex-list >"$tmp" 2>&1
+  if ! grep -q "^[0-9]" "$tmp"; then
+    whiptail --title "Proxies KodexDev" --textbox "$tmp" 12 78
+    rm -f "$tmp"; return
+  fi
+  # Menu simple: listar o eliminar por id
+  if whiptail --title "Proxies SOCKS del Panel" --menu "$(cat "$tmp")" 20 84 8 \
+      "list" "Ver lista" "del" "Eliminar por ID" 3>&1 1>&2 2>&3 >/tmp/kodex-choice; then
+    choice=$(cat /tmp/kodex-choice)
+    if [ "$choice" = "list" ]; then
+      whiptail --title "Proxies SOCKS" --textbox "$tmp" 20 84
+    elif [ "$choice" = "del" ]; then
+      id=$(whiptail --inputbox "ID del proxy a eliminar (columna ID):" 9 60 3>&1 1>&2 2>&3) || { rm -f "$tmp" /tmp/kodex-choice; return; }
+      if [[ "$id" =~ ^[0-9]+$ ]] && confirm "¿Eliminar el proxy ID $id del Panel?"; then
+        local out; out=$("$PY" "$PANEL_PY" kodex-delete --id "$id" --yes 2>&1)
+        whiptail --msgbox "$out" 10 70
+      fi
+    fi
+  fi
+  rm -f "$tmp" /tmp/kodex-choice
+}
+
 # ── Bucle del menu ────────────────────────────────────────────────────────────
 while true; do
   COUNT=$("$PY" "$PANEL_PY" pick 2>/dev/null | wc -l | tr -d ' ')
@@ -185,6 +261,8 @@ while true; do
     "7" "Eliminar usuario" \
     "8" "Estado panel / SOCKS / servicios" \
     "9" "Activar SOCKS nativo y aplicar config" \
+    "10" "⭐ Instalar KodexDev Proxy (SOCKS directo)" \
+    "11" "Administrar proxies KodexDev (ver/eliminar)" \
     "0" "Salir" \
     3>&1 1>&2 2>&3) || break
 
@@ -198,6 +276,8 @@ while true; do
     7) act_delete ;;
     8) act_status ;;
     9) act_enable_socks; act_apply ;;
+    10) act_kodex_install ;;
+    11) act_kodex_manage ;;
     0|"") break ;;
   esac
 done
