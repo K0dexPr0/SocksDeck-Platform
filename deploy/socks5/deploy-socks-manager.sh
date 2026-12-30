@@ -46,7 +46,8 @@ systemctl enable --now cron >/dev/null 2>&1 || systemctl enable --now crond >/de
 mkdir -p "$HIDDIFY_DIR/scripts/common" "$HIDDIFY_DIR/data/log"
 
 install_file() { # $1 = ruta relativa dentro del repo
-  local rel="$1" dst="$HIDDIFY_DIR/$rel"
+  local rel="$1"
+  local dst="$HIDDIFY_DIR/$rel"
   mkdir -p "$(dirname "$dst")"
   if [ -n "$LOCAL_ROOT" ] && [ -f "$LOCAL_ROOT/$rel" ]; then
     cp -a "$LOCAL_ROOT/$rel" "$dst"
