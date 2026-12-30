@@ -133,6 +133,26 @@ patch_os_gate() {
   fi
 }
 
+# ── Parche HAProxy: el install.sh de Hiddify hardcodea performance/ubuntu ──────
+# En Debian 13 (trixie) ese repo no existe (404) y falta haproxy-awslc.
+# El repo equivalente performance/debian/ha34 trixie SI existe.
+patch_haproxy_repo() {
+  local f="${INSTALL_DIR}/services/haproxy/install.sh"
+  [[ -f "$f" ]] || return 0
+  grep -q 'socksdeck-haproxy-debian-fix' "$f" 2>/dev/null && return 0
+  . /etc/os-release 2>/dev/null || true
+  local flavor="ubuntu"
+  if [[ "${ID:-}" == "debian" || ( "${ID:-}" != "ubuntu" && "${ID_LIKE:-}" == *"debian"* ) ]]; then
+    flavor="debian"
+  fi
+  if [[ "$flavor" == "debian" ]]; then
+    cp -a "$f" "${f}.bak-socksdeck" 2>/dev/null || true
+    sed -i "s#performance/ubuntu/#performance/debian/#g" "$f"
+    printf '\n# socksdeck-haproxy-debian-fix: use performance/debian on Debian\n' >> "$f"
+    ok "Repo HAProxy corregido a performance/debian para este Debian."
+  fi
+}
+
 # ── Descargar el instalador oficial (mismos archivos que download.sh) ─────────
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/socksdeck-installer.XXXXXX")"
 cleanup() { [[ -n "${WORK_DIR:-}" && -d "$WORK_DIR" ]] && rm -rf "$WORK_DIR"; return 0; }
@@ -164,6 +184,8 @@ printf '%s' "$C_RESET"
 
 # Parchear también la copia instalada (para menú/update/futuras ejecuciones)
 patch_os_gate "${INSTALL_DIR}/scripts/common/utils.sh"
+# Corregir el repo de HAProxy en Debian antes del reintento de servicios
+patch_haproxy_repo
 
 # ── Reparación / reintento de servicios si la primera pasada falló ───────────
 # El instalador de servicios (scripts/install.sh) es re-ejecutable e idempotente.
