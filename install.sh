@@ -151,20 +151,44 @@ log "Descargando release bundle ($ARCH_NAME) desde el servidor de licencias..."
 
 # Obtener SHA-256 esperado del manifest
 MANIFEST_URL="${ADM_API%/v1}/v1/manifest"
-EXPECTED_SHA="$(curl -fsS --max-time 30 "$MANIFEST_URL" 2>/dev/null | \
-  awk -v arch="$ARCH_NAME" -v bundle="$BUNDLE" '
-    BEGIN { found=0 }
-    /"'"$ARCH_NAME"'"/ { in_block=1 }
-    in_block && /"sha256"/ { gsub(/[^0-9a-f]/, "", $2); print $2; found=1; exit }
-  ')"
-if [[ -z "$EXPECTED_SHA" ]]; then
-  err "No se pudo leer el manifest desde $MANIFEST_URL"
+log "Consultando manifest: $MANIFEST_URL"
+
+MANIFEST_FILE="$TMP_DIR/manifest.json"
+if ! curl -fsS --max-time 30 "$MANIFEST_URL" -o "$MANIFEST_FILE" 2>/dev/null; then
+  err "No se puede conectar a $MANIFEST_URL"
+  err "Verifica que el VPS tenga acceso a internet y a api.socksdeck-jdlc.online"
+  exit 1
+fi
+
+# Extraer SHA-256 usando python3 si está disponible, sino grep/awk
+if command -v python3 >/dev/null 2>&1; then
+  EXPECTED_SHA="$(python3 -c "
+import json, sys
+with open('$MANIFEST_FILE') as f:
+    m = json.load(f)
+arch = '$ARCH_NAME'
+bundle = '$BUNDLE'
+if arch not in m:
+    print('ARCH_NOT_FOUND', file=sys.stderr); sys.exit(1)
+if 'sha256' not in m[arch]:
+    print('SHA256_NOT_FOUND', file=sys.stderr); sys.exit(1)
+print(m[arch]['sha256'])
+" 2>/dev/null)"
+else
+  EXPECTED_SHA="$(grep -o '"sha256"[[:space:]]*:[[:space:]]*"[0-9a-f]*"' "$MANIFEST_FILE" | head -1 | grep -o '[0-9a-f]\{64\}')"
+fi
+
+if [[ -z "$EXPECTED_SHA" || "$EXPECTED_SHA" == "ARCH_NOT_FOUND" || "$EXPECTED_SHA" == "SHA256_NOT_FOUND" ]]; then
+  err "No se pudo extraer SHA-256 del manifest."
+  err "Contenido del manifest:"
+  cat "$MANIFEST_FILE" | head -20
   exit 1
 fi
 info "SHA-256 esperado: ${EXPECTED_SHA:0:16}..."
 
 # Descargar el bundle
 BUNDLE_URL="https://api.socksdeck-jdlc.online/v1/blob/${BUNDLE}"
+log "Descargando bundle desde $BUNDLE_URL..."
 (
   curl -fsS --retry 3 --retry-delay 3 --connect-timeout 30 --max-time 600 \
     "$BUNDLE_URL" -o "$TMP_DIR/$BUNDLE" &
