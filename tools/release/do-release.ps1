@@ -1,19 +1,19 @@
 <#
 .SYNOPSIS
-    SocksDeck — Build, sign, and publish a complete ADM release in one command.
+    SocksDeck - Build and sign a release locally; publish assets to GitHub Releases separately.
 .DESCRIPTION
-    Usage:   .\do-release.ps1 -Version v0.2.8 [-SkipBuild] [-SkipPublish]
+    Usage:   .\do-release.ps1 -Version v0.3.1 [-SkipBuild] [-SkipPublish]
 
     Prerequisites:
       - .NET SDK 10 (for building)
       - OpenSSL 3.x (for signing)
-      - ssh-keygen from Git for Windows or OpenSSH (for ADM manifest signing)
-      - Release key at $env:USERPROFILE\.socksdeck-release\adm-release
+      - Release key at C:\Users\premier\.socksdeck-release\adm-release
 
-    Without -SkipPublish, the script also:
-      - Substitutes __PIN_RELEASE_KEY_SHA256__ in bootstrap/updater files
-      - Uploads the signed manifest and blobs to the license office VPS
-      - Pushes the updated bootstrap/updater files to GitHub
+    This script never uploads anything and never contacts the legacy license
+    office VPS. It builds and signs the packages via Build-Release.ps1, verifies
+    the signing-key fingerprint against the pinned value in install.sh and
+    deploy/installer/linux/socksdeck-update.sh, and leaves the assets in
+    artifacts/releases/<Version> ready to attach to a GitHub Release.
 #>
 [CmdletBinding()]
 param(
@@ -28,105 +28,61 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# Force PATH — admin shells may inherit a different user profile
 $env:Path = [System.Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
     [System.Environment]::GetEnvironmentVariable('Path', 'User') + ';' +
-    'C:\Program Files\OpenSSL-Win64\bin;C:\Users\premier\AppData\Local\Programs\Git\cmd'
+    'C:\Program Files\OpenSSL-Win64\bin;C:\Users\premier\AppData\Local\Programs\Git\cmd;C:\Program Files\dotnet'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-# Use the actual known path (override USERPROFILE which may point to a different user in admin shells)
-$KeyDir = "C:\Users\premier\.socksdeck-release"
-if (-not (Test-Path $KeyDir)) { $KeyDir = "$env:USERPROFILE\.socksdeck-release" }
+$KeyDir = 'C:\Users\premier\.socksdeck-release'
+if (-not (Test-Path -LiteralPath $KeyDir)) { $KeyDir = Join-Path $env:USERPROFILE '.socksdeck-release' }
 $PrivateKey = Join-Path $KeyDir 'adm-release'
-$PublicKey = Join-Path $KeyDir 'adm-release.pub'
 $ReleaseDir = Join-Path $RepoRoot (Join-Path 'artifacts\releases' $Version)
-$SandboxDir = Join-Path $RepoRoot 'artifacts\release-work'
+$PublicKey = Join-Path $ReleaseDir 'SocksDeck-Release-Public-Key.pub'
+$FingerprintFile = Join-Path $ReleaseDir 'SocksDeck-Release-Public-Key.sha256'
+$SignatureFile = Join-Path $ReleaseDir 'SHA256SUMS.txt.sig'
+$ManifestFile = Join-Path $ReleaseDir 'SHA256SUMS.txt'
 
-function Assert-ExitCode([string]$Op) { if ($LASTEXITCODE -ne 0) { throw "$Op failed (exit $LASTEXITCODE)" } }
+function Assert-ExitCode([string]$Operation) {
+    if ($LASTEXITCODE -ne 0) { throw "$Operation failed with exit code $LASTEXITCODE." }
+}
 
-# ── Step 0: Prerequisites ──
-Write-Host "[0/5] Verificando prerequisitos..." -ForegroundColor Cyan
-
-if (-not (Test-Path $PrivateKey)) { throw "Release key not found: $PrivateKey. Run generate-release-key.ps1 first." }
-if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw '.NET SDK 10 is required.' }
-$SdkVer = (& dotnet --version).Trim()
-if ($SdkVer -notmatch '^10\.') { throw "SocksDeck requires .NET SDK 10; detected $SdkVer." }
-
-$sshKeygen = 'C:\Users\premier\AppData\Local\Programs\Git\usr\bin\ssh-keygen.exe'
-if (-not (Test-Path $sshKeygen)) { $sshKeygen = Get-Command ssh-keygen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source }
-if (-not $sshKeygen) { throw 'ssh-keygen is required (Git for Windows or OpenSSH Client).' }
-$env:SSH_KEYGEN_PATH = $sshKeygen
-
-$openssl = Get-Command openssl -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-if (-not $openssl) { throw 'OpenSSL is required for SHA-256 fingerprinting and Ed25519 signing.' }
-
-# ── Step 1: Build packages ──
 if (-not $SkipBuild) {
-    Write-Host "[1/5] Construyendo paquetes de release..." -ForegroundColor Cyan
-    & dotnet build $RepoRoot --configuration Release --no-restore 2>&1 | Out-Host
-    Assert-ExitCode 'dotnet build'
-    
-    Push-Location $RepoRoot
-    try {
-        & powershell -ExecutionPolicy Bypass -File tools/release/Build-Release.ps1 -Version $Version -SigningKeyPath $PrivateKey
-        Assert-ExitCode 'Build-Release.ps1'
-    } finally { Pop-Location }
+    if (-not (Test-Path -LiteralPath $PrivateKey -PathType Leaf)) {
+        throw "Release key not found: $PrivateKey. Run tools/release/New-ReleaseSigningKey.ps1 first."
+    }
+    Write-Host "[1/2] Building and signing SocksDeck $Version ..." -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot 'Build-Release.ps1') -Version $Version -SigningKeyPath $PrivateKey
+    Assert-ExitCode 'Build-Release.ps1'
 } else {
-    Write-Host "[1/5] Build saltado (--SkipBuild)" -ForegroundColor Yellow
+    Write-Host "[1/2] Build skipped (-SkipBuild)." -ForegroundColor Yellow
 }
 
-# ── Step 2: Compute SHA-256 fingerprint of release public key ──
-Write-Host "[2/5] Calculando fingerprint de la clave pública..." -ForegroundColor Cyan
-$PubFingerprint = (Get-FileHash $PublicKey -Algorithm SHA256).Hash.ToLowerInvariant()
-Write-Host "  Fingerprint: $PubFingerprint" -ForegroundColor Green
+Write-Host "[2/2] Verifying signed artifacts and pinned fingerprint ..." -ForegroundColor Cyan
+foreach ($Required in @($ManifestFile, $SignatureFile, $PublicKey, $FingerprintFile)) {
+    if (-not (Test-Path -LiteralPath $Required -PathType Leaf)) {
+        throw "Required signed release artifact is missing: $Required"
+    }
+}
+$Fingerprint = (Get-Content -LiteralPath $FingerprintFile -Raw).Trim().ToLowerInvariant()
+if ($Fingerprint -notmatch '^[0-9a-f]{64}$') { throw "Invalid public-key fingerprint file: $FingerprintFile" }
 
-# ── Step 3: Create signed ADM release manifest ──
-Write-Host "[3/5] Creando manifiesto ADM firmado..." -ForegroundColor Cyan
-Push-Location $RepoRoot
-try {
-    & $PSScriptRoot\Publish-AdmRelease.ps1 -Version $Version -SigningKeyPath $PrivateKey -PublishDirectory (Join-Path $ReleaseDir '..\adm-latest')
-    Assert-ExitCode 'Publish-AdmRelease.ps1'
-} finally { Pop-Location }
-
-# ── Step 4: Substitute fingerprint in bootstrap/updater ──
-Write-Host "[4/5] Sustituyendo __PIN_RELEASE_KEY_SHA256__..." -ForegroundColor Cyan
-$FilesToPatch = @(
-    (Join-Path $RepoRoot 'install-vps.sh'),
-    (Join-Path $RepoRoot 'deploy/installer/linux/socksdeck-update.sh')
-)
-foreach ($File in $FilesToPatch) {
-    if (-not (Test-Path $File)) { Write-Host "  ⚠ Saltando: $File (no existe)" -ForegroundColor Yellow; continue }
-    $Content = Get-Content $File -Raw
-    $Content = $Content -replace '__PIN_RELEASE_KEY_SHA256__', $PubFingerprint
-    Set-Content $File -Value $Content -NoNewline -Encoding ASCII
-    Write-Host "  ✅ $File" -ForegroundColor Green
+foreach ($Client in @('install.sh', 'deploy/installer/linux/socksdeck-update.sh')) {
+    $ClientPath = Join-Path $RepoRoot $Client
+    $Content = Get-Content -LiteralPath $ClientPath -Raw
+    $Pinned = "PINNED_RELEASE_PUBLIC_KEY_SHA256=`"$Fingerprint`""
+    if (-not $Content.Contains($Pinned)) {
+        throw "$Client does not pin the release public-key fingerprint $Fingerprint."
+    }
 }
 
-# Publish the patched files to GitHub
-Write-Host "[5/5] Subiendo cambios a GitHub..." -ForegroundColor Cyan
-Push-Location $RepoRoot
-try {
-    & git add install-vps.sh deploy/installer/linux/socksdeck-update.sh
-    & git commit -m "release($Version): pin public-key fingerprint $($PubFingerprint.Substring(0,16))..."
-    & git push origin main
-    Assert-ExitCode 'git push'
-    Write-Host "  ✅ Fingerprint comprometido y subido" -ForegroundColor Green
-} finally { Pop-Location }
+& openssl pkeyutl -verify -rawin -pubin -inkey $PublicKey -in $ManifestFile -sigfile $SignatureFile
+Assert-ExitCode 'Verify Ed25519 release signature'
 
-# ── Step 5 (optional): Publish to license office VPS ──
-if (-not $SkipPublish) {
-    Write-Host "[opcional] Publicando en VPS maestra..." -ForegroundColor Cyan
-    Push-Location $RepoRoot
-    try {
-        & $PSScriptRoot\Publish-AdmRelease.ps1 -Version $Version -SigningKeyPath $PrivateKey -Publish
-        Assert-ExitCode 'Publish-AdmRelease.ps1 -Publish'
-        Write-Host "  ✅ Release publicado en license office VPS" -ForegroundColor Green
-    } finally { Pop-Location }
-}
-
-Write-Host ""
-Write-Host "═══════════════════════════════════════════" -ForegroundColor Cyan
-Write-Host "  Release $Version completado" -ForegroundColor Green
-Write-Host "  Fingerprint: $PubFingerprint" -ForegroundColor White
-Write-Host "  Release dir: $ReleaseDir" -ForegroundColor White
-Write-Host "═══════════════════════════════════════════" -ForegroundColor Cyan
+Write-Host ''
+Write-Host "SocksDeck $Version is built, signed and verified locally." -ForegroundColor Green
+Write-Host "  Output:      $ReleaseDir"
+Write-Host "  Fingerprint: $Fingerprint"
+Write-Host "Publish manually by creating a GitHub Release for tag $Version and uploading"
+Write-Host "all files in the output directory (including SHA256SUMS.txt, SHA256SUMS.txt.sig,"
+Write-Host "SocksDeck-Release-Public-Key.pub and SocksDeck-Release-Public-Key.sha256)."
+Write-Host 'No files were uploaded by this script; the legacy license-office VPS is not used.'

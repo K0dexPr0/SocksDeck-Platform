@@ -32,9 +32,11 @@ PG_CLUSTER=""
 PG_PORT="5432"
 DB_PASSWORD=""
 ADM_KEY=""
+ADM_IP=""
 ADM_API="${ADM_API:-https://api.socksdeck-jdlc.online/v1}"
 SOCKS_PORT=""
 HTTP_PORT=""
+PANEL_PORT=""
 XRAY_PORT=""
 SHADOWSOCKS_PORT=""
 NON_INTERACTIVE="${NON_INTERACTIVE:-0}"
@@ -50,27 +52,35 @@ usage() {
 SocksDeck standalone VPS ADM installer
 
 Usage:
-  sudo bash install-standalone.sh [--profile full|lite] [--domain panel.example.com] [--adm-key KEY] [--api URL]
-                                  [--socks-port PORT] [--http-port PORT] [--xray-port PORT] [--shadowsocks-port PORT]
+  sudo bash install-standalone.sh [--profile full|lite] [--domain panel.example.com | --ip 203.0.113.10]
+                                  [--adm-key KEY] [--no-key] [--api URL]
+                                  [--socks-port PORT] [--http-port PORT] [--panel-port PORT]
+                                  [--xray-port PORT] [--shadowsocks-port PORT]
 
 Options:
-  --domain FQDN       Public DNS name for the HTTPS panel (prompted if omitted).
-  --profile NAME      full (default, installs all engines) or lite (defers Xray/sing-box). Resource figures are advisory, not install blockers.
+  --domain FQDN       Public DNS name for the HTTPS panel (Caddy automatic TLS).
+  --ip IPV4           Public IPv4 for the HTTP panel at http://IP:PORT.
+                      If neither --domain nor --ip is given, the public IPv4 is auto-detected.
+  --profile NAME      full (default, installs all engines) or lite (defers Xray/sing-box).
+                      Resource figures are advisory warnings, not install blockers.
   --dry-run           Validate platform, resources and ports without changing the VPS.
   --preview           Temporary test mode (implies --dry-run): HUD marks simulation, no permanent files.
   --ephemeral         Alias of --preview.
   --lang es|en|pt     UI language (or SOCKSDECK_LANG env); persisted to /etc/socksdeck/lang on install.
   --uninstall         Cleanly remove everything SocksDeck installed (asks for explicit confirmation).
-  --adm-key KEY       ADM license key (format ADM-XXXX-XXXX-XXXX, each X is A-Z or 0-9).
-                      Required for real installs; validated and activated before APT changes.
-  --key-file PATH     Read the ADM key from a root-readable file (safe for cloud-init;
-                      avoids exposing the key in user-data or process arguments).
-  --api URL           License office API base URL (default https://api.socksdeck-jdlc.online/v1).
+  --adm-key KEY       Optional ADM license key (format ADM-XXXX-XXXX-XXXX, each X is A-Z or 0-9).
+                      When supplied, validated and activated before APT changes. Omitting it or
+                      passing --no-key installs in free mode with no license server dependency.
+  --no-key            Force free mode (ignore any key).
+  --key-file PATH     Read the optional ADM key from a root-readable file (safe for cloud-init).
+  --api URL           License office API base URL (only used when an ADM key is supplied).
   --socks-port PORT   SOCKS5 listener port (default 1080).
-  --http-port PORT    HTTP CONNECT listener port (default 3128).
+  --http-port PORT    HTTP CONNECT proxy listener port (default 3128).
+  --panel-port PORT   Panel HTTP port when serving by IP (default 8080).
   --xray-port PORT    Xray VLESS/REALITY listener port (default 8443).
   --shadowsocks-port PORT  Shadowsocks 2022 listener port (default 8388).
-  --non-interactive   Never prompt; missing license key fails real installs.
+  --non-interactive   Never prompt; use defaults for omitted values.
+  --force             Continue past advisory resource warnings without prompting.
   --help              Show this help.
 
 Supported platform candidates:
@@ -229,7 +239,7 @@ ui_confirm() {
 sd_uninstall() {
   local confirm="" ts="" unit="" f="" u="" rc=0
   local -a units=("socksdeck-api.service" "socksdeck-xray.service" "socksdeck-sing-box.service" "socksdeck-3proxy.service" "socksdeck-protocolctl.socket" "socksdeck-proxyctl.socket" "socksdeck-hostctl.socket" "socksdeck-bot.service")
-  local -a paths=("/usr/local/sbin/socksdeck-adm" "/usr/local/sbin/socksdeck-update" "/usr/local/sbin/socksdeck-bot" "/usr/local/share/socksdeck-autoscript" "/usr/local/share/socksdeck-menu" "/usr/local/share/xray" "/usr/local/bin/xray" "/usr/local/bin/sing-box" "/etc/socksdeck" "/etc/socksdeck-xray" "/etc/socksdeck-sing-box" "/etc/socksdeck-proxy" "/var/lib/socksdeck-api" "/var/lib/socksdeck-updater" "/var/log/socksdeck" "/var/log/socksdeck-xray" "/var/log/socksdeck-sing-box" "/var/backups/socksdeck" "/root/.adm" "/root/adm" "/etc/cron.d/socksdeck-reboot" "/etc/cron.d/adm-met" "/etc/caddy/socksdeck.Caddyfile")
+  local -a paths=("/usr/local/sbin/socksdeck-adm" "/usr/local/sbin/socksdeck-update" "/usr/local/sbin/socksdeck-backup" "/usr/local/sbin/socksdeck-bot" "/usr/bin/socksdeck" "/usr/local/bin/adm" "/usr/local/share/socksdeck-autoscript" "/usr/local/share/socksdeck-menu" "/usr/local/share/xray" "/usr/local/bin/xray" "/usr/local/bin/sing-box" "/usr/local/libexec/socksdeck-hostctl-server.py" "/usr/local/libexec/socksdeck-proxyctl-server.py" "/usr/local/libexec/socksdeck-protocolctl-server.py" "/etc/socksdeck" "/etc/socksdeck-xray" "/etc/socksdeck-sing-box" "/etc/socksdeck-proxy" "/etc/adm" "/opt/socksdeck" "/opt/socksdeck-control-plane" "/var/lib/socksdeck-api" "/var/lib/socksdeck-updater" "/var/log/socksdeck" "/var/log/socksdeck-xray" "/var/log/socksdeck-sing-box" "/var/log/adm" "/var/backups/socksdeck" "/root/.adm" "/root/adm" "/etc/profile.d/socksdeck.sh" "/etc/profile.d/socksdeck-adm.sh" "/etc/cron.d/socksdeck-reboot" "/etc/cron.d/socksdeck-maintenance" "/etc/cron.d/adm-met" "/etc/caddy/socksdeck.Caddyfile")
   local -a removed=() failed=() present_units=()
   printf '\n>> %s\n' "$(sd_t uninstall_title)"
   printf '%s\n' "$(sd_t uninstall_summary)"
@@ -253,7 +263,11 @@ sd_uninstall() {
     printf '\n%s\n' "$(sd_t uninstall_preview_note)"
     return 0
   fi
-  read -r -p "$(sd_t uninstall_confirm_prompt) ($(sd_t uninstall_confirm_word)): " confirm || confirm=""
+  if [[ -r /dev/tty ]]; then
+    read -r -p "$(sd_t uninstall_confirm_prompt) ($(sd_t uninstall_confirm_word)): " confirm < /dev/tty || confirm=""
+  else
+    read -r -p "$(sd_t uninstall_confirm_prompt) ($(sd_t uninstall_confirm_word)): " confirm || confirm=""
+  fi
   if [[ "$confirm" != "$(sd_t uninstall_confirm_word)" ]]; then
     printf '%s\n' "$(sd_t uninstall_cancelled)"
     return 0
@@ -321,25 +335,44 @@ adm_hmac() {  # adm_hmac <accion> <ip> <ts> <nonce>  ->  firma en stdout
     | openssl dgst -sha256 -hmac "$ADM_KEY" | awk '{print $NF}'
 }
 
+valid_ipv4() {
+  local ip="$1" o
+  [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local IFS='.'
+  local -a octets=($ip)
+  for o in "${octets[@]}"; do
+    [[ "$o" =~ ^[0-9]{1,3}$ ]] || return 1
+    (( 10#$o >= 0 && 10#$o <= 255 )) || return 1
+  done
+  return 0
+}
+
 adm_net_ip() {  # IP pública por votación mayoritaria (ipify · ifconfig.me · icanhazip)
   local -a hits=()
-  local u best="" bc=0 c j i
-  for u in https://api.ipify.org https://ifconfig.me https://icanhazip.com; do
-    hits+=("$(curl -4 -fsS --max-time 8 "$u" 2>/dev/null | tr -d '[:space:]' || true)")
+  local u candidate best="" best_count=0 count hit
+  for u in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com https://ipv4.icanhazip.com; do
+    candidate="$(curl -4 -fsS --max-time 8 --no-progress-meter "$u" 2>/dev/null | tr -d '[:space:]' || true)"
+    if valid_ipv4 "$candidate"; then
+      hits+=("$candidate")
+    fi
   done
-  for i in "${hits[@]}"; do
-    [ -z "$i" ] && continue
-    c=0
-    for j in "${hits[@]}"; do [ "$i" = "$j" ] && c=$((c+1)); done
-    if (( c > bc )); then best="$i"; bc="$c"; fi
+  (( ${#hits[@]} > 0 )) || return 1
+  for hit in "${hits[@]}"; do
+    count=0
+    for candidate in "${hits[@]}"; do
+      if [[ "$candidate" == "$hit" ]]; then count=$((count + 1)); fi
+    done
+    if (( count > best_count )); then best="$hit"; best_count="$count"; fi
   done
-  [ -n "$best" ] || return 1
+  [[ -n "$best" ]] || return 1
   printf '%s' "$best"
 }
 
 adm_license_call() {  # adm_license_call <accion> <salida.json>
   local act="$1" out="$2" ts nonce
-  ADM_IP="$(adm_net_ip)" || fail adm_public_ip_detection_failed 3
+  if ! valid_ipv4 "${ADM_IP:-}"; then
+    ADM_IP="$(adm_net_ip)" || fail adm_public_ip_detection_failed 3
+  fi
   ts="$(date +%s)"
   nonce="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
   ADM_SIG="$(adm_hmac "$act" "$ADM_IP" "$ts" "$nonce")"
@@ -356,20 +389,30 @@ adm_license_call() {  # adm_license_call <accion> <salida.json>
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
+    --domain=*) DOMAIN="${1#*=}"; shift ;;
     --ip) [[ $# -ge 2 ]] || fail ip_required 64; DOMAIN="$2"; shift 2 ;;
+    --ip=*) DOMAIN="${1#*=}"; shift ;;
     --profile) [[ $# -ge 2 ]] || fail profile_required 64; PROFILE="$2"; shift 2 ;;
+    --profile=*) PROFILE="${1#*=}"; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --preview|--ephemeral) PREVIEW=1; DRY_RUN=1; shift ;;
     --lang) [[ $# -ge 2 ]] || fail lang_required_use_es_en_pt 64; SD_LANG_ARG="$2"; shift 2 ;;
+    --lang=*) SD_LANG_ARG="${1#*=}"; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --help|-h) usage; exit 0 ;;
     --adm-key|--key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
+    --adm-key=*|--key=*) ADM_KEY="${1#*=}"; shift ;;
     --no-key) ADM_KEY=""; shift ;;
     --key-file)
       [[ $# -ge 2 ]] || fail key_file_required 64
       [[ -r "$2" && -f "$2" ]] || fail "key_file_not_readable:$2" 64
       ADM_KEY="$(head -n 1 "$2" | tr -d '[:space:]')"
       shift 2 ;;
+    --key-file=*)
+      key_file="${1#*=}"
+      [[ -r "$key_file" && -f "$key_file" ]] || fail "key_file_not_readable:$key_file" 64
+      ADM_KEY="$(head -n 1 "$key_file" | tr -d '[:space:]')"
+      shift ;;
     --api)
       [[ $# -ge 2 ]] || fail api_required 64
       ADM_API="${2%/}"
@@ -379,10 +422,24 @@ while (($#)); do
         *) ADM_API="${ADM_API}/v1" ;;
       esac
       shift 2 ;;
+    --api=*)
+      ADM_API="${1#*=}"
+      while [[ "$ADM_API" == */ ]]; do ADM_API="${ADM_API%/}"; done
+      case "$ADM_API" in
+        */v1) ;;
+        *) ADM_API="${ADM_API}/v1" ;;
+      esac
+      shift ;;
     --socks-port) [[ $# -ge 2 ]] || fail socks_port_required 64; SOCKS_PORT="$2"; shift 2 ;;
+    --socks-port=*) SOCKS_PORT="${1#*=}"; shift ;;
     --http-port) [[ $# -ge 2 ]] || fail http_port_required 64; HTTP_PORT="$2"; shift 2 ;;
+    --http-port=*) HTTP_PORT="${1#*=}"; shift ;;
+    --panel-port) [[ $# -ge 2 ]] || fail panel_port_required 64; PANEL_PORT="$2"; shift 2 ;;
+    --panel-port=*) PANEL_PORT="${1#*=}"; shift ;;
     --xray-port) [[ $# -ge 2 ]] || fail xray_port_required 64; XRAY_PORT="$2"; shift 2 ;;
+    --xray-port=*) XRAY_PORT="${1#*=}"; shift ;;
     --shadowsocks-port|--ss-port) [[ $# -ge 2 ]] || fail shadowsocks_port_required 64; SHADOWSOCKS_PORT="$2"; shift 2 ;;
+    --shadowsocks-port=*|--ss-port=*) SHADOWSOCKS_PORT="${1#*=}"; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
     --force) FORCE=1; shift ;;
     *) fail "unknown_argument:$1" 64 ;;
@@ -469,13 +526,21 @@ if [[ -z "$PROFILE" ]]; then
   fi
 fi
 [[ "$PROFILE" == "lite" || "$PROFILE" == "full" ]] || fail "profile_must_be_lite_or_full" 64
-# Si no hay dominio, usar IP del VPS para panel por IP:puerto
+# Si no hay dominio, detectar la IP pública real (no la privada de hostname -I)
 if [[ -z "$DOMAIN" ]]; then
-  DOMAIN="$(hostname -I 2>/dev/null | awk '{print $1}' || echo '0.0.0.0')"
+  DOMAIN="${SOCKSDECK_IP:-}"
+  if [[ -z "$DOMAIN" ]]; then
+    if command -v curl >/dev/null 2>&1; then
+      DOMAIN="$(adm_net_ip || true)"
+    fi
+  fi
+  [[ -n "$DOMAIN" ]] || fail "public_ip_detection_failed_specify_--ip" 64
 fi
 DOMAIN="$(printf '%s' "$DOMAIN" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if valid_ipv4 "$DOMAIN"; then
   : # IP directa válida para panel por IP:puerto
+elif [[ "$DOMAIN" =~ ^[0-9.]+$ ]]; then
+  fail "invalid_ipv4_address" 64
 elif [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ && ${#DOMAIN} -le 253 ]]; then
   : # Dominio FQDN válido
 else
@@ -487,6 +552,13 @@ if [[ -z "$SOCKS_PORT" ]]; then
 fi
 if [[ -z "$HTTP_PORT" ]]; then
   if [[ "$INTERACTIVE" -eq 1 ]]; then HTTP_PORT="$(prompt_port http_port_prompt 3128)"; else HTTP_PORT=3128; fi
+fi
+if [[ -z "$PANEL_PORT" ]]; then
+  if [[ "$INTERACTIVE" -eq 1 ]] && [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    PANEL_PORT="$(prompt_port panel_port_prompt 8080)"
+  else
+    PANEL_PORT=8080
+  fi
 fi
 if [[ "$PROFILE" == "full" ]]; then
   if [[ -z "$XRAY_PORT" ]]; then
@@ -502,8 +574,21 @@ fi
 for p in "$SOCKS_PORT" "$HTTP_PORT" "$XRAY_PORT" "$SHADOWSOCKS_PORT"; do
   port_valid "$p" || fail invalid_proxy_or_protocol_port 64
 done
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  port_valid "$PANEL_PORT" || fail invalid_panel_port 64
+fi
+# Only active listener sockets participate in the duplicate-port check:
+# in lite mode Xray/sing-box are not installed, and in domain mode the panel
+# is published by Caddy on HTTPS 443 rather than on PANEL_PORT.
+ACTIVE_PORTS=("$SOCKS_PORT" "$HTTP_PORT")
+if [[ "$PROFILE" == "full" ]]; then
+  ACTIVE_PORTS+=("$XRAY_PORT" "$SHADOWSOCKS_PORT")
+fi
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  ACTIVE_PORTS+=("$PANEL_PORT")
+fi
 seen_ports=" "
-for p in "$SOCKS_PORT" "$HTTP_PORT" "$XRAY_PORT" "$SHADOWSOCKS_PORT"; do
+for p in "${ACTIVE_PORTS[@]}"; do
   case "$seen_ports" in
     *" $p "*) fail duplicate_listener_ports 64 ;;
   esac
@@ -561,19 +646,19 @@ ui_res_row "RAM total" "$total_memory_mb MB / $required_total_memory_mb MB" "$to
 ui_res_row "RAM disponible" "$available_memory_mb MB / $required_available_memory_mb MB" "$available_memory_ok"
 ui_res_row "Discos raíz" "$root_available_disk_mb MB / $required_disk_mb MB" "$disk_ok"
 if [[ "${status:-}" != "resource_recommendations_met" ]]; then
-  if [[ "$NON_INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
-    fail "host_resource_preflight_failed_low" 5
-  fi
-  if [[ "$NON_INTERACTIVE" -eq 0 ]]; then
-    ui_warn "$(sd_t resource_warning)"
+  ui_warn "$(sd_t resource_warning)"
+  if [[ "$INTERACTIVE" -eq 1 && "$FORCE" -eq 0 ]]; then
     if ! ui_confirm "$(sd_t resource_continue_prompt)" "no"; then
       fail "host_resource_preflight_failed_low" 5
     fi
+  else
+    ui_note "Continuando: los mínimos de recursos son recomendaciones, no bloqueos."
   fi
 fi
 ui_ok "Recursos del host verificados"
 ui_step "Verificando disponibilidad de puertos"
 PORTS=("tcp:$SOCKS_PORT" "tcp:$HTTP_PORT")
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then PORTS+=("tcp:$PANEL_PORT"); fi
 if [[ "$PROFILE" == "full" ]]; then PORTS+=("tcp:$XRAY_PORT" "tcp:$SHADOWSOCKS_PORT" "udp:$SHADOWSOCKS_PORT"); fi
 
 # check-ports.sh devuelve status=port_conflict y lista los puertos ocupados;
@@ -598,11 +683,11 @@ ui_ok "Puertos disponibles"
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=profile=%s\nplan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-016\n' "$PROFILE"
   if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    PANEL_URL="http://${DOMAIN}:${HTTP_PORT:-3128}"
+    PANEL_URL="http://${DOMAIN}:${PANEL_PORT}"
   else
     PANEL_URL="https://${DOMAIN}"
   fi
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=%s\n' "$PANEL_URL"
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=panel_port=%s\nplan=https=%s\n' "$PANEL_PORT" "$PANEL_URL"
   if [[ "$PROFILE" == "full" ]]; then
     printf 'plan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=xray_vless_port=%s\nplan=sing_box_shadowsocks_port=%s\n' "$XRAY_PORT" "$SHADOWSOCKS_PORT"
   else
@@ -694,21 +779,26 @@ done
 # ── ADM: puerta de licencia firmada (activación contra la oficina) ──────────
 # Se ejecuta ANTES de tocar APT: una clave ausente, inválida, vencida o sin
 # cupo detiene la instalación sin modificar paquetes ni servicios del host.
-for dep in curl openssl od date awk; do
-  command -v "$dep" >/dev/null 2>&1 || fail "missing_license_dependency:$dep" 3
-done
-ui_step "Validando licencia ADM contra la oficina de licencias"
-install -d -o root -g root -m 0700 /root/.adm
-ADM_ACTIVATE_OUT="$TEMP_DIR/adm-activate.json"
-adm_license_call activate "$ADM_ACTIVATE_OUT"
-umask 077
-printf '%s\n' "$ADM_KEY" > /root/.adm/key
-printf '{"api":"%s","key":"%s","ip":"%s","activada":"%s"}\n' \
-  "$ADM_API" "$ADM_KEY" "$ADM_IP" "$(date -u +%FT%TZ)" > /root/.adm/estado.json
-date -u +%FT%TZ > /root/.adm/ultimo-hb
-umask 022
-LICENSE_READY=1
-ui_ok "Licencia ADM activada para $ADM_IP"
+if [[ -n "$ADM_KEY" ]]; then
+  for dep in curl openssl od date awk; do
+    command -v "$dep" >/dev/null 2>&1 || fail "missing_license_dependency:$dep" 3
+  done
+  ui_step "Validando licencia ADM contra la oficina de licencias"
+  install -d -o root -g root -m 0700 /root/.adm
+  ADM_ACTIVATE_OUT="$TEMP_DIR/adm-activate.json"
+  if valid_ipv4 "$DOMAIN"; then ADM_IP="$DOMAIN"; fi
+  adm_license_call activate "$ADM_ACTIVATE_OUT"
+  umask 077
+  printf '%s\n' "$ADM_KEY" > /root/.adm/key
+  printf '{"api":"%s","key":"%s","ip":"%s","activada":"%s"}\n' \
+    "$ADM_API" "$ADM_KEY" "$ADM_IP" "$(date -u +%FT%TZ)" > /root/.adm/estado.json
+  date -u +%FT%TZ > /root/.adm/ultimo-hb
+  umask 022
+  LICENSE_READY=1
+  ui_ok "Licencia ADM activada para $ADM_IP"
+else
+  ui_note "Modo gratuito activado: sin clave de licencia ADM."
+fi
 
 ui_step "Actualizando repositorios APT"
 sd_run_timed "$(sd_t step_apt_update)" apt-get update
@@ -959,14 +1049,17 @@ printf '016\n' > /var/lib/socksdeck-updater/schema-version
 chmod 0644 /var/lib/socksdeck-updater/schema-version
 
 CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=socksdeck_api;Password=$DB_PASSWORD;Ssl Mode=VerifyFull;Root Certificate=/etc/socksdeck/postgres-ca.crt;Timeout=15;Command Timeout=30"
+ALLOW_HTTP_ENV=""
+if valid_ipv4 "$DOMAIN"; then
+  # Direct HTTP panel at http://PUBLIC_IP:PANEL_PORT: browsers reject Secure
+  # __Host- cookies on plain HTTP, so switch to host-agnostic SameAsRequest cookies.
+  ALLOW_HTTP_ENV='SocksDeck__Security__AllowHttp="true"'
+fi
 cat > "$TEMP_DIR/control-plane.env" <<EOF
 SocksDeck__Database__ConnectionString="$CONNECTION_STRING"
 SocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys
-if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    SocksDeck__PublicHost="http://${DOMAIN}:${HTTP_PORT:-3128}"
-  else
-    SocksDeck__PublicHost="https://${DOMAIN}"
-  fi
+SocksDeck__PublicHost="$DOMAIN"
+${ALLOW_HTTP_ENV}
 SocksDeck__Proxy__SocksPort="$SOCKS_PORT"
 SocksDeck__Proxy__HttpPort="$HTTP_PORT"
 SocksDeck__ProtocolEngines__XrayPort="$XRAY_PORT"
@@ -1036,11 +1129,12 @@ install -d -o root -g caddy -m 0750 /etc/caddy
 CADDY_MAIN="/etc/caddy/Caddyfile"
 [[ -f "$CADDY_MAIN" ]] || install -o root -g caddy -m 0644 /dev/null "$CADDY_MAIN"
 cp -a "$CADDY_MAIN" "$CADDY_MAIN.socksdeck-backup"
-if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    CADDY_ADDR="${DOMAIN}:${HTTP_PORT:-3128}"
-  else
-    CADDY_ADDR="${DOMAIN}"
-  fi
+if valid_ipv4 "$DOMAIN"; then
+  # IP mode: listen on all interfaces so NAT/public-IP cloud VPS work.
+  CADDY_ADDR=":${PANEL_PORT}"
+else
+  CADDY_ADDR="${DOMAIN}"
+fi
 cat > /etc/caddy/socksdeck.Caddyfile <<EOF
 ${CADDY_ADDR} {
     encode zstd gzip
@@ -1171,6 +1265,13 @@ install -o root -g root -m 0644 "$SCRIPT_DIR/lib/socksdeck-ui.sh" /usr/local/sha
 
 # Install the SocksDeck CLI, scripts directory, and profile hooks.
 install -d -o root -g root -m 0755 /opt/socksdeck/scripts /opt/socksdeck/services /opt/socksdeck/data
+SD_VERSION=""
+if [[ -f "$ROOT_DIR/BUILD-INFO.txt" ]]; then
+  SD_VERSION="$(sed -n 's/^Version=//p' "$ROOT_DIR/BUILD-INFO.txt" | head -n 1)"
+fi
+[[ -n "$SD_VERSION" ]] || SD_VERSION="unknown"
+printf '%s\n' "$SD_VERSION" > /opt/socksdeck/data/version
+chmod 0644 /opt/socksdeck/data/version
 for sd_script in "$ROOT_DIR/scripts/common/utils.sh" "$ROOT_DIR/scripts/install.sh" "$ROOT_DIR/scripts/menu.sh" \
                  "$ROOT_DIR/scripts/status.sh" "$ROOT_DIR/scripts/update.sh" "$ROOT_DIR/scripts/uninstall.sh" \
                  "$ROOT_DIR/scripts/restart.sh" "$ROOT_DIR/scripts/apply_configs.sh" \
@@ -1212,12 +1313,14 @@ fi
 
 if [[ "$PROFILE" == "full" ]]; then OPTIONAL_PROTOCOLS=enabled; else OPTIONAL_PROTOCOLS=deferred; fi
 printf 'status=installed\nprofile=%s\noptional_protocol_engines=%s\n' "$PROFILE" "$OPTIONAL_PROTOCOLS"
-if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'panel_url=http://%s:%s\n' "$DOMAIN" "$HTTP_PORT"
-  else
-    printf 'panel_url=https://%s\n' "$DOMAIN"
-  fi
-  printf 'first_run=Open the panel URL and create the first local administrator.\n'
+if valid_ipv4 "$DOMAIN"; then
+  PANEL_URL="http://${DOMAIN}:${PANEL_PORT}"
+else
+  PANEL_URL="https://${DOMAIN}"
+fi
+printf 'panel_url=%s\n' "$PANEL_URL"
+printf '%s\n' "$PANEL_URL" > /etc/socksdeck/panel-url 2>/dev/null || true
+printf 'first_run=Open the panel URL and create the first local administrator.\n'
 printf 'database=local_postgresql_tls_verify_full\n'
 printf 'authentication=local_cookie_session\n'
 printf 'service=socksdeck-api.service\n'
@@ -1244,11 +1347,7 @@ if [[ -n "$ADM_KEY" ]]; then
   printf 'adm_license_state=/root/.adm/estado.json\n'
 fi
 printf 'backup=/usr/local/sbin/socksdeck-backup (cron diario, retención 7 días)\n'
-if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'next_step=Open http://%s:%s and create the first local administrator.\n' "$DOMAIN" "$HTTP_PORT"
-  else
-    printf 'next_step=Open https://%s and create the first local administrator.\n' "$DOMAIN"
-  fi
+printf 'next_step=Open %s and create the first local administrator.\n' "${PANEL_URL:-https://$DOMAIN}"
 
 ui_step "$(sd_t post_install_checks)"
 SERVICE_CHECK_FAILED=0
@@ -1268,7 +1367,7 @@ fi
 
 if [[ "$UI_MODE" == "frame" ]] && declare -F sdu_summary_box >/dev/null 2>&1; then
   if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    PANEL_DISPLAY="http://$DOMAIN:$HTTP_PORT"
+    PANEL_DISPLAY="http://$DOMAIN:$PANEL_PORT"
   else
     PANEL_DISPLAY="https://$DOMAIN"
   fi

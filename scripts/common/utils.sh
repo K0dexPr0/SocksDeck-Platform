@@ -172,6 +172,27 @@ sd_arch() {
   esac
 }
 
+# ── Panel URL ──
+sd_get_panel_url() {
+  local panel_url=""
+  if [[ -r /etc/socksdeck/panel-url ]]; then
+    panel_url="$(head -n 1 /etc/socksdeck/panel-url 2>/dev/null || true)"
+  fi
+  if [[ -z "$panel_url" ]]; then
+    panel_url="${SOCKSDECK_PANEL_URL:-}"
+  fi
+  if [[ -z "$panel_url" && -r /etc/socksdeck/control-plane.env ]]; then
+    local host
+    host="$(sed -n 's/^SocksDeck__PublicHost="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/socksdeck/control-plane.env | head -n 1)"
+    if [[ "$host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      panel_url="http://${host}"
+    elif [[ -n "$host" ]]; then
+      panel_url="https://${host}"
+    fi
+  fi
+  printf '%s' "${panel_url:-http://127.0.0.1}"
+}
+
 # ── Versiones ──
 sd_get_installed_version() {
   if [[ -f "$SOCKSDECK_VERSION_FILE" ]]; then

@@ -188,7 +188,24 @@ function Copy-ControlPlaneSupport([string]$PackageRoot) {
     }
 
     Copy-RequiredFile 'deploy/caddy/socksdeck.Caddyfile.example' (Join-Path $PackageRoot 'deploy/caddy')
-    Copy-RequiredFile 'install.sh' $PackageRoot
+
+    # The repository root install.sh is the GitHub one-line downloader/verifier.
+    # Inside the bundle, install.sh must be the orchestrator that runs the
+    # extracted installer with the forwarded arguments (never the downloader,
+    # which would recurse into itself).
+    $BundleInstaller = @'
+#!/usr/bin/env bash
+# SocksDeck Control Plane bundle orchestrator.
+# Invoked by the verified GitHub one-line installer after extraction/verification.
+set -Eeuo pipefail
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "$ROOT_DIR/deploy/installer/linux/install-standalone.sh" "$@"
+'@
+    $BundleInstaller = $BundleInstaller.Replace("`r`n", "`n").TrimEnd("`n") + "`n"
+    [System.IO.File]::WriteAllText(
+        (Join-Path $PackageRoot 'install.sh'),
+        $BundleInstaller,
+        (New-Object System.Text.UTF8Encoding($false)))
 
     # Bundle the ADM methods package (licencia/) so install-standalone.sh can deploy /root/adm.
     $LicenseSource = Join-Path $RepoRoot 'licencia'
@@ -290,7 +307,7 @@ foreach ($Runtime in @('linux-x64','linux-arm64')) {
     Copy-ControlPlaneSupport $ApiRoot
     Write-BuildProvenance $ApiRoot $BuildProvenance
     $Name = "SocksDeck-ControlPlane-$Runtime.tar.gz"
-    New-LinuxArchive $ApiRoot $Name @('SocksDeck.Api')
+    New-LinuxArchive $ApiRoot $Name @('SocksDeck.Api', 'install.sh')
     $Artifacts.Add((Join-Path $OutputDirectory $Name))
 }
 
@@ -347,15 +364,14 @@ Get-Content -LiteralPath $BuildInfoPath
 
 if ($CreateGitHubRelease) {
     throw @'
-Stable GitHub Release publication is intentionally blocked.
+Stable GitHub Release publication is intentionally blocked in this builder.
 
 The release builder can optionally sign SHA256SUMS.txt with an encrypted Ed25519
-private key and locally verify the resulting detached signature. The bootstrap
-and ADM updater contain signature verification, but their production public-key
-fingerprint is still an explicit placeholder and both clients fail closed.
-Publishing assets now would create a release that customers cannot install.
-Do not bypass this gate. Re-enable publication only after the maintainer's
-production key fingerprint is pinned in both clients, negative signature tests
-pass, and clean install/update/rollback rehearsals are complete.
+private key and locally verify the resulting detached signature. The production
+public-key fingerprint is pinned in install.sh and socksdeck-update.sh, and the
+clients fail closed when a downloaded key does not match that fingerprint.
+Publishing assets from this script is deliberately disabled: build and sign the
+artifacts locally, upload them to a GitHub Release with the GitHub REST API, and
+verify the public download URLs and one-line installer afterwards.
 '@
 }

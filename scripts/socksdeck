@@ -46,8 +46,8 @@ esac
 
 cd "$SCRIPTS" 2>/dev/null || {
   echo "SocksDeck ADM no está instalado en $SOCKSDECK_DIR" >&2
-  echo "Ejecuta el instalador desde el repositorio:" >&2
-  echo "  bash install-vps.sh --domain tu-dominio.com" >&2
+  echo "Instálalo con el instalador oficial de GitHub:" >&2
+  echo "  curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash" >&2
   exit 1
 }
 
@@ -65,13 +65,13 @@ case "$cmd" in
     exec bash "$SCRIPTS/update.sh" "$@"
     ;;
   start)
-    HIDDIFY_SYSTEMCTL_ACTION=start exec bash "$SCRIPTS/restart.sh" "$@"
+    SOCKSDECK_SYSTEMCTL_ACTION=start exec bash "$SCRIPTS/restart.sh" "$@"
     ;;
   stop)
-    HIDDIFY_SYSTEMCTL_ACTION=stop exec bash "$SCRIPTS/restart.sh" "$@"
+    SOCKSDECK_SYSTEMCTL_ACTION=stop exec bash "$SCRIPTS/restart.sh" "$@"
     ;;
   restart)
-    HIDDIFY_SYSTEMCTL_ACTION=restart exec bash "$SCRIPTS/restart.sh" "$@"
+    SOCKSDECK_SYSTEMCTL_ACTION=restart exec bash "$SCRIPTS/restart.sh" "$@"
     ;;
   status)
     exec bash "$SCRIPTS/status.sh" "$@"
@@ -82,17 +82,52 @@ case "$cmd" in
   admin)
     source "$SCRIPTS/common/utils.sh"
     sd_init_colors
+    PANEL_URL="$(sd_get_panel_url)"
     echo
     echo "Enlaces del panel admin:"
-    echo "  https://panel.socksdeck-jdlc.online"
+    echo "  ${PANEL_URL}"
     echo
+    echo "Comandos útiles:"
+    echo "  socksdeck status"
     echo "  socksdeck reset-password"
     ;;
   reset-password)
-    source "$SCRIPTS/common/utils.sh"
-    echo "Restableciendo contraseña del admin..."
-    # TODO: conectar con backend .NET API
-    echo "Contraseña restablecida. Inicia sesión con contraseña vacía."
+    if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+      echo "Este comando requiere root: sudo socksdeck reset-password" >&2
+      exit 1
+    fi
+    ENV_FILE="/etc/socksdeck/control-plane.env"
+    API_BIN="/opt/socksdeck-control-plane/SocksDeck.Api"
+    if [[ ! -r "$ENV_FILE" || ! -x "$API_BIN" ]]; then
+      echo "SocksDeck no está instalado correctamente (falta $ENV_FILE o $API_BIN)." >&2
+      exit 1
+    fi
+    if [[ -t 0 ]]; then
+      IFS= read -r -s -p "Nueva contraseña del administrador (mín. 12 caracteres): " P1; echo
+      IFS= read -r -s -p "Repite la contraseña: " P2; echo
+    else
+      IFS= read -r P1 || true
+      P2="$P1"
+    fi
+    if [[ "$P1" != "$P2" ]]; then
+      echo "Las contraseñas no coinciden." >&2
+      exit 1
+    fi
+    if (( ${#P1} < 12 || ${#P1} > 128 )); then
+      echo "La contraseña debe tener entre 12 y 128 caracteres." >&2
+      exit 1
+    fi
+    if ! printf '%s\n' "$P1" | (
+      set -a
+      # shellcheck disable=SC1090
+      source "$ENV_FILE"
+      set +a
+      exec "$API_BIN" --reset-local-password
+    ); then
+      echo "No se pudo restablecer la contraseña. Revisa 'systemctl status socksdeck-api'." >&2
+      exit 1
+    fi
+    echo "Contraseña del administrador actualizada y sesiones previas invalidadas."
     ;;
   *)
     echo "Comando desconocido: $cmd" >&2

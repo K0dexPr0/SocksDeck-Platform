@@ -63,8 +63,7 @@ rm -rf /var/lib/socksdeck-updater /var/backups/socksdeck
 if [[ "$PRESERVE_DB" -eq 0 ]]; then
   sd_update_progress "Desinstalando" "Eliminando base de datos..." 85
   if command -v pg_lsclusters >/dev/null 2>&1; then
-    local pg_port
-    pg_port="$(pg_lsclusters --no-header 2>/dev/null | awk '$4 == "online" { print $3; exit }' || echo '')"
+    pg_port="$(pg_lsclusters --no-header 2>/dev/null | awk '$4 == "online" { print $3; exit }' || true)"
     if [[ -n "$pg_port" ]]; then
       runuser -u postgres -- psql -p "$pg_port" -c "DROP DATABASE IF EXISTS socksdeck;" 2>/dev/null || true
       runuser -u postgres -- psql -p "$pg_port" -c "DROP ROLE IF EXISTS socksdeck_runtime;" 2>/dev/null || true
@@ -80,6 +79,6 @@ sd_update_progress "Completado" "Desinstalación finalizada" 100
 echo ""
 echo "  ${sd_emerald}${sd_bold}✓ SocksDeck ADM ha sido desinstalado${sd_reset}"
 echo ""
-echo "  Para reinstalar, ejecuta:"
-echo "    bash install-vps.sh --domain tu-dominio.com"
+echo "  Para reinstalar, ejecuta el instalador oficial de GitHub:"
+echo "    curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash"
 echo ""

@@ -292,75 +292,70 @@ The project license will be chosen after reviewing the licensing terms of the le
 
 ## Install SocksDeck on a new VPS
 
-> **Distribution status:** the source repository is public, so the VPS bootstrap can retrieve public GitHub Releases without GitHub CLI or credentials. However, no stable release is currently published. Public source visibility does not make a development branch an installable release. Before external beta onboarding, publish a tested stable release and add an independently verifiable publisher signature; the SHA-256 manifest currently detects corruption but is not a publisher signature.
+### One-line install (GitHub)
 
-> **Release gate:** Run this procedure only after the bootstrap has been merged into `main`, a stable `vX.Y.Z` GitHub Release has been published, and the clean-install checks have passed. The installer consumes stable releases only; it does not install from a development branch. The commands below deliberately fetch the bootstrap from `main`, not from this feature branch.
+```bash
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash
+```
 
-Bootstrap source: [`install-vps.sh`](install-vps.sh).
+Everything is downloaded from the public GitHub Releases of `K0dexPr0/SocksDeck-Platform`. The installer verifies the Ed25519 signature of `SHA256SUMS.txt` against the pinned release public key plus the SHA-256 hash of the Control Plane bundle before extracting and running it.
+
+By default it installs the `full` profile (3proxy + Xray + sing-box) without any license key (**free mode**), auto-detects the real public IPv4 of the VPS, and serves the panel at:
+
+```text
+http://<VPS_PUBLIC_IP>:8080
+```
+
+Make sure TCP `8080` is allowed in your provider firewall/security group. No domain or TLS certificate is required for IP mode.
+
+### Options
+
+```bash
+# Show options
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash -s -- --help
+
+# Dry-run (validate platform, resources, ports, downloads and signature without installing)
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash -s -- --dry-run
+
+# Explicit public IP and custom panel port
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash -s -- --ip 203.0.113.10 --panel-port 8080
+
+# Lite profile (3proxy only, lower RAM usage)
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash -s -- --profile lite
+
+# Domain with automatic Caddy HTTPS
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash -s -- --domain panel.example.com
+
+# Optional ADM license key (validated before APT/system changes)
+curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh | sudo bash -s -- --key ADM-XXXX-XXXX-XXXX
+```
+
+Additional options: `--no-key`, `--key-file PATH`, `--api URL`, `--socks-port PORT`, `--http-port PORT`, `--xray-port PORT`, `--shadowsocks-port PORT`, `--lang es|en|pt`, `--force`, `--non-interactive`, `--preview` and `--uninstall`.
 
 ### What the installer deploys
 
-The standalone VPS installation provisions the SocksDeck API and web panel, PostgreSQL, Caddy HTTPS ingress, 3proxy (SOCKS5 and HTTP CONNECT), Xray-core and sing-box, local authentication, the host/proxy management services, and the ADM updater/menu. It supports Debian 12/13 and Ubuntu 22.04/24.04/26.04 on x86_64 and ARM64 **as installer candidates**; each OS/architecture combination remains subject to release validation. It requires systemd, at least 2 available CPU cores, 2 GB available RAM and 10 GB available root-disk space. The installer refuses to overwrite detected existing SocksDeck, PostgreSQL, Caddy, or 3proxy installations and does not change firewall rules.
+- SocksDeck API/web panel and PostgreSQL with TLS on loopback.
+- Caddy ingress: HTTP on `PANEL_PORT` in IP mode, or automatic HTTPS in domain mode.
+- 3proxy (SOCKS5 + HTTP CONNECT), Xray VLESS/REALITY and sing-box Shadowsocks 2022 in `full` profile.
+- Local cookie authentication, host/proxy management services, ADM menu (`socksdeck-adm`), updater (`socksdeck-update`), daily backup cron and the `socksdeck` CLI (`/usr/bin/socksdeck`).
 
-### 1. Prepare the VPS
-
-1. Create a fresh Debian/Ubuntu VPS and take a provider snapshot.
-2. Point a dedicated DNS name (for example, `panel.example.com`) to the VPS public IP. Do not change your domain's nameservers.
-3. Confirm TCP ports 80 and 443 are reachable for HTTPS certificate issuance. The installer also checks its application/proxy ports before making changes.
-4. Connect over SSH using a non-root sudo-capable account.
-5. Ensure `curl`, `python3`, `tar`, `sha256sum`, `awk`, `uname` and `sudo` are available. No GitHub account, GitHub CLI or access token is required.
-
-### 2. Download and run the verified installer
-
-Replace the example domain with the DNS name configured for your VPS. First run the non-destructive preflight:
-
-```bash
-curl --fail --silent --show-error --location https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install-vps.sh -o /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com --dry-run
-```
-
-If the preflight output is correct, run the installation:
-
-```bash
-bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
-```
-
-For a single copy/paste invocation, the bootstrap can also be downloaded and run directly:
-
-```bash
-curl --fail --silent --show-error --location https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install-vps.sh -o /tmp/socksdeck-install-vps.sh && bash /tmp/socksdeck-install-vps.sh --domain panel.example.com
-```
-
-The bootstrap requires `curl`, `openssl`, `python3`, `tar`, `sha256sum`, `awk`, `uname` and `sudo`. It runs as your normal user, validates stable-release metadata and asset URLs, verifies the Ed25519 signature of `SHA256SUMS.txt` against a pinned public-key fingerprint, then verifies the package hash. It rejects traversal paths, links, special files, duplicate entries and archives exceeding the 1 GiB compressed-download and 2 GiB uncompressed-expansion limits before extracting to a private temporary directory and invoking the installer with `sudo`. The archive checks run in trusted bootstrap/updater code; no executable from the downloaded archive is run during validation. It automatically selects the x64 or ARM64 package. **The production key fingerprint is not yet pinned in this development branch**, so both bootstrap and updater intentionally fail closed until the maintainer supplies the public key and fingerprint. No stable release is published. The installer checks prerequisites and stops on detected conflicts rather than overwriting an existing server setup.
+Supported candidates: Debian 12/13 and Ubuntu 20.04/22.04/24.04/26.04 on x86_64 or ARM64 with systemd. The installer refuses to overwrite an existing SocksDeck, PostgreSQL, Caddy or 3proxy installation and does not modify firewall rules. Resource checks are advisory; use `--profile lite` on constrained VPS.
 
 ### 3. Open the panel and administer the VPS
 
-When installation reports success:
+- Open `http://<VPS_PUBLIC_IP>:8080` (or your `https://<domain>` in domain mode).
+- Create the first local administrator in the panel.
+- Manage the VPS with the CLI or interactive menu:
 
-- Open `https://panel.example.com` (replace with your actual hostname).
-- Complete the first local administrator setup shown by the panel.
-- Open the interactive VPS administration menu with:
+```bash
+sudo socksdeck status
+sudo socksdeck menu
+sudo socksdeck update
+sudo socksdeck reset-password
+sudo socksdeck-adm
+```
 
-  ```bash
-  sudo socksdeck-adm
-  ```
-
-- Run the standalone updater directly with:
-
-  ```bash
-  sudo socksdeck-update
-  ```
-
-The ADM menu provides service status, panel/API update, logs and restart. The updater downloads stable releases only, verifies SHA-256, backs up the application and PostgreSQL, applies forward migrations, replaces API and panel assets together, and checks readiness before completing. See [ADM update and rollback](docs/operations/adm-self-update.md).
-
-When you connect via SSH as root, the ADM menu appears automatically. Create or edit `/etc/socksdeck/ssh-adm-auto` to disable (value `0`) or re-enable (value `1`). Non-root users can enable auto-login with `echo 1 > ~/.socksdeck-adm-auto`. Skip the menu per-session with `export SOCKSDECK_SKIP_ADM=1`. The hook only activates on interactive SSH sessions — SCP, SFTP, RSYNC, Git and other automation tools are never interrupted.
-
-### Important deployment boundaries
-
-- This procedure installs **one standalone VPS**. It does not configure your other VPSs or Windows devices; remote node enrollment and multi-node management are separate follow-up operations.
-- The initial installation does not change firewall rules. Review the provider firewall and host firewall before exposing any proxy listener. Never expose an unauthenticated proxy.
-- The control-plane package and release must exist before this command can install anything. A draft PR or branch build is not an installable stable release.
-- Do not run the installer on a VPS containing production services until its inventory, backup, firewall plan and recovery access have been reviewed.
-- The repository is public, but a stable release with the correct control-plane asset and SHA-256 manifest must exist before the bootstrap can install anything.
+SSH root logins show the ADM menu automatically. Disable/enable it with `0`/`1` in `/etc/socksdeck/ssh-adm-auto`; skip a session with `export SOCKSDECK_SKIP_ADM=1`.
 
 ## Standalone Installer (Local)
 

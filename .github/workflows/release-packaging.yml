@@ -86,22 +86,37 @@ jobs:
       - name: Package and checksum
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p ./dist
           mkdir -p out/api/deploy/installer/linux out/api/deploy/systemd out/api/deploy/caddy out/api/deploy/privileged out/api/database/migrations out/api/database/provisioning
-          cp deploy/installer/linux/install-control-plane.sh deploy/installer/linux/uninstall-control-plane.sh deploy/installer/linux/install-standalone.sh deploy/installer/linux/install-protocol-engines.sh deploy/installer/linux/detect-platform.sh deploy/installer/linux/check-resources.sh deploy/installer/linux/check-ports.sh deploy/installer/linux/socksdeck-update.sh deploy/installer/linux/socksdeck-adm-menu.sh out/api/deploy/installer/linux/
-          cp install.sh out/api/install.sh
+          cp -r deploy/installer/linux/. out/api/deploy/installer/linux/
+          cp -r scripts out/api/scripts
           cp -r licencia out/api/licencia
+          # The repository root install.sh is the GitHub Releases downloader.
+          # The bundle needs the orchestrator that delegates to the extracted
+          # standalone installer instead of recursing into the downloader.
+          cat > out/api/install.sh <<'BUNDLE_INSTALL'
+          #!/usr/bin/env bash
+          # SocksDeck Control Plane bundle orchestrator.
+          # Invoked by the verified GitHub one-line installer after extraction/verification.
+          set -Eeuo pipefail
+          ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+          exec bash "$ROOT_DIR/deploy/installer/linux/install-standalone.sh" "$@"
+          BUNDLE_INSTALL
+          chmod 0755 out/api/install.sh
           cp deploy/systemd/socksdeck-api.service.example deploy/systemd/socksdeck-hostctl.socket deploy/systemd/socksdeck-hostctl@.service.example deploy/systemd/socksdeck-proxyctl.socket deploy/systemd/socksdeck-proxyctl@.service.example deploy/systemd/socksdeck-3proxy.service.example deploy/systemd/socksdeck-xray.service.example deploy/systemd/socksdeck-sing-box.service.example deploy/systemd/socksdeck-protocolctl.socket deploy/systemd/socksdeck-protocolctl@.service.example out/api/deploy/systemd/
           cp deploy/privileged/socksdeck-hostctl-server.py deploy/privileged/socksdeck-proxyctl-server.py deploy/privileged/socksdeck-protocolctl-server.py deploy/privileged/managed-services.allowlist.example out/api/deploy/privileged/
           cp deploy/caddy/socksdeck.Caddyfile.example out/api/deploy/caddy/
           cp database/migrations/*.sql out/api/database/migrations/
           cp database/provisioning/*.sql out/api/database/provisioning/
-          cp docs/operations/stage-1v-control-plane-installation.md out/api/
-          cp docs/operations/stage-2a-standalone-installation.md docs/operations/stage-2b-host-service-management.md docs/operations/stage-2c-3proxy-socks-http.md docs/operations/stage-2d-xray-singbox-engines.md out/api/
-          cp docs/security/stage-1w-node-telemetry.md docs/security/stage-2a-local-auth-bootstrap.md docs/security/stage-2a-local-auth-service.md docs/security/stage-2a-local-auth-http.md docs/security/stage-2b-host-service-management.md docs/security/stage-2c-3proxy-socks-http.md docs/security/stage-2d-xray-singbox-engines.md out/api/
+          mkdir -p out/api/docs/operations out/api/docs/security out/api/docs/architecture
+          cp docs/operations/stage-1v-control-plane-installation.md docs/operations/stage-2a-standalone-installation.md docs/operations/stage-2b-host-service-management.md docs/operations/stage-2c-3proxy-socks-http.md docs/operations/stage-2d-xray-singbox-engines.md docs/operations/adm-self-update.md out/api/docs/operations/
+          cp docs/security/stage-1w-node-telemetry.md docs/security/stage-2a-local-auth-bootstrap.md docs/security/stage-2a-local-auth-service.md docs/security/stage-2a-local-auth-http.md docs/security/stage-2b-host-service-management.md docs/security/stage-2c-3proxy-socks-http.md docs/security/stage-2d-xray-singbox-engines.md out/api/docs/security/
+          cp docs/architecture/stage-2e-secure-agent-command-channel.md out/api/docs/architecture/
+          printf 'Version=%s\n' "${{ github.ref_name }}" > out/api/BUILD-INFO.txt
           tar -C out/api -czf "dist/SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz" .
           cd dist
-          sha256sum * > SHA256SUMS.txt
+          sha256sum SocksDeck-ControlPlane-${{ matrix.rid }}.tar.gz > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: SocksDeck-ControlPlane-${{ matrix.rid }}

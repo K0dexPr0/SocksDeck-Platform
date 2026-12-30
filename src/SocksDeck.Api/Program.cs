@@ -11,6 +11,7 @@ using SocksDeck.Api.Operations;
 using SocksDeck.Api.Security;
 using SocksDeck.Api.Tenancy;
 using SocksDeck.Api.Nodes;
+using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
@@ -35,14 +36,23 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysDirectory))
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysDirectory));
 }
 builder.Services.AddSocksDeckTenantAuthorization();
+var allowHttpCookies =
+    string.Equals(builder.Configuration[SocksDeckAuthenticationExtensions.AllowHttpKey]?.Trim(),
+        "true", StringComparison.OrdinalIgnoreCase) ||
+    string.Equals(builder.Configuration[SocksDeckAuthenticationExtensions.AllowHttpKey]?.Trim(),
+        "1", StringComparison.Ordinal);
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-SocksDeck-CSRF";
-    options.Cookie.Name = "__Host-SocksDeck.AntiForgery";
+    options.Cookie.Name = allowHttpCookies
+        ? "SocksDeck.AntiForgery"
+        : "__Host-SocksDeck.AntiForgery";
     options.Cookie.Path = "/";
     options.Cookie.Domain = null;
     options.Cookie.HttpOnly = true;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SecurePolicy = allowHttpCookies
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
     options.Cookie.SameSite = SameSiteMode.Strict;
 });
 builder.Services.AddRateLimiter(options =>
@@ -116,6 +126,55 @@ var app = builder.Build();
 var authentication = app.Services.GetRequiredService<AuthenticationConfigurationStatus>();
 var persistence = app.Services.GetRequiredService<PostgresPersistenceStatus>();
 
+if (args.Contains("--reset-local-password", StringComparer.Ordinal))
+{
+    if (!persistence.Configured)
+    {
+        Console.Error.WriteLine("error=database_not_configured");
+        Environment.Exit(2);
+    }
+
+    var newPassword = await Console.In.ReadLineAsync();
+    if (!LocalAuthenticationInputValidator.IsPasswordAcceptable(newPassword))
+    {
+        Console.Error.WriteLine("error=password_must_be_12_to_128_chars");
+        Environment.Exit(2);
+    }
+
+    var passwordHasher = app.Services.GetRequiredService<IPasswordHasher<LocalPasswordSubject>>();
+    var passwordHash = passwordHasher.HashPassword(
+        new LocalPasswordSubject(Guid.Empty), newPassword!);
+    var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
+    await using (var connection = await dataSource.OpenConnectionAsync())
+    await using (var command = connection.CreateCommand())
+    {
+        command.CommandText = """
+            UPDATE socksdeck_local_accounts
+               SET password_hash = @password_hash,
+                   security_stamp = gen_random_uuid(),
+                   access_failed_count = 0,
+                   lockout_end_at = NULL,
+                   updated_at = now()
+             WHERE account_id = (
+                 SELECT owner_account_id
+                   FROM socksdeck_local_auth_bootstrap
+                  WHERE singleton = TRUE);
+            """;
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "password_hash";
+        parameter.Value = passwordHash;
+        command.Parameters.Add(parameter);
+        var updated = await command.ExecuteNonQueryAsync();
+        if (updated != 1)
+        {
+            Console.Error.WriteLine("error=owner_account_not_found");
+            Environment.Exit(1);
+        }
+    }
+    Console.WriteLine("password_reset=true");
+    Environment.Exit(0);
+}
+
 var configuredAuthority = builder.Configuration["SocksDeck:Authentication:Authority"];
 app.UseForwardedHeaders();
 
@@ -150,7 +209,9 @@ if (authentication.Configured)
         var method = context.Request.Method;
         var isUnsafe = HttpMethods.IsPost(method) || HttpMethods.IsPut(method) ||
             HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
-        var hasLocalSessionCookie = context.Request.Cookies.ContainsKey("__Host-SocksDeck.Session");
+        var hasLocalSessionCookie =
+            context.Request.Cookies.ContainsKey(SocksDeckAuthenticationExtensions.SecureSessionCookieName) ||
+            context.Request.Cookies.ContainsKey(SocksDeckAuthenticationExtensions.HttpSessionCookieName);
         var localAuthExempt = context.Request.Path.StartsWithSegments("/api/v1/local-auth/bootstrap") ||
             context.Request.Path.StartsWithSegments("/api/v1/local-auth/login");
         if (isUnsafe && hasLocalSessionCookie && !localAuthExempt)

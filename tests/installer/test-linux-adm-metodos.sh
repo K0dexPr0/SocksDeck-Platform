@@ -65,11 +65,15 @@ grep -Fq -- '--estado)' "$LIC/modules/metodos/90-limites.sh"
 grep -Fq 'install -d -m 755 /usr/local/etc/xray' "$LIC/modules/metodos/80-xray.sh"
 grep -Fq -- '--ignore-failed-read' "$LIC/modules/metodos/93-backup.sh"
 
-# Signed bootstrap and license-office fixes.
-grep -Fq 'ADM_BOOTSTRAP_URL' "$BOOTSTRAP"
-grep -Fq "printf '%s %s\\n' \"\$ADM_SIGNER\" \"\$ADM_PUBKEY\" > \"\$T/allowed\"" "$BOOTSTRAP"
-if grep -Fq '&lt;' "$BOOTSTRAP" "$LIC/server/bootstrap.sh"; then
-  echo "Bootstrap contains an HTML-escaped '<'." >&2
+# Legacy bootstrap is a GitHub-only compatibility wrapper now.
+grep -Fq 'RAW_INSTALL_URL' "$BOOTSTRAP"
+grep -Fq 'SOCKSDECK_INSTALL_SH' "$BOOTSTRAP"
+if grep -Fq 'api.socksdeck-jdlc.online' "$BOOTSTRAP"; then
+  echo "ADM bootstrap still depends on the legacy license-office VPS." >&2
+  exit 1
+fi
+if grep -Fq '&lt;' "$LIC/server/bootstrap.sh"; then
+  echo "License-office bootstrap contains an HTML-escaped '<'." >&2
   exit 1
 fi
 grep -Fq "prepare('INSERT INTO nonces (n,at) VALUES (?,?)')->execute" "$LIC/server/public/index.php"

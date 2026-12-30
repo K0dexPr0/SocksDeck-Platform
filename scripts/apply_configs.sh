@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# SocksDeck ADM — Aplica configuración del panel al sistema.
-# Regenera configs de 3proxy, Xray, sing-box desde la base de datos.
+# SocksDeck ADM — Aplica la configuración vigente reiniciando los servicios.
+# Los reconciliadores del backend regeneran las configs de 3proxy/Xray/sing-box
+# al arrancar; los motores recargan su configuración al reiniciarse.
 set -Euo pipefail
 IFS=$'\n\t'
 
@@ -14,30 +15,44 @@ echo ""
 echo "  ${sd_white}${sd_bold}APLICANDO CONFIGURACIÓN${sd_reset}"
 echo ""
 
-# Conectar con el backend .NET API local
 API_BASE="http://127.0.0.1:5080"
-HEALTH="$API_BASE/health/live"
+changed=0
 
-if curl -fsS --max-time 5 "$HEALTH" >/dev/null 2>&1; then
-  sd_info "API disponible, solicitando reconciliación..."
-  
-  # Solicitar reconciliación de 3proxy
-  curl -fsS -X POST "$API_BASE/api/v1/tenant/proxy/3proxy/reconcile" >/dev/null 2>&1 && {
-    sd_info "3proxy reconciliado"
-  } || sd_warn "No se pudo reconciliar 3proxy"
-
-  # Solicitar reconciliación de protocolos
-  curl -fsS -X POST "$API_BASE/api/v1/tenant/protocols/reconcile" >/dev/null 2>&1 && {
-    sd_info "Protocolos reconciliados"
-  } || sd_warn "No se pudo reconciliar protocolos"
-
-  echo ""
-  echo "  ${sd_emerald}${sd_bold}✓ Configuración aplicada${sd_reset}"
-else
-  sd_warn "API no disponible en $API_BASE"
-  echo ""
-  echo "  La configuración se aplicará cuando la API esté en línea."
-  echo "  Puedes reiniciar servicios con: systemctl restart socksdeck-api"
+if systemctl cat socksdeck-api >/dev/null 2>&1; then
+  if systemctl restart socksdeck-api 2>/dev/null; then
+    sd_info "API/panel reiniciado (reconciliación de configuración en curso)"
+    for _ in {1..15}; do
+      if curl -fsS --max-time 2 "$API_BASE/health/live" >/dev/null 2>&1; then
+        sd_info "API saludable"
+        break
+      fi
+      sleep 1
+    done
+    changed=1
+  else
+    sd_warn "No se pudo reiniciar socksdeck-api; revisa 'systemctl status socksdeck-api'"
+  fi
 fi
 
+for unit in socksdeck-3proxy socksdeck-xray socksdeck-sing-box; do
+  if systemctl cat "$unit" >/dev/null 2>&1; then
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+      if systemctl restart "$unit" 2>/dev/null; then
+        sd_info "$unit reiniciado"
+        changed=1
+      else
+        sd_warn "No se pudo reiniciar $unit"
+      fi
+    else
+      sd_warn "$unit está inactivo; no se reinició"
+    fi
+  fi
+done
+
+echo ""
+if [[ "$changed" -eq 1 ]]; then
+  echo "  ${sd_emerald}${sd_bold}✓ Configuración aplicada${sd_reset}"
+else
+  sd_warn "No se pudo aplicar la configuración (ningún servicio disponible)"
+fi
 echo ""

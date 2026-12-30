@@ -13,6 +13,9 @@ public static class SocksDeckAuthenticationExtensions
 {
     public const string AuthorityKey = "SocksDeck:Authentication:Authority";
     public const string AudienceKey = "SocksDeck:Authentication:Audience";
+    public const string AllowHttpKey = "SocksDeck:Security:AllowHttp";
+    public const string SecureSessionCookieName = "__Host-SocksDeck.Session";
+    public const string HttpSessionCookieName = "SocksDeck.Session";
     public const string PolicyName = "SocksDeckAuthenticated";
     public const string PlatformHostReadPolicyName = "SocksDeckPlatformHostRead";
     public const string PlatformHostReadClaim = "socksdeck:platform:host.read";
@@ -44,6 +47,9 @@ public static class SocksDeckAuthenticationExtensions
         var hasAudience = !string.IsNullOrWhiteSpace(audience);
         var localAuthEnabled = !string.IsNullOrWhiteSpace(
             configuration["SocksDeck:Database:ConnectionString"]);
+        var allowHttpCookie = string.Equals(
+            configuration[AllowHttpKey]?.Trim(), "true", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(configuration[AllowHttpKey]?.Trim(), "1", StringComparison.Ordinal);
 
         if (hasAuthority != hasAudience)
             throw new InvalidOperationException(
@@ -85,11 +91,13 @@ public static class SocksDeckAuthenticationExtensions
             })
             .AddCookie(LocalCookieScheme, options =>
             {
-                options.Cookie.Name = "__Host-SocksDeck.Session";
+                options.Cookie.Name = allowHttpCookie ? HttpSessionCookieName : SecureSessionCookieName;
                 options.Cookie.Path = "/";
                 options.Cookie.Domain = null;
                 options.Cookie.HttpOnly = true;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                options.Cookie.SecurePolicy = allowHttpCookie
+                    ? CookieSecurePolicy.SameAsRequest
+                    : CookieSecurePolicy.Always;
                 options.Cookie.SameSite = SameSiteMode.Strict;
                 options.SlidingExpiration = true;
                 options.ExpireTimeSpan = TimeSpan.FromHours(8);
