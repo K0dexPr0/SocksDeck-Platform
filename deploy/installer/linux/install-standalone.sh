@@ -356,6 +356,7 @@ adm_license_call() {  # adm_license_call <accion> <salida.json>
 while (($#)); do
   case "$1" in
     --domain) [[ $# -ge 2 ]] || fail domain_required 64; DOMAIN="$2"; shift 2 ;;
+    --ip) [[ $# -ge 2 ]] || fail ip_required 64; DOMAIN="$2"; shift 2 ;;
     --profile) [[ $# -ge 2 ]] || fail profile_required 64; PROFILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --preview|--ephemeral) PREVIEW=1; DRY_RUN=1; shift ;;
@@ -363,6 +364,7 @@ while (($#)); do
     --uninstall) UNINSTALL=1; shift ;;
     --help|-h) usage; exit 0 ;;
     --adm-key|--key) [[ $# -ge 2 ]] || fail adm_key_required 64; ADM_KEY="$2"; shift 2 ;;
+    --no-key) ADM_KEY=""; shift ;;
     --key-file)
       [[ $# -ge 2 ]] || fail key_file_required 64
       [[ -r "$2" && -f "$2" ]] || fail "key_file_not_readable:$2" 64
@@ -434,19 +436,16 @@ prompt_port() { # prompt_port <i18n-key> <default> -> stdout
   printf '%s' "$def"
 }
 
-# Licencia ADM: se pide y valida el formato antes de cualquier cambio en la VPS.
+# Licencia ADM: opcional. Si no hay clave, se instala en modo gratuito.
 if [[ "$DRY_RUN" -eq 0 ]]; then
   if [[ -z "$ADM_KEY" && "$INTERACTIVE" -eq 1 ]]; then
-    while true; do
-      read -r -p "$(sd_t adm_key_prompt)" ADM_KEY || ADM_KEY=""
-      ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
-      [[ -n "$ADM_KEY" ]] && break
-      printf '%s\n' "$(sd_t key_required)" >&2
-    done
+    read -r -p "$(sd_t adm_key_prompt)" ADM_KEY || ADM_KEY=""
+    ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
   fi
-  [[ -n "$ADM_KEY" ]] || fail adm_key_required 64
-  ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
-  [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
+  if [[ -n "$ADM_KEY" ]]; then
+    ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+    [[ "$ADM_KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || fail adm_key_format_invalid 64
+  fi
 else
   if [[ -n "$ADM_KEY" ]]; then
     ADM_KEY="$(printf '%s' "$ADM_KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
@@ -455,7 +454,7 @@ else
 fi
 
 if [[ -z "$DOMAIN" && "$INTERACTIVE" -eq 1 ]]; then
-  read -r -p "$(sd_t domain_prompt)" DOMAIN
+  read -r -p "$(sd_t domain_prompt)" DOMAIN || DOMAIN=""
 fi
 if [[ -z "$PROFILE" ]]; then
   if [[ "$INTERACTIVE" -eq 1 ]]; then
@@ -470,10 +469,18 @@ if [[ -z "$PROFILE" ]]; then
   fi
 fi
 [[ "$PROFILE" == "lite" || "$PROFILE" == "full" ]] || fail "profile_must_be_lite_or_full" 64
-[[ -n "$DOMAIN" ]] || fail "domain_required_use_--domain_or_interactive_prompt" 64
+# Si no hay dominio, usar IP del VPS para panel por IP:puerto
+if [[ -z "$DOMAIN" ]]; then
+  DOMAIN="$(hostname -I 2>/dev/null | awk '{print $1}' || echo '0.0.0.0')"
+fi
 DOMAIN="$(printf '%s' "$DOMAIN" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "fully_qualified_dns_name_required" 64
-[[ "${#DOMAIN}" -le 253 ]] || fail invalid_domain 64
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  : # IP directa válida para panel por IP:puerto
+elif [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ && ${#DOMAIN} -le 253 ]]; then
+  : # Dominio FQDN válido
+else
+  fail "invalid_domain_or_ip" 64
+fi
 
 if [[ -z "$SOCKS_PORT" ]]; then
   if [[ "$INTERACTIVE" -eq 1 ]]; then SOCKS_PORT="$(prompt_port socks_port_prompt 1080)"; else SOCKS_PORT=1080; fi
@@ -590,7 +597,12 @@ ui_ok "Puertos disponibles"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'plan=profile=%s\nplan=install_postgresql=yes\nplan=install_caddy=yes\nplan=apply_migrations=001-016\n' "$PROFILE"
-  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=https://%s\n' "$DOMAIN"
+  if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    PANEL_URL="http://${DOMAIN}:${HTTP_PORT:-3128}"
+  else
+    PANEL_URL="https://${DOMAIN}"
+  fi
+  printf 'plan=configure_local_auth=yes\nplan=authentication=local_cookie_session\nplan=host_service_executor=yes\nplan=proxy_executor=yes\nplan=install_3proxy=yes\nplan=install_api_panel=yes\nplan=https=%s\n' "$PANEL_URL"
   if [[ "$PROFILE" == "full" ]]; then
     printf 'plan=install_xray_core=yes\nplan=install_sing_box=yes\nplan=protocol_config_manager=yes\nplan=xray_vless_port=%s\nplan=sing_box_shadowsocks_port=%s\n' "$XRAY_PORT" "$SHADOWSOCKS_PORT"
   else
@@ -950,7 +962,11 @@ CONNECTION_STRING="Host=127.0.0.1;Port=$PG_PORT;Database=socksdeck;Username=sock
 cat > "$TEMP_DIR/control-plane.env" <<EOF
 SocksDeck__Database__ConnectionString="$CONNECTION_STRING"
 SocksDeck__DataProtection__KeysDirectory=/var/lib/socksdeck-api/keys
-SocksDeck__PublicHost="$DOMAIN"
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    SocksDeck__PublicHost="http://${DOMAIN}:${HTTP_PORT:-3128}"
+  else
+    SocksDeck__PublicHost="https://${DOMAIN}"
+  fi
 SocksDeck__Proxy__SocksPort="$SOCKS_PORT"
 SocksDeck__Proxy__HttpPort="$HTTP_PORT"
 SocksDeck__ProtocolEngines__XrayPort="$XRAY_PORT"
@@ -1020,8 +1036,13 @@ install -d -o root -g caddy -m 0750 /etc/caddy
 CADDY_MAIN="/etc/caddy/Caddyfile"
 [[ -f "$CADDY_MAIN" ]] || install -o root -g caddy -m 0644 /dev/null "$CADDY_MAIN"
 cp -a "$CADDY_MAIN" "$CADDY_MAIN.socksdeck-backup"
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    CADDY_ADDR="${DOMAIN}:${HTTP_PORT:-3128}"
+  else
+    CADDY_ADDR="${DOMAIN}"
+  fi
 cat > /etc/caddy/socksdeck.Caddyfile <<EOF
-$DOMAIN {
+${CADDY_ADDR} {
     encode zstd gzip
     reverse_proxy 127.0.0.1:5080
 }
@@ -1191,8 +1212,12 @@ fi
 
 if [[ "$PROFILE" == "full" ]]; then OPTIONAL_PROTOCOLS=enabled; else OPTIONAL_PROTOCOLS=deferred; fi
 printf 'status=installed\nprofile=%s\noptional_protocol_engines=%s\n' "$PROFILE" "$OPTIONAL_PROTOCOLS"
-printf 'panel_url=https://%s\n' "$DOMAIN"
-printf 'first_run=Open the panel URL and create the first local administrator.\n'
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'panel_url=http://%s:%s\n' "$DOMAIN" "$HTTP_PORT"
+  else
+    printf 'panel_url=https://%s\n' "$DOMAIN"
+  fi
+  printf 'first_run=Open the panel URL and create the first local administrator.\n'
 printf 'database=local_postgresql_tls_verify_full\n'
 printf 'authentication=local_cookie_session\n'
 printf 'service=socksdeck-api.service\n'
@@ -1219,7 +1244,11 @@ if [[ -n "$ADM_KEY" ]]; then
   printf 'adm_license_state=/root/.adm/estado.json\n'
 fi
 printf 'backup=/usr/local/sbin/socksdeck-backup (cron diario, retención 7 días)\n'
-printf 'next_step=Open https://%s and create the first local administrator.\n' "$DOMAIN"
+if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'next_step=Open http://%s:%s and create the first local administrator.\n' "$DOMAIN" "$HTTP_PORT"
+  else
+    printf 'next_step=Open https://%s and create the first local administrator.\n' "$DOMAIN"
+  fi
 
 ui_step "$(sd_t post_install_checks)"
 SERVICE_CHECK_FAILED=0
@@ -1238,8 +1267,13 @@ else
 fi
 
 if [[ "$UI_MODE" == "frame" ]] && declare -F sdu_summary_box >/dev/null 2>&1; then
+  if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    PANEL_DISPLAY="http://$DOMAIN:$HTTP_PORT"
+  else
+    PANEL_DISPLAY="https://$DOMAIN"
+  fi
   sdu_summary_box "SocksDeck — Instalación completada" \
-    "Panel web" "https://$DOMAIN" "ok" \
+    "Panel web" "$PANEL_DISPLAY" "ok" \
     "Perfil" "$PROFILE" "ok" \
     "PostgreSQL" "$(systemctl is-active --quiet postgresql && echo "$(sd_t service_on)" || echo "$(sd_t service_off)")" "$(systemctl is-active --quiet postgresql && echo ok || echo bad)" \
     "Caddy" "$(systemctl is-active --quiet caddy && echo "$(sd_t service_on)" || echo "$(sd_t service_off)")" "$(systemctl is-active --quiet caddy && echo ok || echo bad)" \

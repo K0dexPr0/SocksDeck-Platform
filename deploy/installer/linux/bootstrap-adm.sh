@@ -327,16 +327,17 @@ if [[ "$DRY_RUN" -eq 0 ]]; then
       while true; do
         ask_text "$(t prompt_key)" ""
         KEY="$(printf '%s' "$REPLY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+        if [[ -z "$KEY" ]]; then break; fi
         if [[ "$KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]]; then break; fi
-        if [[ "$ASK_EOF" -eq 1 ]]; then die 64 "$(t key_required)"; fi
+        if [[ "$ASK_EOF" -eq 1 ]]; then break; fi
         printf '%s\n' "$(t key_invalid)" >&2
       done
-    else
-      die 64 "$(t key_required)"
     fi
   fi
-  KEY="$(printf '%s' "$KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
-  [[ "$KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || die 64 "$(t key_invalid)"
+  if [[ -n "$KEY" ]]; then
+    KEY="$(printf '%s' "$KEY" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+    [[ "$KEY" =~ ^ADM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || die 64 "$(t key_invalid)"
+  fi
 
   adm_ip() {
     local hits=() u v best="" bc=0 c j i
@@ -397,25 +398,27 @@ while true; do
     if [[ -n "$PROMPT_FD" ]]; then
       ask_text "$(t prompt_domain)" ""
       DOMAIN="$(printf '%s' "$REPLY" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-      if [[ -z "$DOMAIN" ]]; then
-        if [[ "$ASK_EOF" -eq 1 ]]; then die 64 "$(t domain_required)"; fi
-        continue
-      fi
+      if [[ -z "$DOMAIN" ]]; then break; fi
     else
-      die 64 "$(t domain_required)"
+      break
     fi
   fi
   DOMAIN="$(printf '%s' "$DOMAIN" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
   if [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ && ${#DOMAIN} -le 253 ]]; then
     break
   fi
+  # Si no es dominio válido, podría ser una IP directa
+  if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    break
+  fi
+  if [[ -z "$DOMAIN" ]]; then break; fi
   if [[ -n "$PROMPT_FD" && "$NON_INTERACTIVE" -eq 0 ]]; then
     printf '%s\n' "$(t domain_invalid)" >&2
     DOMAIN=""
-    if [[ "$ASK_EOF" -eq 1 ]]; then die 64 "$(t domain_invalid)"; fi
+    if [[ "$ASK_EOF" -eq 1 ]]; then break; fi
     continue
   fi
-  die 64 "$(t domain_invalid)"
+  break
 done
 
 if [[ -z "$PROFILE" ]]; then
