@@ -72,17 +72,23 @@ Ejemplos:
     bash <(curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh)
 
   # Perfil completo con puertos personalizados
-  curl -fsSL ... | bash -s -- --profile full --http-port 8443 --socks-port 1080
+  curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/install.sh \
+    | bash -s -- --profile full --http-port 8443 --socks-port 1080
 EOF
 }
 
-# ── Parsear argumentos ──
+# ── Parsear argumentos (acepta --opcion=valor y --opcion valor) ──
 while (($#)); do
   case "$1" in
+    --domain) [[ $# -ge 2 ]] || { echo "Falta valor para --domain"; exit 64; }; DOMAIN="$2"; shift 2 ;;
     --domain=*) DOMAIN="${1#*=}"; shift ;;
+    --http-port) [[ $# -ge 2 ]] || { echo "Falta valor para --http-port"; exit 64; }; HTTP_PORT="$2"; shift 2 ;;
     --http-port=*) HTTP_PORT="${1#*=}"; shift ;;
+    --socks-port) [[ $# -ge 2 ]] || { echo "Falta valor para --socks-port"; exit 64; }; SOCKS_PORT="$2"; shift 2 ;;
     --socks-port=*) SOCKS_PORT="${1#*=}"; shift ;;
+    --profile) [[ $# -ge 2 ]] || { echo "Falta valor para --profile"; exit 64; }; PROFILE="$2"; shift 2 ;;
     --profile=*) PROFILE="${1#*=}"; shift ;;
+    --adm-key) [[ $# -ge 2 ]] || { echo "Falta valor para --adm-key"; exit 64; }; ADM_KEY="$2"; shift 2 ;;
     --adm-key=*) ADM_KEY="${1#*=}"; shift ;;
     --no-key) ADM_KEY=""; shift ;;
     --help|-h) usage; exit 0 ;;
