@@ -601,6 +601,62 @@ def cmd_vis_preset(p: "Panel", a) -> int:
     return 0
 
 
+def cmd_vis_auto(p: "Panel", a) -> int:
+    """Curado automatico y SEGURO: aplica el preset a todos los dominios
+    compatibles (o a uno dado). Nunca envia una lista vacia por accidente:
+    si el preset no produce IDs, no modifica ningun dominio."""
+    proxies = _proxies(p)
+    if a.preset == "custom":
+        ids = [int(x["id"]) for x in proxies if not x.get("is_builtin")]
+    else:  # kodex (por defecto): solo SOCKS personalizados / KodexDev
+        ids = [int(x["id"]) for x in proxies
+               if str(x.get("proto", "")).lower() == "socks"
+               and (not x.get("is_builtin")
+                    or "kodex" in str(x.get("name", "")).lower()
+                    or "joeldlc" in str(x.get("name", "")).lower())]
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        print("VIS-AUTO OMITIDO: el preset no encontro proxies objetivo; no se cambio ningun "
+              "dominio (una lista vacia significa 'mostrar TODOS los builtin').")
+        return 0
+
+    target_has_ip = any(str(x.get("mode", "")).lower() == "ip"
+                        for x in proxies if int(x.get("id") or -1) in ids)
+    doms = _domains(p)
+    if a.domain:
+        doms = [d for d in doms if int(d.get("id") or -1) == int(a.domain)]
+        if not doms:
+            print(f"dominio {a.domain} no encontrado", file=sys.stderr)
+            return 2
+
+    patched: list[tuple] = []
+    skipped: list[tuple] = []
+    for d in doms:
+        did = d.get("id")
+        mode = str(d.get("mode", "")).lower()
+        fake = str(d.get("fake_mode", "")).lower()
+        # Los proxies de modo IP solo se aceptan en dominios direct/relay + fake valid.
+        if target_has_ip and not (mode in ("direct", "relay") and fake == "valid"):
+            skipped.append((did, d.get("domain"), f"{mode}/{fake} no acepta proxies IP"))
+            print(f"  - omitido dominio {did} {d.get('domain')}: {mode}/{fake} no acepta proxies IP")
+            continue
+        try:
+            p.call("PATCH", f"/domains-page/{did}/", {"custom_proxy_ids": ids})
+            patched.append((did, d.get("domain")))
+            print(f"  [OK] dominio {did} {d.get('domain')} -> custom_proxy_ids={ids}")
+        except Exception as e:  # noqa: BLE001
+            skipped.append((did, d.get("domain"), str(e)[:140]))
+            print(f"  [XX] dominio {did} {d.get('domain')}: {e}")
+
+    if patched and not getattr(a, "no_cache", False):
+        _reset_cache(p)
+    print(f"VIS-AUTO resumen: {len(patched)} dominio(s) curados, {len(skipped)} omitido(s); "
+          f"preset={a.preset} ids={ids}")
+    for did, dom, why in skipped:
+        print(f"  - omitido {did} {dom}: {why}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="socks_panel")
     ap.add_argument("--base"); ap.add_argument("--secret"); ap.add_argument("--key")
@@ -645,6 +701,10 @@ def main() -> int:
     vpr = sub.add_parser("vis-preset")
     vpr.add_argument("--domain", type=int, required=True)
     vpr.add_argument("--preset", choices=["all", "custom", "kodex"], required=True)
+    va = sub.add_parser("vis-auto")
+    va.add_argument("--preset", choices=["kodex", "custom"], default="kodex")
+    va.add_argument("--domain", type=int, default=0)
+    va.add_argument("--no-cache", action="store_true")
 
     e = sub.add_parser("export")
     e.add_argument("--csv", default=str(EXPORT_CSV)); e.add_argument("--proxies", default=str(EXPORT_PROXIES))
@@ -669,6 +729,7 @@ def main() -> int:
         "kodex-delete": cmd_kodex_delete,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
         "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
+        "vis-auto": cmd_vis_auto,
     }
     return handlers[a.cmd](panel, a)
 
