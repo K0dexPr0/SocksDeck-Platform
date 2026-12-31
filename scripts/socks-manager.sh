@@ -102,17 +102,20 @@ setup_theme
 term_dims() { # imprime "cols lines"
   local cols="" lines="" sz
   if command -v stty >/dev/null 2>&1; then
-    sz="$(stty size 2>/dev/null)"
+    sz="$(stty size </dev/tty 2>/dev/null || stty size 2>/dev/null)"
     lines="${sz%% *}"; cols="${sz##* }"
   fi
   if ! [[ "$cols" =~ ^[0-9]+$ ]] || ! [[ "$lines" =~ ^[0-9]+$ ]]; then
-    cols="$(tput cols 2>/dev/null || echo 80)"
-    lines="$(tput lines 2>/dev/null || echo 24)"
+    cols="$(tput cols 2>/dev/null || echo "")"
+    lines="$(tput lines 2>/dev/null || echo "")"
   fi
-  [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+  [[ "$cols" =~ ^[0-9]+$ ]] || cols="${COLUMNS:-}"
+  [[ "$cols" =~ ^[0-9]+$ ]] || cols=40
   [[ "$lines" =~ ^[0-9]+$ ]] || lines=24
   echo "$cols $lines"
 }
+
+banner_cols() { local c; read -r c _ <<< "$(term_dims)"; echo "$c"; }
 
 # Ajusta alto/ancho solicitados a la terminal (deja margen para bordes).
 fit_dims() { # $1=alto deseado $2=ancho deseado -> FIT_H FIT_W
@@ -562,6 +565,21 @@ act_status() {
   rm -f "$tmp"
 }
 
+act_memory() {
+  local m="$SCRIPT_DIR/optimize-memory.sh"
+  if [ ! -f "$m" ]; then
+    m="$(mktemp)"
+    if ! curl -fsSL --retry 2 --connect-timeout 15 \
+        "$SOCKSDECK_RAW/scripts/optimize-memory.sh" -o "$m" 2>/dev/null; then
+      msg "No se pudo obtener optimize-memory.sh" 8 50; rm -f "$m"; return
+    fi
+  fi
+  clear 2>/dev/null || printf '\e[2J\e[H'
+  bash "$m" 2>&1
+  printf '\n  %s[ Enter ]%s para volver al menu...\n' "$A_GR" "$A_RST"
+  local _mk; read -r _mk 2>/dev/null || true
+}
+
 act_enable_socks() {
   run_box "Activando SOCKS nativo..." 12 80 socks-enable
   msg "El protocolo SOCKS del panel esta activo.\n\nSi cambiaste protocolos o dominios, aplica la configuracion completa con la opcion 9." 11 70
@@ -967,9 +985,13 @@ show_splash() {
   # Titulo de la ventana PuTTY/xterm
   printf '\033]0;%s\007' "$BRAND_TOP"
   command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
-  local cols; read -r cols _ <<< "$(term_dims)"
-  local rw=$(( cols > 74 ? 70 : cols - 4 )); [ "$rw" -lt 30 ] && rw=30
-  local pad=$(( (cols - 50) / 2 )); [ "$pad" -lt 2 ] && pad=2
+  local cols; cols="$(banner_cols)"
+  # El bloque ASCII mide ~52 columnas; la regla y el padding NUNCA deben
+  # sumar mas que el ancho real (si no, el telefono parte la regla en lineas
+  # sueltas a la izquierda).
+  local artw=52
+  local pad=$(( (cols - artw) / 2 )); [ "$pad" -lt 0 ] && pad=0
+  local rw=$(( cols - pad - 1 )); [ "$rw" -gt 66 ] && rw=66; [ "$rw" -lt 12 ] && rw=12
   local sp; sp="$(printf '%*s' "$pad" '')"
   local rule; rule="$(printf '%*s' "$rw" '' | tr ' ' '=')"
   printf '\n'
@@ -981,10 +1003,26 @@ show_splash() {
   printf '%s %sSOCKS5 · Usuarios · Trafico · Certificados · Proxies%s\n' "$sp" "$A_GY" "$A_RST"
   printf '%s %sKodexDev Proxy%s by %sJoel DLC%s\n' "$sp" "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
   printf '%s%s%s%s\n\n' "$sp" "$A_OR" "$rule" "$A_RST"
-  printf '%s %s[ ENTER ]%s entrar al menu de SocksDeck%s\n' "$sp" "$A_GR" "$A_RST" "$A_GY"
-  # Espera Enter (sin temporizador que salte solo).
-  local _splash_key; read -r _splash_key 2>/dev/null || true
-  command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
+  printf '\n'
+  printf '%s  %s[1]%s SocksDeck   %s[2]%s Hiddify   %s[3]%s Shell\n' \
+    "$sp" "$A_GR" "$A_W" "$A_OR2" "$A_W" "$A_CY" "$A_W"
+  local sel
+  read -r -p "$(printf '%s  Elige 1-3 [1]: ' "$sp")" sel 2>/dev/null || sel=1
+  case "${sel:-1}" in
+    2)
+      command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
+      if hb="$(find_hiddify_bin 2>/dev/null)"; then "$hb" 2>/dev/null || true; fi
+      exit 0
+      ;;
+    3)
+      command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
+      exit 0
+      ;;
+    *)
+      command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
+      return 0
+      ;;
+  esac
 }
 
 # ── Bucle del menu ────────────────────────────────────────────────────────────
@@ -1019,6 +1057,7 @@ while true; do
     "15" "📜  Emitir / Renovar certificados (ACME)" \
     "16" "🛠   Reparar certificados / HAProxy / ACME" \
     "17" "🔑  Enlace admin del Panel (IP/dominios + QR)" \
+    "18" "🧠  Optimizar memoria / swap (VPS de 0.4-1 GB)" \
     "0"  "🚪  Salir" \
     3>&1 1>&2 2>&3) || break
 
@@ -1040,6 +1079,7 @@ while true; do
     15) act_cert_issue ;;
     16) act_cert_repair ;;
     17) act_admin_links ;;
+    18) act_memory ;;
     0|"") break ;;
   esac
 done

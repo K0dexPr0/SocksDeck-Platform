@@ -47,14 +47,22 @@ _joel_art() { cat <<'JOEL'
 JOEL
 }
 
-_cols() { local s; s="$(stty size 2>/dev/null)"; local c="${s##* }"; [[ "$c" =~ ^[0-9]+$ ]] && echo "$c" || echo 80; }
+_cols() {
+  local s c
+  s="$(stty size </dev/tty 2>/dev/null || stty size 2>/dev/null)"
+  c="${s##* }"
+  [[ "$c" =~ ^[0-9]+$ ]] || c="${COLUMNS:-}"
+  [[ "$c" =~ ^[0-9]+$ ]] || c=40
+  echo "$c"
+}
 
 # Banner con barrido de brillo (animacion live, ~1.5 s).
 _show_banner() {
   local cols; cols="$(_cols)"
-  local pad=$(( (cols - 52) / 2 )); [ "$pad" -lt 1 ] && pad=1
+  local artw=52
+  local pad=$(( (cols - artw) / 2 )); [ "$pad" -lt 0 ] && pad=0
+  local rulew=$(( cols - pad - 1 )); [ "$rulew" -gt 66 ] && rulew=66; [ "$rulew" -lt 12 ] && rulew=12
   local sp; sp="$(printf '%*s' "$pad" '')"
-  local rulew=$(( cols > 72 ? 68 : cols - 4 )); [ "$rulew" -lt 28 ] && rulew=28
   local rule; rule="$(printf '%*s' "$rulew" '' | tr ' ' '=')"
 
   mapfile -t k < <(_kodex_art)

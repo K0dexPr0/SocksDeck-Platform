@@ -187,6 +187,7 @@ EOF
     cp -a "$rc" "${rc}.bak-socksdeck-login" 2>/dev/null || true
     sed -i -E \
       -e 's|^([[:space:]]*)(hiddify|socksdeck|socks-manager)([[:space:]]*)$|\1# \2  # deshabilitado por SocksDeck login chooser|' \
+      -e 's|^([[:space:]]*)(/[^[:space:]]*/)?(hiddify|socksdeck)([[:space:]]*)$|\1# \2\3  # deshabilitado por SocksDeck login|' \
       -e 's|^([[:space:]]*)(bash[[:space:]]+)?/opt/(hiddify|socksdeck)-manager/(scripts/)?menu\.sh([[:space:]]*)$|\1# menu.sh auto  # deshabilitado por SocksDeck|' \
       "$rc"
     if ! grep -q "SocksDeck login chooser" "$rc" 2>/dev/null; then
@@ -216,6 +217,18 @@ CRONPX
   ok "Cron de caducidad de proxies instalado ($CRON_PROXY)."
 else
   err "No se pudo instalar scripts/socksdeck-login.sh"
+fi
+
+# ── Memoria / swap para VPS de RAM baja (0.4-1 GB) ───────────────────────────
+MEM_SH="$HIDDIFY_DIR/scripts/optimize-memory.sh"
+if install_file "scripts/optimize-memory.sh" "$MEM_SH"; then
+  chmod 0755 "$MEM_SH"
+  info "Aplicando optimizacion de memoria (swap 2 GB, swappiness=10)..."
+  bash "$MEM_SH" 2048 >/tmp/socksdeck-memory.log 2>&1 \
+    && ok "Memoria optimizada (detalle: /tmp/socksdeck-memory.log)" \
+    || warn "No se pudo optimizar memoria automaticamente; ejecuta: sudo bash $MEM_SH"
+else
+  warn "No se pudo instalar optimize-memory.sh"
 fi
 
 # Verificacion de conexion con la API del panel (solo lectura)
