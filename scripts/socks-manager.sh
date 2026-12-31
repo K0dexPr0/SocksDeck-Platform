@@ -44,24 +44,117 @@ fi
 # ── Helpers UI ────────────────────────────────────────────────────────────────
 msg() { whiptail --title "SocksDeck" --msgbox "$1" "${2:-12}" "${3:-72}"; }
 
-# Gauge animado (barra rebotando + puntos) mientras vive el PID $3.
-gauge_pulse() {
-  local title="$1" msg="$2" bg="$3"
-  (
-    pct=12; up=1; dots=0; d=""; i=0
-    while kill -0 "$bg" 2>/dev/null; do
-      if [ "$up" = 1 ]; then pct=$((pct + 4)); [ "$pct" -ge 86 ] && up=0
-      else pct=$((pct - 4)); [ "$pct" -le 14 ] && up=1; fi
-      dots=$(( (dots + 1) % 4 )); d=""
-      i=0; while [ "$i" -lt "$dots" ]; do d="$d."; i=$((i + 1)); done
-      printf '%s\n%s %s\n' "$pct" "$msg" "$d"
-      sleep 1
-    done
-    printf '100\n%s — completado\n' "$msg"
-  ) | whiptail --title "SocksDeck" --gauge "$title" 10 78 0
+# ── Tema visual whiptail (oscuro + ambar, estilo SocksDeck) ───────────────────
+# Newt lee pares nombre=fg,bg. Amarillo sobre negro es el acento mas cercano a
+# la barra naranja del panel web y mantiene contraste en PuTTY/xterm.
+setup_theme() {
+  command -v whiptail >/dev/null 2>&1 || return 0
+  export NEWT_COLORS='root=white,black
+window=white,black
+border=yellow,black
+title=yellow,black
+button=white,black
+actbutton=black,yellow
+checkbox=white,black
+actcheckbox=black,yellow
+entry=white,black
+label=white,black
+listbox=white,black
+actlistbox=black,yellow
+textbox=white,black
+acttextbox=black,yellow
+emptyscale=white,black
+fullscale=black,yellow
+helpline=white,black
+roottext=white,black
+shadow=black,black'
+}
+setup_theme
+
+# Parsea una linea de progreso de Hiddify. El protocolo real es:
+#   ####<porcentaje>####<titulo>####<texto>####
+# (es exactamente lo que consume el panel web). Tambien acepta "[ 11%] Texto".
+# Devuelve en EX_PCT / EX_TITLE / EX_TEXT.
+progress_parse() {
+  local line="$1" rest rest2 rest3
+  EX_PCT=""; EX_TITLE=""; EX_TEXT=""
+  if [[ "$line" == *"####"* ]]; then
+    rest="${line#*####}"
+    EX_PCT="${rest%%####*}"
+    rest2="${rest#*####}"
+    EX_TITLE="${rest2%%####*}"
+    rest3="${rest2#*####}"
+    EX_TEXT="${rest3%%####*}"
+  elif [[ "$line" == *"%"* ]]; then
+    EX_PCT="$(printf '%s' "$line" | sed -n 's/.*\[\s*\([0-9]\{1,3\}\)%.*/\1/p')"
+    EX_TEXT="$(printf '%s' "$line" | sed 's/.*\[[ 0-9]*%\][[:space:]]*//')"
+  fi
+  EX_PCT="$(printf '%s' "$EX_PCT" | tr -dc '0-9')"
+  [[ "$EX_PCT" =~ ^[0-9]{1,3}$ ]] || EX_PCT=""
 }
 
-# Ejecuta el cliente Python con gauge animado y muestra salida en un textbox.
+# Renderiza un gauge whiptail con porcentaje REAL (monotono, nunca retrocede),
+# spinner ASCII, tiempo transcurrido y la fase actual.
+#   gauge_render PID_TAREA TITULO MENSAJE_INICIAL LOG MODO(real|creep)
+gauge_render() {
+  local bg="$1" _gtitle="$2" msg0="$3" log="$4" mode="${5:-creep}"
+  local seen=0 total pct=0 creep=3 spin_i=0 spin chars='|/-\'
+  local start=$SECONDS elapsed mm ss frame lastmsg="$msg0" line info
+  local EX_PCT EX_TITLE EX_TEXT
+  while kill -0 "$bg" 2>/dev/null; do
+    if [ -f "$log" ]; then
+      total="$(wc -l <"$log" 2>/dev/null | tr -dc '0-9')"; total="${total:-0}"
+      if [ "$total" -gt "$seen" ]; then
+        while IFS= read -r line; do
+          case "$line" in
+            *"####"*|*"%"*)
+              progress_parse "$line"
+              if [ -n "$EX_PCT" ]; then
+                [ "$EX_PCT" -gt 100 ] && EX_PCT=100
+                # Monotono: ignora retrocesos de sub-fases; salta a 100 al final.
+                if [ "$EX_PCT" -ge "$pct" ] || [ "$EX_PCT" -eq 100 ]; then pct="$EX_PCT"; fi
+              fi
+              [ -n "$EX_TEXT" ] && lastmsg="$EX_TEXT"
+              [ -z "$EX_TEXT" ] && [ -n "$EX_TITLE" ] && lastmsg="$EX_TITLE"
+              ;;
+            *)
+              if [ "$mode" = "creep" ]; then
+                line="$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//')"
+                [ "${#line}" -gt 3 ] && lastmsg="$line"
+              fi
+              ;;
+          esac
+        done < <(tail -n +"$((seen + 1))" "$log" 2>/dev/null)
+        seen="$total"
+      fi
+    fi
+    if [ "$mode" = "creep" ]; then
+      creep=$((creep + 1)); [ "$creep" -gt 92 ] && creep=92
+      pct="$creep"
+    fi
+    spin="${chars:$spin_i:1}"; spin_i=$(( (spin_i + 1) % 4 ))
+    elapsed=$((SECONDS - start)); mm=$((elapsed / 60)); ss=$((elapsed % 60))
+    lastmsg="${lastmsg//$'\r'/ }"
+    lastmsg="$(printf '%s' "$lastmsg" | tr '\n' ' ' | cut -c1-58)"
+    frame=$(printf '%s %3d%%  %s [%d:%02d]' "$spin" "$pct" "$lastmsg" "$mm" "$ss")
+    # Protocolo gauge de whiptail: bloque XXX / porcentaje / texto / XXX.
+    printf 'XXX\n%s\n%s\nXXX\n' "$pct" "$frame"
+    sleep 0.5
+  done
+  # Drenar ultimas lineas por si el progreso 100 llego al final.
+  if [ -f "$log" ]; then
+    while IFS= read -r line; do
+      case "$line" in *"####"*|*"%"*) progress_parse "$line"
+        if [ -n "$EX_PCT" ] && { [ "$EX_PCT" -ge "$pct" ] || [ "$EX_PCT" -eq 100 ]; }; then pct="$EX_PCT"; fi
+        [ -n "$EX_TEXT" ] && lastmsg="$EX_TEXT";;
+      esac
+    done < <(tail -n 8 "$log" 2>/dev/null)
+  fi
+  printf 'XXX\n100\n[OK] %s - completado\nXXX\n' "${lastmsg:0:52}"
+  sleep 0.4
+}
+
+# Ejecuta el cliente Python con gauge (modo creep) y muestra la tabla en textbox.
 # Argumentos: titulo alto ancho args...
 run_box() {
   local title="$1" height="$2" width="$3"; shift 3
@@ -69,28 +162,57 @@ run_box() {
   tmp="$(mktemp)"
   ( "$PY" "$PANEL_PY" "$@" >"$tmp" 2>&1 ) &
   bg=$!
-  gauge_pulse "$title" "Consultando el panel" "$bg"
+  gauge_render "$bg" "$title" "Consultando el panel" "$tmp" creep \
+    | whiptail --title "SocksDeck · $title" --gauge "$title" 10 78 0
   wait "$bg"; rc=$?
   whiptail --title "$title" --textbox "$tmp" "$height" "$width"
   rm -f "$tmp"
   return $rc
 }
 
-# Ejecuta un comando largo arbitrario con gauge animado y muestra el registro.
+# Construye un resumen LIMPIO (sin el volcado crudo del registro).
+build_summary() {
+  local rc="$1" log="$2" out="$3" verdict lastphase
+  if [ "$rc" -eq 0 ]; then verdict="[OK] OPERACION COMPLETADA"; else verdict="[XX] LA OPERACION TERMINO CON CODIGO $rc"; fi
+  lastphase="$(grep -a '####' "$log" 2>/dev/null | tail -n1 \
+    | awk -F'####' '{print $3" - "$4}' | cut -c1-70)"
+  {
+    echo "$verdict"
+    [ -n "$lastphase" ] && echo "Fase final: $lastphase"
+    echo "------------------------------------------------------------"
+    grep -aE 'KODEX_(CREADO|ACTUALIZADO|ELIMINADO)|Resumen emision|AUTOCONF OK|VIS-AUTO resumen|\[OK\]|^    (OK|FALLO|==>)|OK:|FALLO:|Finished!|Installation Failed|These steps reported an error|services/[a-z0-9-]+ failed|Job for .* failed' "$log" 2>/dev/null \
+      | grep -av '####' | tail -n 12 | sed 's/^[[:space:]]*//' | cut -c1-72
+    if [ "$rc" -ne 0 ]; then
+      echo "------------------------------------------------------------"
+      echo "Lineas de error recientes:"
+      grep -aiE 'error|failed|fallo|no se pudo|unable|cannot|not found' "$log" 2>/dev/null \
+        | grep -av '####' | tail -n 5 | sed 's/^[[:space:]]*//' | cut -c1-72
+    fi
+  } > "$out"
+}
+
+# Ejecuta un comando largo con gauge de progreso y muestra un RESUMEN; el
+# registro completo queda como opcion secundaria (no como pantalla principal).
 # Uso: run_progress_box "Titulo" "Mensaje" comando [args...]
 run_progress_box() {
   local title="$1" msg="$2"; shift 2
-  local log rc bg
-  log="$(mktemp)"
-  ( "$@" >"$log" 2>&1 ) &
+  local log sum rc bg mode
+  log="$(mktemp)"; sum="$(mktemp)"
+  mode="creep"
+  case " $* " in *" apply "*|*" install "*|*hiddify*) mode="real";; esac
+  ( "$@" >"$log" 2>&1; echo $? >"$log.rc" ) &
   bg=$!
-  gauge_pulse "$title" "$msg" "$bg"
-  wait "$bg"; rc=$?
-  if [ -s "$log" ]; then
-    whiptail --title "$title — registro" --textbox "$log" 22 92
+  gauge_render "$bg" "$title" "$msg" "$log" "$mode" \
+    | whiptail --title "SocksDeck · $title" --gauge "$title" 12 78 0
+  wait "$bg" 2>/dev/null
+  rc="$(cat "$log.rc" 2>/dev/null || echo 1)"; rm -f "$log.rc"
+  build_summary "$rc" "$log" "$sum"
+  whiptail --title "Resultado · $title" --msgbox "$(cat "$sum")" 20 80
+  if whiptail --title "Registro tecnico" --yesno "Deseas ver el registro completo de esta operacion?" 8 62; then
+    whiptail --title "Registro · $title" --textbox "$log" 24 94
   fi
-  rm -f "$log"
-  return $rc
+  rm -f "$log" "$sum"
+  return "$rc"
 }
 
 # Localiza el CLI de Hiddify (hiddify apply).
@@ -375,7 +497,7 @@ act_certs_list()    { run_box "Certificados TLS" 24 100 certs-list; }
 act_cert_issue() {
   confirm "Solicitar/renovar AHORA los certificados reales (Let's Encrypt/ZeroSSL)\npara los dominios que apuntan a este servidor.\n\nEl proceso puede tardar 1-3 min por dominio y muestra una barra de progreso." 13 76 || return
   run_progress_box "Emitir certificados TLS" "ACME en curso (HTTP-01 por HAProxy)" \
-    "$PY" "$PANEL_PY" cert-issue --domain all --wait --timeout 170
+    "$PY" -u "$PANEL_PY" cert-issue --domain all --wait --timeout 170
   run_box "Estado de dominios tras la emision" 24 100 domains-check
 }
 
@@ -395,7 +517,7 @@ act_cert_repair() {
       bash -c "systemctl restart hiddify-haproxy hiddify-panel hiddify-xray || true"
   fi
   run_progress_box "Emitir certificados" "ACME forzado para dominios del servidor" \
-    "$PY" "$PANEL_PY" cert-issue --domain all --wait --timeout 170
+    "$PY" -u "$PANEL_PY" cert-issue --domain all --wait --timeout 170
   run_box "Verificacion final de dominios" 24 100 domains-check
 }
 
@@ -404,7 +526,7 @@ while true; do
   COUNT=$("$PY" "$PANEL_PY" pick 2>/dev/null | wc -l | tr -d ' ')
   CHOICE=$(whiptail --clear --title "SocksDeck · Usuarios SOCKS/Panel" \
     --backtitle "Gestion nativa Hiddify Panel · $HIDDIFY_DIR" \
-    --menu "Usuarios en panel: ${COUNT:-0}   ·   Los cambios se reflejan en la web y en el trafico." 23 80 15 \
+    --menu "Usuarios en panel: ${COUNT:-0}   -   Los cambios se reflejan en la web y en el trafico." 23 80 16 \
     "1"  "Ver usuarios, trafico y caducidad" \
     "2"  "Agregar usuario" \
     "3"  "Generar N usuarios" \
@@ -414,13 +536,13 @@ while true; do
     "7"  "Eliminar usuario" \
     "8"  "Estado panel / SOCKS / servicios" \
     "9"  "Activar SOCKS nativo y aplicar config" \
-    "10" "⭐ Instalar KodexDev Proxy (SOCKS directo)" \
+    "10" "[*] Instalar KodexDev Proxy (SOCKS directo)" \
     "11" "Administrar proxies KodexDev (ver/eliminar)" \
-    "12" "👁 Visibilidad de proxies en la suscripcion" \
-    "13" "🌐 Verificar dominios (DNS y estado)" \
-    "14" "🔒 Verificar certificados TLS" \
-    "15" "📜 Emitir / Renovar certificados (ACME)" \
-    "16" "🛠 Reparar certificados / HAProxy / ACME" \
+    "12" "Visibilidad de proxies en la suscripcion" \
+    "13" "Verificar dominios (DNS y estado)" \
+    "14" "Verificar certificados TLS" \
+    "15" "Emitir / Renovar certificados (ACME)" \
+    "16" "Reparar certificados / HAProxy / ACME" \
     "0"  "Salir" \
     3>&1 1>&2 2>&3) || break
 
