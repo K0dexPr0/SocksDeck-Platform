@@ -92,6 +92,9 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
 export NEEDRESTART_SUSPEND=1
+# Fuerza el modo sin whiptail del instalador de Hiddify (evita el dialogo
+# modal "Installation Failed!" que bloquea una instalacion desatendida).
+export NO_UI=true
 
 # ── Swap automático para VPS con poca RAM ─────────────────────────────────────
 ensure_swap() {
@@ -186,6 +189,16 @@ printf '%s' "$C_RESET"
 patch_os_gate "${INSTALL_DIR}/scripts/common/utils.sh"
 # Corregir el repo de HAProxy en Debian antes del reintento de servicios
 patch_haproxy_repo
+
+# El sed anterior solo corrige el archivo; el paquete haproxy-awslc no se
+# reinstala solo en los reintentos (el paso de servicios ejecuta run.sh).
+# Ejecutamos el reparador completo: escribe el repo Debian correcto, instala
+# haproxy-awslc, valida haproxy.cfg y levanta hiddify-haproxy.
+LOCAL_FIX="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)/scripts/fixes/fix-haproxy-debian.sh"
+if [[ -f "$LOCAL_FIX" ]]; then
+  step "Reparando HAProxy (repo/paquete) antes del reintento"
+  bash "$LOCAL_FIX" || warn "El reparador HAProxy reporto errores; el reintento continuara."
+fi
 
 # ── Reparación / reintento de servicios si la primera pasada falló ───────────
 # El instalador de servicios (scripts/install.sh) es re-ejecutable e idempotente.

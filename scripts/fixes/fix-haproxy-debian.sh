@@ -16,6 +16,14 @@
 # =============================================================================
 set -u
 
+# --preinstall: solo prepara el repo e instala el paquete HAProxy ANTES de que
+# el instalador de Hiddify ejecute su paso de servicios. En este modo no exige
+# que exista haproxy.cfg ni reinicia el servicio de Hiddify.
+PREINSTALL=0
+for arg in "$@"; do
+  [ "$arg" = "--preinstall" ] && PREINSTALL=1
+done
+
 INSTALL_DIR="/opt/hiddify-manager"
 HAP_INSTALL="${INSTALL_DIR}/services/haproxy/install.sh"
 HAP_CFG="${INSTALL_DIR}/generated/haproxy.cfg"
@@ -111,6 +119,11 @@ ok "HAProxy instalado: $($HAP_BIN -v 2>/dev/null | head -1)"
 # ── 4. El servicio por defecto de Debian no debe competir por 80/443 ─────────
 systemctl stop haproxy >/dev/null 2>&1 || true
 systemctl disable haproxy >/dev/null 2>&1 || true
+
+if [ "$PREINSTALL" = "1" ]; then
+  ok "Preinstalacion de HAProxy completada (repo + paquete). El instalador de Hiddify ya no fallara por haproxy-awslc."
+  exit 0
+fi
 
 # ── 5. Asegurar config generada ───────────────────────────────────────────────
 if [[ ! -f "$HAP_CFG" ]]; then

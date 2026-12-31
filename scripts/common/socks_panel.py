@@ -657,6 +657,86 @@ def cmd_vis_auto(p: "Panel", a) -> int:
     return 0
 
 
+def _probe_base(base: str, secret: str, key: str, timeout: int = 8) -> bool:
+    """Sonda directa e independiente (sin el fallback de Panel.call) para autoconf."""
+    url = f"{base.rstrip('/')}/{secret}/api/v2/admin/me/"
+    req = urllib.request.Request(url, headers={
+        "Hiddify-API-Key": key, "Accept": "application/json",
+        "User-Agent": "socks-autoconf/2.1"})
+    try:
+        with urllib.request.urlopen(req, context=_SSL, timeout=timeout) as r:
+            return 200 <= r.status < 300
+    except Exception:
+        return False
+
+
+def cmd_autoconf(p: "Panel", a) -> int:
+    """Elige una base del panel que responda (incluido el puerto directo 9000,
+    que no depende de HAProxy) y opcionalmente escribe socks_panel.conf."""
+    secret, key = p.secret, p.key
+    if not secret or not key:
+        print("AUTOCONF FAIL: faltan secret/key (¿existe data/current.json?)", file=sys.stderr)
+        return 2
+
+    bases: list[str] = []
+
+    def add(b: str | None) -> None:
+        if b and b.rstrip("/") not in bases:
+            bases.append(b.rstrip("/"))
+
+    # 1) Panel directo (granian :9000): funciona aunque HAProxy este caido.
+    add("http://127.0.0.1:9000")
+    add("https://127.0.0.1")
+    add("http://127.0.0.1")
+    # 2) Origenes publicados en current.json
+    try:
+        data = json.loads(CURRENT_JSON.read_text(encoding="utf-8", errors="replace"))
+        for k in ("panel_links", "admin_links"):
+            for link in data.get(k) or []:
+                m = re.match(r"https?://[^/]+", str(link))
+                if m:
+                    add(m.group(0))
+    except Exception:
+        pass
+    # 3) IP publica (HTTP y HTTPS, con y sin sslip)
+    ip = _public_ip()
+    if ip and ip != "SERVER_IP":
+        add(f"http://{ip}")
+        add(f"https://{ip}")
+        add(f"https://{ip}.sslip.io")
+
+    working = ""
+    last = ""
+    for b in bases:
+        if _probe_base(b, secret, key):
+            working = b
+            break
+        last = b
+
+    if not working:
+        print(f"AUTOCONF FAIL: ninguna de las {len(bases)} bases respondio "
+              f"(ultima {last}). Revisa: systemctl status hiddify-panel hiddify-haproxy",
+              file=sys.stderr)
+        return 1
+
+    print(f"AUTOCONF OK base={working}")
+    if getattr(a, "write", False):
+        try:
+            CONF_FILE.write_text(
+                f"SOCKS_PANEL_BASE={working}\n"
+                f"SOCKS_PANEL_SECRET={secret}\n"
+                f"SOCKS_PANEL_KEY={key}\n",
+                encoding="utf-8")
+            try:
+                os.chmod(CONF_FILE, 0o600)
+            except Exception:
+                pass
+            print(f"CONF ESCRITA {CONF_FILE}")
+        except Exception as e:  # noqa: BLE001
+            print(f"AVISO: no se pudo escribir {CONF_FILE}: {e}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="socks_panel")
     ap.add_argument("--base"); ap.add_argument("--secret"); ap.add_argument("--key")
@@ -705,6 +785,8 @@ def main() -> int:
     va.add_argument("--preset", choices=["kodex", "custom"], default="kodex")
     va.add_argument("--domain", type=int, default=0)
     va.add_argument("--no-cache", action="store_true")
+    ac = sub.add_parser("autoconf")
+    ac.add_argument("--write", action="store_true")
 
     e = sub.add_parser("export")
     e.add_argument("--csv", default=str(EXPORT_CSV)); e.add_argument("--proxies", default=str(EXPORT_PROXIES))
@@ -729,7 +811,7 @@ def main() -> int:
         "kodex-delete": cmd_kodex_delete,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
         "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
-        "vis-auto": cmd_vis_auto,
+        "vis-auto": cmd_vis_auto, "autoconf": cmd_autoconf,
     }
     return handlers[a.cmd](panel, a)
 

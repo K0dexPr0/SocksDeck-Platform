@@ -81,6 +81,18 @@ ensure_firewall_port() {
   fi
 }
 
+# ── 1b. Blindaje HAProxy en Debian/Ubuntu (evita el 404 de performance/ubuntu) ─
+# El instalador de Hiddify hardcodea el repo "performance/ubuntu" incluso en
+# Debian trixie, donde da 404 y falta haproxy-awslc. Preinstalamos el paquete
+# correcto ANTES de lanzar el instalador: si haproxy-awslc >= 3.4.7 ya existe,
+# el paso de HAProxy del instalador omite por completo el repo roto.
+export NO_UI=true   # fuerza el modo sin dialogos whiptail del instalador
+if [ -f "$REPO_DIR/scripts/fixes/fix-haproxy-debian.sh" ]; then
+  step "1b/9 Preparando HAProxy (repo correcto para este SO)"
+  bash "$REPO_DIR/scripts/fixes/fix-haproxy-debian.sh" --preinstall \
+    || warn "No se pudo preinstalar haproxy-awslc; el instalador continuara y se repara luego."
+fi
+
 # ── 2. Motor Hiddify ─────────────────────────────────────────────────────────
 step "2/9 Motor Hiddify / SocksDeck Panel"
 if [ -f "$CURRENT_JSON" ]; then
@@ -120,6 +132,16 @@ else
   exit 1
 fi
 
+# ── 3b. Reparacion HAProxy (caja ya instalada / primer intento fallido) ───────
+# Instala el paquete correcto, valida haproxy.cfg y levanta hiddify-haproxy.
+# Es idempotente y no aborta el resto aunque HAProxy no quede (el panel tiene
+# puerto directo 9000 y el SOCKS es Xray independiente).
+if [ -f "$REPO_DIR/scripts/fixes/fix-haproxy-debian.sh" ]; then
+  step "3b/9 Verificando/reparando HAProxy del panel"
+  bash "$REPO_DIR/scripts/fixes/fix-haproxy-debian.sh" \
+    || warn "HAProxy no quedo activo aun; el panel puede responder por el puerto directo 9000."
+fi
+
 # Python del venv de Hiddify (o el del sistema)
 PY=""
 for cand in "$HIDDIFY_DIR/.venv313/bin/python" "$HIDDIFY_DIR/.venv/bin/python" "$(command -v python3)"; do
@@ -131,19 +153,47 @@ PANEL_PY="$HIDDIFY_DIR/scripts/common/socks_panel.py"
 [ -f "$PANEL_PY" ] || PANEL_PY="$REPO_DIR/scripts/common/socks_panel.py"
 [ -f "$PANEL_PY" ] || { err "Falta socks_panel.py"; exit 1; }
 
-# ── 4. Esperar API + crear proxy KodexDev ────────────────────────────────────
+# ── 4. Esperar API (autoconf: prueba 9000 directo, HAProxy y origen publico) ──
 step "4/9 Esperando a la API del panel y creando el proxy SOCKS"
+wait_panel_api() {
+  local tries="$1" i
+  for i in $(seq 1 "$tries"); do
+    if "$PY" "$PANEL_PY" autoconf --write >/tmp/sd-autoconf.log 2>&1; then
+      return 0
+    fi
+    if [ $((i % 5)) -eq 0 ]; then
+      info "  ...esperando API del panel (intento $i/$tries)"
+      tail -n 2 /tmp/sd-autoconf.log 2>/dev/null | sed 's/^/      /'
+    else
+      printf '.' >&2
+    fi
+    sleep 6
+  done
+  echo >&2
+  return 1
+}
+
 HEALTH_OK=0
-for i in $(seq 1 45); do
-  if "$PY" "$PANEL_PY" health >/tmp/sd-health.log 2>&1; then HEALTH_OK=1; break; fi
-  sleep 6
-done
-if [ "$HEALTH_OK" -ne 1 ]; then
-  warn "La API del panel no respondio a tiempo. Ultimo error:"
-  sed 's/^/    /' /tmp/sd-health.log 2>/dev/null | tail -n 8
-  warn "Continuo; la creacion del proxy se reintentara y puedes repetir este script."
+if wait_panel_api 30; then
+  HEALTH_OK=1
+  echo
+  ok "API del panel operativa; acceso guardado en $HIDDIFY_DIR/socks_panel.conf"
+  "$PY" "$PANEL_PY" health 2>&1 | sed 's/^/    /' || true
 else
-  ok "API del panel operativa."
+  echo
+  warn "La API no respondio en el primer intento. Aplico remediacion (HAProxy + panel)..."
+  bash "$REPO_DIR/scripts/fixes/fix-haproxy-debian.sh" || true
+  systemctl restart hiddify-panel 2>/dev/null || true
+  sleep 10
+  if wait_panel_api 25; then
+    HEALTH_OK=1
+    ok "API del panel operativa tras la remediacion."
+    "$PY" "$PANEL_PY" health 2>&1 | sed 's/^/    /' || true
+  else
+    err "La API del panel no responde. Continuo con el apply (puede repararlo);"
+    err "si el proxy no se crea, revisa: journalctl -u hiddify-panel -u hiddify-haproxy -n 80"
+    sed 's/^/    /' /tmp/sd-autoconf.log 2>/dev/null | tail -n 6
+  fi
 fi
 
 PROXY_OK=0
@@ -208,6 +258,13 @@ if [ "${#HIDDIFY_CMD[@]}" -gt 0 ]; then
   fi
 else
   warn "No se encontro el CLI hiddify; reiniciando servicios basicos."
+fi
+
+# El apply regenera y reinicia HAProxy; si el paquete faltaba o el servicio
+# falla, ejecutamos el reparador una vez mas (deja panel UI y suscripcion vivos).
+if ! systemctl is-active --quiet hiddify-haproxy 2>/dev/null; then
+  warn "hiddify-haproxy inactivo tras el apply; ejecutando reparador HAProxy..."
+  bash "$REPO_DIR/scripts/fixes/fix-haproxy-debian.sh" || true
 fi
 
 # ── 7. Listener + prueba SOCKS real ──────────────────────────────────────────
