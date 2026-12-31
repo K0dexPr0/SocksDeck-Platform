@@ -586,12 +586,23 @@ act_kodex_install() {
   fi
 }
 
+# Visor de enlaces a pantalla completa en la terminal real (sin whiptail ni
+# fold: cada enlace queda en una sola linea copiable; el cliente movil puede
+# copiar con pulsacion larga). El comando Python envia ademas OSC52 al portapapeles.
+show_proxy_links() {
+  local id="$1"
+  clear 2>/dev/null || printf '\e[2J\e[H'
+  "$PY" -u "$PANEL_PY" kodex-links --id "$id" 2>&1
+  printf '\n  %s[ Enter ]%s para volver al menu...\n' "$A_GR" "$A_RST"
+  local _lk; read -r _lk 2>/dev/null || true
+}
+
 # Muestra el QR y el enlace en la terminal real (fuera de whiptail, sin wrap).
 show_proxy_qr() {
-  local id="$1" qf
+  local id="$1" variant="${2:-b64}" qf
   qf="$(mktemp)"
   clear 2>/dev/null || printf '\e[2J\e[H'
-  "$PY" -u "$PANEL_PY" kodex-qr --id "$id" >"$qf" 2>&1
+  "$PY" -u "$PANEL_PY" kodex-qr --id "$id" --variant "$variant" >"$qf" 2>&1
   cat "$qf"
   printf '\n  %s[ Enter ]%s para volver al menu...\n' "$A_GR" "$A_RST"
   local _qk; read -r _qk 2>/dev/null || true
@@ -641,18 +652,22 @@ act_kodex_manage() {
     while true; do
       fit_dims 17 72
       choice=$(whiptail --backtitle "$BRAND_TOP" --title "Proxy #$id" \
-        --menu "¿Que quieres hacer con este proxy?" "$FIT_H" "$FIT_W" 6 \
-        "links"  "🔗  Ver enlaces y datos manuales" \
-        "qr"     "▦   Mostrar codigo QR" \
+        --menu "¿Que quieres hacer con este proxy?" "$FIT_H" "$FIT_W" 7 \
+        "links"  "🔗  Enlaces, copiar y datos manuales" \
+        "qr"     "▦   QR para importar (socks://)" \
+        "qr5"    "▦   QR formato SOCKS5 crudo" \
         "del"    "🗑   Eliminar proxy" \
         "back"   "↩   Volver a la lista" \
         3>&1 1>&2 2>&3) || break
       case "$choice" in
         links)
-          run_box "Proxy #$id · enlaces y datos" 24 78 kodex-detail --id "$id"
+          show_proxy_links "$id"
           ;;
         qr)
-          show_proxy_qr "$id"
+          show_proxy_qr "$id" b64
+          ;;
+        qr5)
+          show_proxy_qr "$id" raw5
           ;;
         del)
           if confirm "¿Eliminar el proxy SOCKS #$id del Panel?\n\nEsto no borra usuarios del panel, solo el proxy." 11 66; then

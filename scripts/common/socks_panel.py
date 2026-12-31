@@ -586,12 +586,67 @@ def _json_unescape(s: str) -> str:
         return s.replace('\\"', '"').replace("\\\\", "\\")
 
 
-def _socks_link(host: str, port: int, user: str, pw: str, name: str) -> str:
+def _q(s: str) -> str:
     from urllib.parse import quote
-    ui = quote(user or "", safe="")
-    pi = quote(pw or "", safe="")
-    nm = quote(name or f"socks-{port}", safe="")
-    return f"socks5://{ui}:{pi}@{host}:{port}#{nm}"
+    return quote(str(s or ""), safe="")
+
+
+def _link_variants(host: str, port: int, user: str, pw: str, name: str) -> dict:
+    """Todas las formas utiles de un proxy SOCKS.
+
+    - raw5/raw : esquemas crudos con user:pass (apps que los aceptan).
+    - b64      : formato share estandar socks://BASE64(user:pass)@host:port
+                 (v2rayN / Hiddify / la mayoria de apps de importacion).
+    - *_name   : variantes con fragmento #nombre (opcional).
+    """
+    import base64 as _b64
+    ui, pi = _q(user), _q(pw)
+    nm = _q(name or f"socks-{port}")
+    cred_b64 = _b64.b64encode(f"{user}:{pw}".encode()).decode().strip()
+    raw5 = f"socks5://{ui}:{pi}@{host}:{port}"
+    raw = f"socks://{ui}:{pi}@{host}:{port}"
+    b64 = f"socks://{cred_b64}@{host}:{port}"
+    return {
+        "raw5": raw5,
+        "raw": raw,
+        "b64": b64,
+        "raw5_name": f"{raw5}#{nm}",
+        "b64_name": f"{b64}#{nm}",
+    }
+
+
+def _socks_link(host: str, port: int, user: str, pw: str, name: str) -> str:
+    # Compatibilidad: enlace crudo socks5 con nombre.
+    return _link_variants(host, port, user, pw, name)["raw5_name"]
+
+
+def _osc52_copy(text: str) -> None:
+    """Copia al portapapeles del terminal remoto->local (OSC 52).
+
+    Lo soportan muchos clientes SSH (incluidos varios moviles). Si el cliente
+    no lo implementa, la secuencia se ignora y el usuario puede copiar a mano.
+    """
+    import base64 as _b64
+    try:
+        payload = _b64.b64encode(text.encode("utf-8")).decode("ascii")
+        sys.stdout.write(f"\x1b]52;c;{payload}\x07")
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def _save_links_file(pid, blocks: list[str]) -> str:
+    try:
+        d = Path("/root/socks_links")
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"proxy-{pid}.txt"
+        f.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
+        latest = Path("/root/socks_links.txt")
+        with latest.open("a", encoding="utf-8") as fh:
+            fh.write("\n\n".join(blocks) + "\n")
+        return str(f)
+    except Exception:
+        return ""
 
 
 def _socks_rows(p: "Panel") -> list[dict]:
@@ -625,65 +680,127 @@ def _find_row(rows: list[dict], pid: int) -> dict | None:
     return next((r for r in rows if int(r["id"]) == pid), None)
 
 
-def cmd_kodex_detail(p: "Panel", a) -> int:
+def _proxy_or_error(p: "Panel", pid: int):
     rows = _socks_rows(p)
-    r = _find_row(rows, int(a.id))
+    r = _find_row(rows, pid)
     if not r:
-        print(f"Proxy {a.id} no encontrado (o no es SOCKS).", file=sys.stderr)
+        print(f"Proxy {pid} no encontrado (o no es SOCKS).", file=sys.stderr)
+        return None
+    return r
+
+
+def cmd_kodex_links(p: "Panel", a) -> int:
+    """Pantalla de copia movil: enlaces de UNA linea, config manual y OSC52."""
+    r = _proxy_or_error(p, int(a.id))
+    if r is None:
         return 2
-    print("=" * 66)
-    print(f" PROXY SOCKS5 · {r['name']}")
-    print("=" * 66)
-    print(f"ID: {r['id']}    Estado: {'activo' if r['enable'] else 'desactivado'}")
-    print(f"Servidor/Host: {r['host']}")
-    print(f"Puerto: {r['port']}    Protocolo: SOCKS5    UDP: si")
     if not r["accounts"]:
         print("(la plantilla no expone usuario/clave; revisa el Proxy en el panel)")
+        return 1
+
+    blocks: list[str] = []
+    first_canonical = ""
+    print("=" * 64)
+    print(f" PROXY SOCKS · {r['name']}  (ID {r['id']})")
+    print("=" * 64)
+    print(f" Host/Servidor : {r['host']}")
+    print(f" Puerto        : {r['port']}   UDP: si")
     for i, (u, pw) in enumerate(r["accounts"], 1):
-        link = _socks_link(r["host"], r["port"], u, pw, r["name"])
+        v = _link_variants(r["host"], r["port"], u, pw, r["name"])
+        if i == 1:
+            first_canonical = v["b64"]
+        block = (
+            f"Cuenta {i}\n"
+            f"Usuario    : {u}\n"
+            f"Contrasena : {pw}\n"
+            f"[1] Importar apps (socks:// Base64, RECOMENDADO):\n{v['b64']}\n"
+            f"[2] SOCKS5 crudo:\n{v['raw5']}\n"
+            f"[3] SOCKS crudo:\n{v['raw']}\n"
+            f"[4] Con nombre (solo si la app lo pide):\n{v['b64_name']}"
+        )
+        blocks.append(block)
         print()
-        print(f"--- Cuenta {i} ---")
-        print(f"Usuario    : {u}")
-        print(f"Contrasena : {pw}")
-        print("Enlace SOCKS5 (copialo / importalo):")
-        print(f"  {link}")
+        print(f"--- Cuenta {i} · {u} ---")
+        print("Usuario    :", u)
+        print("Contrasena :", pw)
+        print()
+        print("[1] RECOMENDADO para Hiddify/v2ray (socks:// + Base64):")
+        print(v["b64"])
+        print()
+        print("[2] SOCKS5 crudo (apps que aceptan user:pass):")
+        print(v["raw5"])
+        print()
+        print("[3] SOCKS crudo:")
+        print(v["raw"])
+        print()
+        print("[4] Con etiqueta #nombre:")
+        print(v["b64_name"])
+
     print()
-    print("CONFIGURACION MANUAL (apps SOCKS/SOCKS5)")
-    print("  Tipo de proxy : SOCKS5 (o SOCKS v5)")
-    print(f"  Servidor/Host : {r['host']}")
-    print(f"  Puerto        : {r['port']}")
-    if r["accounts"]:
-        u, pw = r["accounts"][0]
-        print(f"  Usuario       : {u}")
-        print(f"  Contrasena    : {pw}")
-    print("  UDP / DNS remoto: activalo si la app lo permite.")
+    print("-" * 64)
+    print(" CONFIGURACION MANUAL (formulario Manual de la app)")
+    print("   Tipo/Protocolo : SOCKS5 (o SOCKS v5)")
+    print(f"   Servidor/Host  : {r['host']}")
+    print(f"   Puerto         : {r['port']}")
+    u0, pw0 = r["accounts"][0]
+    print(f"   Usuario        : {u0}")
+    print(f"   Contrasena     : {pw0}")
+    print("   UDP / DNS remoto: activalo si la app lo permite.")
+    print("-" * 64)
+    print(" En el movil: manten pulsada la linea del enlace para copiarla.")
+    print(" El enlace [1] tambien se envio al portapapeles (si el cliente SSH")
+    print(" lo permite); pegalo directo en Hiddify > + > Portapapeles.")
+
+    path = _save_links_file(r["id"], blocks)
+    if path:
+        print(f" Copia guardada en: {path}")
+
+    # Copia automatica del enlace canonico al portapapeles remoto->local.
+    if first_canonical and not getattr(a, "no_clip", False):
+        _osc52_copy(first_canonical)
     return 0
+
+
+def cmd_kodex_detail(p: "Panel", a) -> int:
+    # Reutiliza la pantalla de enlaces (informe completo y copiable).
+    return cmd_kodex_links(p, a)
 
 
 def cmd_kodex_qr(p: "Panel", a) -> int:
     import shutil
-    rows = _socks_rows(p)
-    r = _find_row(rows, int(a.id))
-    if not r or not r["accounts"]:
+    r = _proxy_or_error(p, int(a.id))
+    if r is None or not r["accounts"]:
         print("No hay cuentas/enlace QR para este proxy.", file=sys.stderr)
         return 2
     idx = max(0, int(getattr(a, "account", 1) or 1) - 1)
     idx = min(idx, len(r["accounts"]) - 1)
     u, pw = r["accounts"][idx]
-    link = _socks_link(r["host"], r["port"], u, pw, r["name"])
+    v = _link_variants(r["host"], r["port"], u, pw, r["name"])
+    variant = getattr(a, "variant", "b64") or "b64"
+    link = {"b64": v["b64"], "raw5": v["raw5"], "raw": v["raw"],
+            "named": v["b64_name"]}.get(variant, v["b64"])
+    label = {"b64": "socks:// Base64 (recomendado)", "raw5": "socks5:// crudo",
+             "raw": "socks:// crudo", "named": "con nombre"}.get(variant, variant)
+    print(f"QR · {r['name']} · Cuenta {idx + 1} · formato: {label}")
     print(link)
     print()
     if shutil.which("qrencode"):
         import subprocess
         try:
-            out = subprocess.run(["qrencode", "-t", "UTF8", "-m", "1", link],
+            # -m 2 margen minimo; UTF8 = un caracter por modulo (compacto).
+            out = subprocess.run(["qrencode", "-t", "UTF8", "-m", "2", link],
                                  capture_output=True, text=True, timeout=20)
-            print(out.stdout or out.stderr)
+            qr = out.stdout or out.stderr
+            # No envolver ni recortar el QR.
+            print(qr)
         except Exception as e:  # noqa: BLE001
             print(f"(no se pudo generar QR: {e})")
             print("Instala qrencode:  apt-get install -y qrencode")
     else:
         print("(qrencode no instalado; instala con: apt-get install -y qrencode)")
+    print()
+    print("Si la app no lee el QR, usa la opcion 'Enlaces y datos' y copia [1],")
+    print("o el formulario Manual con host/puerto/usuario/clave.")
     return 0
 
 
@@ -1198,9 +1315,13 @@ def main() -> int:
     sub.add_parser("kodex-menu")
     kdet = sub.add_parser("kodex-detail")
     kdet.add_argument("--id", type=int, required=True)
+    kl = sub.add_parser("kodex-links")
+    kl.add_argument("--id", type=int, required=True)
+    kl.add_argument("--no-clip", action="store_true")
     kqr = sub.add_parser("kodex-qr")
     kqr.add_argument("--id", type=int, required=True)
     kqr.add_argument("--account", type=int, default=1)
+    kqr.add_argument("--variant", choices=["b64", "raw5", "raw", "named"], default="b64")
     kd = sub.add_parser("kodex-delete")
     kd.add_argument("--id", type=int, required=True)
     kd.add_argument("--yes", action="store_true")
@@ -1252,8 +1373,8 @@ def main() -> int:
         "pick": cmd_pick, "export": cmd_export,
         "kodex-install": cmd_kodex_install, "kodex-list": cmd_kodex_list,
         "kodex-delete": cmd_kodex_delete, "kodex-menu": cmd_kodex_menu,
-        "kodex-detail": cmd_kodex_detail, "kodex-qr": cmd_kodex_qr,
-        "domain-detail": cmd_domain_detail,
+        "kodex-detail": cmd_kodex_detail, "kodex-links": cmd_kodex_links,
+        "kodex-qr": cmd_kodex_qr, "domain-detail": cmd_domain_detail,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
         "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
         "vis-auto": cmd_vis_auto, "autoconf": cmd_autoconf,
