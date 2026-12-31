@@ -186,22 +186,29 @@ def cmd_health(p: Panel, _a) -> int:
 def cmd_list(p: Panel, a) -> int:
     _, users = p.call("GET", "/user/")
     users = users or []
-    if a.json:
+    if getattr(a, "json", False):
         print(json.dumps(users, ensure_ascii=False, indent=2))
         return 0
-    print(f"{'NOMBRE':<18}{'UUID':<10}{'ESTADO':<10}{'DIAS':>6}  {'USO_GB':>9}/{'LIM_GB':>9}  ONLINE")
-    print("-" * 92)
+    print("=" * 60)
+    print(" USUARIOS · TRAFICO · CADUCIDAD")
+    print("=" * 60)
     for u in users:
         dl = days_left(u)
         if not u.get("enable", True) or (dl is not None and dl < 0):
-            state = "EXPIRADO" if (dl is not None and dl < 0) else "DESHABIL."
+            state = "EXPIRADO" if (dl is not None and dl < 0) else "DESHABILITADO"
         else:
             state = "ACTIVO"
-        dl_s = "∞" if dl is None else str(dl)
-        print(f"{str(u.get('name'))[:18]:<18}{short(u.get('uuid')):<10}{state:<10}{dl_s:>6}  "
-              f"{fmt_gb(u.get('current_usage_GB')):>9}/{fmt_gb(u.get('usage_limit_GB')):>9}  "
-              f"{str(u.get('last_online') or '-')[:19]}")
-    print("-" * 92)
+        exp = user_expiry(u)
+        print()
+        print(f"* {u.get('name')}   [{state}]")
+        print(f"    UUID   : {u.get('uuid')}")
+        print(f"    Dias   : {('∞' if dl is None else dl)}   "
+              f"Expira: {exp.isoformat() if exp else '-'}")
+        print(f"    Consumo: {fmt_gb(u.get('current_usage_GB'))} / "
+              f"{fmt_gb(u.get('usage_limit_GB'))} GB")
+        print(f"    Online : {str(u.get('last_online') or '-')[:19]}")
+    print()
+    print("-" * 60)
     print(f"Total: {len(users)}")
     return 0
 
@@ -518,6 +525,196 @@ def cmd_kodex_delete(p: "Panel", a) -> int:
         return 2
     p.call("DELETE", f"/custom-proxies/{a.id}/")
     print(f"KODEX_ELIMINADO id={a.id}")
+    return 0
+
+
+# ── Datos de conexion de proxies SOCKS (enlaces, QR, config manual) ───────────
+def _proxy_endpoint(x: dict, pub_ip: str) -> tuple[str, int | None]:
+    sc = x.get("server_config") or {}
+    port = None
+    ports = sc.get("inbound_tcp_ports") or []
+    if ports:
+        try:
+            port = int(ports[0])
+        except Exception:
+            port = None
+    tpl = sc.get("inbound_template") or ""
+    if port is None:
+        m = re.search(r'"port"\s*:\s*(\d+)', tpl)
+        if m:
+            port = int(m.group(1))
+    # Proxy en modo IP directo: el host es el servidor.
+    host = pub_ip
+    return host, port
+
+
+def _proxy_accounts(x: dict) -> list[tuple[str, str]]:
+    """Extrae pares (user, pass) del inbound_template (o de settings)."""
+    sc = x.get("server_config") or {}
+    tpl = sc.get("inbound_template") or ""
+    accounts: list[tuple[str, str]] = []
+    for m in re.finditer(
+        r'\{\s*"user"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"pass"\s*:\s*"((?:[^"\\]|\\.)*)"',
+        tpl,
+    ):
+        accounts.append((_json_unescape(m.group(1)), _json_unescape(m.group(2))))
+    if not accounts:
+        # Algunas plantillas usan username/password o settings.accounts.
+        for m in re.finditer(
+            r'"(?:username|user)"\s*:\s*"((?:[^"\\]|\\.)*)"[^}]*?"(?:password|pass)"\s*:\s*"((?:[^"\\]|\\.)*)"',
+            tpl,
+        ):
+            accounts.append((_json_unescape(m.group(1)), _json_unescape(m.group(2))))
+    if not accounts:
+        settings = sc.get("settings") or {}
+        for a in settings.get("accounts") or []:
+            if isinstance(a, dict):
+                accounts.append((str(a.get("user") or a.get("username") or ""),
+                                 str(a.get("pass") or a.get("password") or "")))
+    # Quitar duplicados preservando orden.
+    seen = set(); uniq = []
+    for u, pw in accounts:
+        if (u, pw) not in seen and u:
+            seen.add((u, pw)); uniq.append((u, pw))
+    return uniq
+
+
+def _json_unescape(s: str) -> str:
+    try:
+        return json.loads(f'"{s}"')
+    except Exception:
+        return s.replace('\\"', '"').replace("\\\\", "\\")
+
+
+def _socks_link(host: str, port: int, user: str, pw: str, name: str) -> str:
+    from urllib.parse import quote
+    ui = quote(user or "", safe="")
+    pi = quote(pw or "", safe="")
+    nm = quote(name or f"socks-{port}", safe="")
+    return f"socks5://{ui}:{pi}@{host}:{port}#{nm}"
+
+
+def _socks_rows(p: "Panel") -> list[dict]:
+    pub = _public_ip()
+    rows = []
+    for x in _custom_proxies(p):
+        if str(x.get("proto", "")).lower() != "socks":
+            continue
+        host, port = _proxy_endpoint(x, pub)
+        accs = _proxy_accounts(x)
+        rows.append({"id": x.get("id"), "name": x.get("name") or f"socks-{port}",
+                     "host": host, "port": port, "accounts": accs,
+                     "enable": x.get("enable")})
+    return rows
+
+
+def cmd_kodex_menu(p: "Panel", _a) -> int:
+    """TSV: id<TAB>name<TAB>host<TAB>port<TAB>ncuentas<TAB>user (para whiptail)."""
+    rows = _socks_rows(p)
+    if not rows:
+        print("")
+        return 0
+    for r in rows:
+        user = r["accounts"][0][0] if r["accounts"] else ""
+        print(f"{r['id']}\t{str(r['name'])[:24]}\t{r['host']}\t{r['port']}\t"
+              f"{len(r['accounts'])}\t{user}")
+    return 0
+
+
+def _find_row(rows: list[dict], pid: int) -> dict | None:
+    return next((r for r in rows if int(r["id"]) == pid), None)
+
+
+def cmd_kodex_detail(p: "Panel", a) -> int:
+    rows = _socks_rows(p)
+    r = _find_row(rows, int(a.id))
+    if not r:
+        print(f"Proxy {a.id} no encontrado (o no es SOCKS).", file=sys.stderr)
+        return 2
+    print("=" * 66)
+    print(f" PROXY SOCKS5 · {r['name']}")
+    print("=" * 66)
+    print(f"ID: {r['id']}    Estado: {'activo' if r['enable'] else 'desactivado'}")
+    print(f"Servidor/Host: {r['host']}")
+    print(f"Puerto: {r['port']}    Protocolo: SOCKS5    UDP: si")
+    if not r["accounts"]:
+        print("(la plantilla no expone usuario/clave; revisa el Proxy en el panel)")
+    for i, (u, pw) in enumerate(r["accounts"], 1):
+        link = _socks_link(r["host"], r["port"], u, pw, r["name"])
+        print()
+        print(f"--- Cuenta {i} ---")
+        print(f"Usuario    : {u}")
+        print(f"Contrasena : {pw}")
+        print("Enlace SOCKS5 (copialo / importalo):")
+        print(f"  {link}")
+    print()
+    print("CONFIGURACION MANUAL (apps SOCKS/SOCKS5)")
+    print("  Tipo de proxy : SOCKS5 (o SOCKS v5)")
+    print(f"  Servidor/Host : {r['host']}")
+    print(f"  Puerto        : {r['port']}")
+    if r["accounts"]:
+        u, pw = r["accounts"][0]
+        print(f"  Usuario       : {u}")
+        print(f"  Contrasena    : {pw}")
+    print("  UDP / DNS remoto: activalo si la app lo permite.")
+    return 0
+
+
+def cmd_kodex_qr(p: "Panel", a) -> int:
+    import shutil
+    rows = _socks_rows(p)
+    r = _find_row(rows, int(a.id))
+    if not r or not r["accounts"]:
+        print("No hay cuentas/enlace QR para este proxy.", file=sys.stderr)
+        return 2
+    idx = max(0, int(getattr(a, "account", 1) or 1) - 1)
+    idx = min(idx, len(r["accounts"]) - 1)
+    u, pw = r["accounts"][idx]
+    link = _socks_link(r["host"], r["port"], u, pw, r["name"])
+    print(link)
+    print()
+    if shutil.which("qrencode"):
+        import subprocess
+        try:
+            out = subprocess.run(["qrencode", "-t", "UTF8", "-m", "1", link],
+                                 capture_output=True, text=True, timeout=20)
+            print(out.stdout or out.stderr)
+        except Exception as e:  # noqa: BLE001
+            print(f"(no se pudo generar QR: {e})")
+            print("Instala qrencode:  apt-get install -y qrencode")
+    else:
+        print("(qrencode no instalado; instala con: apt-get install -y qrencode)")
+    return 0
+
+
+def cmd_domain_detail(p: "Panel", a) -> int:
+    doms = _all_domains(p)
+    d = next((x for x in doms if int(x.get("id") or -1) == int(a.id)), None)
+    if not d:
+        print(f"Dominio {a.id} no encontrado.", file=sys.stderr)
+        return 2
+    t = d.get("tls") or {}
+    needs = bool(t.get("needs_valid"))
+    ips, here, _src = _domain_dns(p, d)
+    print("=" * 66)
+    print(f" DOMINIO #{d.get('id')} · {d.get('domain')}")
+    print("=" * 66)
+    print(f"Tipo : {d.get('mode')}/{d.get('fake_mode')}"
+          + ("  (senuelo REALITY/decoy)" if not needs else ""))
+    ip_s = ", ".join(ips[:6]) if ips else "sin resolucion"
+    if here is True:
+        print(f"DNS  : OK  {ip_s}  (este servidor)")
+    elif here is False:
+        print(f"DNS  : NO  {ip_s}  (no apunta al VPS)")
+    else:
+        print(f"DNS  : ?   {ip_s}")
+    print(f"TLS  : {t.get('status') or '-'}")
+    print(f"Emisor: {t.get('issuer') or t.get('ca') or '-'}")
+    print(f"Emitido: {str(t.get('issued_at') or '-')[:19]}")
+    print(f"Vence : {str(t.get('expires_at') or '-')[:10]}")
+    print(f"Auto  : {'si' if t.get('auto_renew') else 'no'}   Job: {_job_state(t) or '-'}")
+    if t.get("error"):
+        _print_wrapped("Error:", t["error"], width=64)
     return 0
 
 
@@ -998,9 +1195,17 @@ def main() -> int:
     ki.add_argument("--password", default="KodexDevProxy123")
     ki.add_argument("--name", default="")
     sub.add_parser("kodex-list")
+    sub.add_parser("kodex-menu")
+    kdet = sub.add_parser("kodex-detail")
+    kdet.add_argument("--id", type=int, required=True)
+    kqr = sub.add_parser("kodex-qr")
+    kqr.add_argument("--id", type=int, required=True)
+    kqr.add_argument("--account", type=int, default=1)
     kd = sub.add_parser("kodex-delete")
     kd.add_argument("--id", type=int, required=True)
     kd.add_argument("--yes", action="store_true")
+    dd = sub.add_parser("domain-detail")
+    dd.add_argument("--id", type=int, required=True)
 
     vd = sub.add_parser("vis-domains"); vd.add_argument("--tsv", action="store_true")
     vp = sub.add_parser("vis-proxies"); vp.add_argument("--all", action="store_true")
@@ -1046,7 +1251,9 @@ def main() -> int:
         "socks-endpoint": cmd_socks_endpoint, "socks-enable": cmd_socks_enable,
         "pick": cmd_pick, "export": cmd_export,
         "kodex-install": cmd_kodex_install, "kodex-list": cmd_kodex_list,
-        "kodex-delete": cmd_kodex_delete,
+        "kodex-delete": cmd_kodex_delete, "kodex-menu": cmd_kodex_menu,
+        "kodex-detail": cmd_kodex_detail, "kodex-qr": cmd_kodex_qr,
+        "domain-detail": cmd_domain_detail,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
         "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
         "vis-auto": cmd_vis_auto, "autoconf": cmd_autoconf,

@@ -12,6 +12,14 @@
 # =============================================================================
 set -u
 
+# Clientes SSH moviles (NeoServer/Termius/JuiceSSH) a veces declaran TERM
+# dumb/vt100 y Newt entra en modo mono (gris). Forzamos un terminfo a color
+# disponible en Debian/Ubuntu.
+case "${TERM:-}" in
+  ""|dumb|unknown|vt100|vt220|ansi) export TERM=xterm-256color ;;
+esac
+export COLORTERM="${COLORTERM:-truecolor}"
+
 HIDDIFY_DIR="${HIDDIFY_DIR:-/opt/hiddify-manager}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 SOCKSDECK_RAW="https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main"
@@ -108,10 +116,11 @@ term_dims() { # imprime "cols lines"
 
 # Ajusta alto/ancho solicitados a la terminal (deja margen para bordes).
 fit_dims() { # $1=alto deseado $2=ancho deseado -> FIT_H FIT_W
-  local rh="$1" rw="$2" tc tl
+  local rh="$1" rw="$2" tc tl maxw maxh
   read -r tc tl <<< "$(term_dims)"
-  FIT_W=$(( rw < tc - 1 ? rw : tc - 1 )); [ "$FIT_W" -lt 46 ] && FIT_W=46
-  FIT_H=$(( rh < tl - 1 ? rh : tl - 1 )); [ "$FIT_H" -lt 10 ] && FIT_H=10
+  maxw=$(( tc > 4 ? tc - 1 : tc )); maxh=$(( tl > 3 ? tl - 1 : tl ))
+  FIT_W=$(( rw < maxw ? rw : maxw )); [ "$FIT_W" -lt 24 ] && FIT_W=$(( maxw > 24 ? 24 : maxw ))
+  FIT_H=$(( rh < maxh ? rh : maxh )); [ "$FIT_H" -lt 8 ] && FIT_H=$(( maxh > 8 ? 8 : maxh ))
 }
 
 # Envuelve un archivo de texto al ancho interior de una caja para que NUNCA
@@ -577,29 +586,87 @@ act_kodex_install() {
   fi
 }
 
+# Muestra el QR y el enlace en la terminal real (fuera de whiptail, sin wrap).
+show_proxy_qr() {
+  local id="$1" qf
+  qf="$(mktemp)"
+  clear 2>/dev/null || printf '\e[2J\e[H'
+  "$PY" -u "$PANEL_PY" kodex-qr --id "$id" >"$qf" 2>&1
+  cat "$qf"
+  printf '\n  %s[ Enter ]%s para volver al menu...\n' "$A_GR" "$A_RST"
+  local _qk; read -r _qk 2>/dev/null || true
+  rm -f "$qf"
+}
+
 act_kodex_manage() {
-  local tmp choice id
-  tmp=$(mktemp)
-  "$PY" "$PANEL_PY" kodex-list >"$tmp" 2>&1
-  if ! grep -q "^[0-9]" "$tmp"; then
-    whiptail --title "Proxies KodexDev" --textbox "$tmp" 12 78
-    rm -f "$tmp"; return
+  local tmp id choice
+  tmp="$(mktemp)"
+  "$PY" "$PANEL_PY" kodex-menu >"$tmp" 2>/dev/null
+  if ! grep -q $'^[0-9]' "$tmp"; then
+    # Puede ser un error de API o que no existan: mostrar lista/diagnostico.
+    "$PY" "$PANEL_PY" kodex-list >"$tmp" 2>&1
+    fit_dims 16 72
+    whiptail --backtitle "$BRAND_TOP" --title "Proxies KodexDev" \
+      --textbox "$tmp" "$FIT_H" "$FIT_W"
+    rm -f "$tmp"
+    return
   fi
-  # Menu simple: listar o eliminar por id
-  if whiptail --title "Proxies SOCKS del Panel" --menu "$(cat "$tmp")" 20 84 8 \
-      "list" "Ver lista" "del" "Eliminar por ID" 3>&1 1>&2 2>&3 >/tmp/kodex-choice; then
-    choice=$(cat /tmp/kodex-choice)
-    if [ "$choice" = "list" ]; then
-      whiptail --title "Proxies SOCKS" --textbox "$tmp" 20 84
-    elif [ "$choice" = "del" ]; then
-      id=$(whiptail --inputbox "ID del proxy a eliminar (columna ID):" 9 60 3>&1 1>&2 2>&3) || { rm -f "$tmp" /tmp/kodex-choice; return; }
-      if [[ "$id" =~ ^[0-9]+$ ]] && confirm "¿Eliminar el proxy ID $id del Panel?"; then
-        local out; out=$("$PY" "$PANEL_PY" kodex-delete --id "$id" --yes 2>&1)
-        whiptail --msgbox "$out" 10 70
-      fi
-    fi
-  fi
-  rm -f "$tmp" /tmp/kodex-choice
+
+  while true; do
+    local items=() kid kname khost kport nacc kuser label
+    while IFS=$'\t' read -r kid kname khost kport nacc kuser; do
+      [ -z "$kid" ] && continue
+      label="🧦 ${kname:0:20} · ${khost}:${kport} · 👤${kuser}"
+      items+=("$kid" "$label")
+    done < "$tmp"
+    items+=("__refresh" "🔄  Actualizar lista")
+    items+=("__back" "↩   Volver al menu principal")
+
+    fit_dims 22 86
+    local lh=$((FIT_H - 8)); [ "$lh" -gt 15 ] && lh=15; [ "$lh" -lt 7 ] && lh=7
+    id=$(whiptail --backtitle "$BRAND_TOP" --title "Proxies SOCKS KodexDev" \
+      --menu "Selecciona un proxy SOCKS5:" "$FIT_H" "$FIT_W" "$lh" \
+      "${items[@]}" 3>&1 1>&2 2>&3) || break
+
+    case "$id" in
+      __back|"") break ;;
+      __refresh)
+        "$PY" "$PANEL_PY" kodex-menu >"$tmp" 2>/dev/null
+        continue
+        ;;
+    esac
+    [[ "$id" =~ ^[0-9]+$ ]] || continue
+
+    # Menu de acciones del proxy elegido.
+    while true; do
+      fit_dims 17 72
+      choice=$(whiptail --backtitle "$BRAND_TOP" --title "Proxy #$id" \
+        --menu "¿Que quieres hacer con este proxy?" "$FIT_H" "$FIT_W" 6 \
+        "links"  "🔗  Ver enlaces y datos manuales" \
+        "qr"     "▦   Mostrar codigo QR" \
+        "del"    "🗑   Eliminar proxy" \
+        "back"   "↩   Volver a la lista" \
+        3>&1 1>&2 2>&3) || break
+      case "$choice" in
+        links)
+          run_box "Proxy #$id · enlaces y datos" 24 78 kodex-detail --id "$id"
+          ;;
+        qr)
+          show_proxy_qr "$id"
+          ;;
+        del)
+          if confirm "¿Eliminar el proxy SOCKS #$id del Panel?\n\nEsto no borra usuarios del panel, solo el proxy." 11 66; then
+            run_progress_box "Eliminar proxy #$id" "Eliminando..." \
+              "$PY" "$PANEL_PY" kodex-delete --id "$id" --yes
+            "$PY" "$PANEL_PY" kodex-menu >"$tmp" 2>/dev/null
+            break
+          fi
+          ;;
+        back|"") break ;;
+      esac
+    done
+  done
+  rm -f "$tmp"
 }
 
 # ── Visibilidad de proxies en la suscripcion (por Dominio) ────────────────────
@@ -662,14 +729,58 @@ act_visibility() {
 }
 
 # ── Dominios y certificados TLS (verificar / emitir / reparar) ───────────────
-act_domains_check() { run_box "Verificar dominios y DNS" 24 100 domains-check; }
-act_certs_list()    { run_box "Certificados TLS" 24 100 certs-list; }
+act_domains_check() { run_box "Verificar dominios y DNS" 24 78 domains-check; }
+act_certs_list()    { run_box "Certificados TLS" 24 78 certs-list; }
+
+# Navegador: lista TODOS los dominios del panel (aunque sean muchos) y abre
+# detalle/envio de certificado. Evita el textbox largo que en movil ocultaba
+# entradas bajo el scroll.
+act_domains_browser() {
+  local tmp did label
+  tmp="$(mktemp)"
+  "$PY" "$PANEL_PY" vis-domains --tsv >"$tmp" 2>/dev/null
+  while true; do
+    local items=()
+    while IFS=$'\t' read -r did label; do
+      [ -z "$did" ] && continue
+      items+=("$did" "🌐 ${label:0:62}")
+    done < "$tmp"
+    if [ "${#items[@]}" -eq 0 ]; then
+      msg "No se pudieron listar dominios. Revisa la opcion 8 (estado/API)." 10 64
+      break
+    fi
+    items+=("__all"  "📋  Ver reporte completo (todos)")
+    items+=("__certs" "🔒  Ver certificados TLS")
+    items+=("__back" "↩   Volver")
+    fit_dims 23 84
+    local lh=$((FIT_H - 8)); [ "$lh" -gt 16 ] && lh=16; [ "$lh" -lt 7 ] && lh=7
+    local pick
+    pick=$(whiptail --backtitle "$BRAND_TOP" --title "Dominios del panel" \
+      --menu "Todos los dominios registrados:" \
+      "$FIT_H" "$FIT_W" "$lh" "${items[@]}" 3>&1 1>&2 2>&3) || break
+    case "$pick" in
+      __back|"") break ;;
+      __all)   act_domains_check ;;
+      __certs) act_certs_list ;;
+      *)
+        [[ "$pick" =~ ^[0-9]+$ ]] || continue
+        run_box "Dominio #$pick" 22 76 domain-detail --id "$pick"
+        if confirm "¿Emitir/renovar AHORA el certificado TLS de este dominio?\n\n(Let's Encrypt/ZeroSSL via HTTP-01; tarda ~1-2 min)" 11 68; then
+          run_progress_box "Certificado dominio #$pick" "ACME en curso" \
+            "$PY" -u "$PANEL_PY" cert-issue --domain "$pick" --wait --timeout 150
+          "$PY" "$PANEL_PY" vis-domains --tsv >"$tmp" 2>/dev/null
+        fi
+        ;;
+    esac
+  done
+  rm -f "$tmp"
+}
 
 act_cert_issue() {
   confirm "Solicitar/renovar AHORA los certificados reales (Let's Encrypt/ZeroSSL)\npara los dominios que apuntan a este servidor.\n\nEl proceso puede tardar 1-3 min por dominio y muestra una barra de progreso." 13 76 || return
   run_progress_box "Emitir certificados TLS" "ACME en curso (HTTP-01 por HAProxy)" \
     "$PY" -u "$PANEL_PY" cert-issue --domain all --wait --timeout 170
-  run_box "Estado de dominios tras la emision" 24 100 domains-check
+  run_box "Estado de dominios tras la emision" 24 78 domains-check
 }
 
 act_cert_repair() {
@@ -689,7 +800,7 @@ act_cert_repair() {
   fi
   run_progress_box "Emitir certificados" "ACME forzado para dominios del servidor" \
     "$PY" -u "$PANEL_PY" cert-issue --domain all --wait --timeout 170
-  run_box "Verificacion final de dominios" 24 100 domains-check
+  run_box "Verificacion final de dominios" 24 78 domains-check
 }
 
 # ── Splash ASCII KodexDev · Joel DLC ──────────────────────────────────────────
@@ -714,32 +825,39 @@ show_splash() {
   # Titulo de la ventana PuTTY/xterm
   printf '\033]0;%s\007' "$BRAND_TOP"
   command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
-  local rule; rule="$(printf '%*s' 70 '' | tr ' ' '=')"
+  local cols; read -r cols _ <<< "$(term_dims)"
+  local rw=$(( cols > 74 ? 70 : cols - 4 )); [ "$rw" -lt 30 ] && rw=30
+  local pad=$(( (cols - 50) / 2 )); [ "$pad" -lt 2 ] && pad=2
+  local sp; sp="$(printf '%*s' "$pad" '')"
+  local rule; rule="$(printf '%*s' "$rw" '' | tr ' ' '=')"
   printf '\n'
-  printf '  %s%s%s\n' "$A_OR" "$rule" "$A_RST"
-  while IFS= read -r l; do printf '  %s%s%s\n' "$A_BOLD$A_OR2" "$l" "$A_RST"; done < <(_splash_kodex)
+  printf '%s%s%s%s\n' "$sp" "$A_OR" "$rule" "$A_RST"
+  while IFS= read -r l; do printf '%s%s%s%s\n' "$sp" "$A_BOLD$A_OR2" "$l" "$A_RST"; done < <(_splash_kodex)
   printf '\n'
-  while IFS= read -r l; do printf '  %s%s%s\n' "$A_BOLD$A_CY" "$l" "$A_RST"; done < <(_splash_joel)
+  while IFS= read -r l; do printf '%s%s%s%s\n' "$sp" "$A_BOLD$A_CY" "$l" "$A_RST"; done < <(_splash_joel)
   printf '\n'
-  printf '  %s%s%s\n' "$A_OR" "$rule" "$A_RST"
-  printf '   %sSocksDeck Manager%s  ·  %sGestion nativa del Panel Hiddify%s\n' "$A_W" "$A_RST" "$A_GY" "$A_RST"
-  printf '   %sSOCKS5 · Usuarios · Trafico · Certificados TLS · Proxies%s\n' "$A_GY" "$A_RST"
-  printf '   %sKodexDev Proxy%s by %sJoel DLC%s\n' "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
-  printf '  %s%s%s\n\n' "$A_OR" "$rule" "$A_RST"
-  printf '   %s[ ENTER ]%s entrar al menu  %s(o espera 6 s)%s\n' "$A_GR" "$A_RST" "$A_GY" "$A_RST"
-  # Espera Enter o 6 segundos (no bloquea para siempre en ejecuciones automatizadas).
-  read -r -t 6 _splash_key 2>/dev/null || true
+  printf '%s%s%s%s\n' "$sp" "$A_OR" "$rule" "$A_RST"
+  printf '%s %sSocksDeck Manager%s · %sGestion nativa del Panel Hiddify%s\n' "$sp" "$A_W" "$A_RST" "$A_GY" "$A_RST"
+  printf '%s %sSOCKS5 · Usuarios · Trafico · Certificados · Proxies%s\n' "$sp" "$A_GY" "$A_RST"
+  printf '%s %sKodexDev Proxy%s by %sJoel DLC%s\n' "$sp" "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
+  printf '%s%s%s%s\n\n' "$sp" "$A_OR" "$rule" "$A_RST"
+  printf '%s %s[ ENTER ]%s entrar al menu %s(o espera 8 s)%s\n' "$sp" "$A_GR" "$A_RST" "$A_GY" "$A_RST"
+  # Espera Enter u 8 s (no bloquea para siempre en ejecuciones automatizadas).
+  read -r -t 8 _splash_key 2>/dev/null || true
   command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
 }
 
 # ── Bucle del menu ────────────────────────────────────────────────────────────
-show_splash
+# Si el selector de login ya mostro el banner, no repetir el splash.
+[ -z "${SOCKSDECK_FROM_LOGIN:-}" ] && show_splash
 while true; do
   COUNT=$("$PY" "$PANEL_PY" pick 2>/dev/null | wc -l | tr -d ' ')
   read -r MC ML <<< "$(term_dims)"
-  MH=$(( 28 < ML - 2 ? 28 : ML - 2 )); [ "$MH" -lt 18 ] && MH=18
-  MW=$(( 88 < MC - 1 ? 88 : MC - 1 )); [ "$MW" -lt 62 ] && MW=62
-  LH=$(( MH - 10 )); [ "$LH" -gt 17 ] && LH=17; [ "$LH" -lt 9 ] && LH=9
+  # Clamp estricto al tamano real de la terminal (nunca forzar un ancho mayor:
+  # en clientes moviles estrechos eso dejaba la pantalla negra/colgada).
+  MH=$(( ML - 1 )); [ "$MH" -gt 28 ] && MH=28; [ "$MH" -lt 12 ] && MH=12
+  MW=$(( MC - 1 )); [ "$MW" -gt 88 ] && MW=88; [ "$MW" -lt 30 ] && MW=30
+  LH=$(( MH - 9 )); [ "$LH" -gt 17 ] && LH=17; [ "$LH" -lt 6 ] && LH=6
   MENU_MSG="   ★ KODEXDEV · JOEL DLC ★
    Usuarios en panel: ${COUNT:-0}   ·   Los cambios se reflejan en la web y en el tráfico."
   CHOICE=$(whiptail --clear --backtitle "$BRAND_TOP" --title " SocksDeck Manager " \
@@ -776,7 +894,7 @@ while true; do
     10) act_kodex_install ;;
     11) act_kodex_manage ;;
     12) act_visibility ;;
-    13) act_domains_check ;;
+    13) act_domains_browser ;;
     14) act_certs_list ;;
     15) act_cert_issue ;;
     16) act_cert_repair ;;

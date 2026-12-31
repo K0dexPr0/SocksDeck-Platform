@@ -62,6 +62,8 @@ cleanup_legacy_injector
 export DEBIAN_FRONTEND=noninteractive
 command -v whiptail >/dev/null 2>&1 || { apt-get update -qq || true; apt-get install -y -qq whiptail || true; }
 command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl || true
+# qrencode: codigos QR de los proxies SOCKS en el menu (Hiddify ya lo suele traer).
+command -v qrencode >/dev/null 2>&1 || apt-get install -y -qq qrencode || true
 
 mkdir -p "$HIDDIFY_DIR/scripts/common"
 
@@ -161,6 +163,41 @@ if fetch_to "scripts/fixes/fix-haproxy-debian.sh" "$HIDDIFY_DIR/scripts/common/f
   ok "Reparador HAProxy/Debian instalado (menu opcion 16)"
 else
   err "No se pudo instalar scripts/fixes/fix-haproxy-debian.sh"
+fi
+
+# ── Selector de login SSH (banner KodexDev + SocksDeck/Hiddify/Shell) ─────────
+LOGIN_SH="$HIDDIFY_DIR/scripts/socksdeck-login.sh"
+if install_file "scripts/socksdeck-login.sh" "$LOGIN_SH"; then
+  chmod 0755 "$LOGIN_SH"
+  ok "Selector de login instalado: $LOGIN_SH"
+
+  # Hiddify anade una linea desnuda `hiddify` (o `socksdeck`) a ~/.bashrc que
+  # lanza su menu al entrar. La comentamos para que NO entre solo a Hiddify;
+  # nuestro bloque llama al selector (que a su vez ofrece Hiddify).
+  patch_bashrc() {
+    local rc="$1"
+    [ -f "$rc" ] || return 0
+    cp -a "$rc" "${rc}.bak-socksdeck-login" 2>/dev/null || true
+    sed -i -E \
+      -e 's|^([[:space:]]*)(hiddify|socksdeck|socks-manager)([[:space:]]*)$|\1# \2  # deshabilitado por SocksDeck login chooser|' \
+      -e 's|^([[:space:]]*)(bash[[:space:]]+)?/opt/(hiddify|socksdeck)-manager/(scripts/)?menu\.sh([[:space:]]*)$|\1# menu.sh auto  # deshabilitado por SocksDeck|' \
+      "$rc"
+    if ! grep -q "SocksDeck login chooser" "$rc" 2>/dev/null; then
+      {
+        echo ""
+        echo "# >>> SocksDeck login chooser >>>"
+        echo "[ -r $LOGIN_SH ] && . $LOGIN_SH"
+        echo "# <<< SocksDeck login chooser <<<"
+      } >> "$rc"
+    fi
+  }
+  patch_bashrc /root/.bashrc
+  for home in /home/*; do
+    [ -d "$home" ] && patch_bashrc "$home/.bashrc"
+  done
+  ok "~/.bashrc configurado: al entrar por SSH veras el banner y el selector."
+else
+  err "No se pudo instalar scripts/socksdeck-login.sh"
 fi
 
 # Verificacion de conexion con la API del panel (solo lectura)
