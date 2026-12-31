@@ -419,7 +419,7 @@ while true; do
     "12" "👁 Visibilidad de proxies en la suscripcion" \
     "13" "🌐 Verificar dominios (DNS y estado)" \
     "14" "🔒 Verificar certificados TLS" \
-    "15" "📜 Emitir / Renovar certificados" \
+    "15" "📜 Emitir / Renovar certificados (ACME)" \
     "16" "🛠 Reparar certificados / HAProxy / ACME" \
     "0"  "Salir" \
     3>&1 1>&2 2>&3) || break

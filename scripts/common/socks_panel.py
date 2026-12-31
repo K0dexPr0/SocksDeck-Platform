@@ -802,6 +802,10 @@ def cmd_domains_check(p: "Panel", _a) -> int:
               f"{mode_s:<16}{dns:<5}{status[:13]:<13}{issuer[:24]:<24}{exp}")
         if ips:
             print(f"     DNS({src}): {', '.join(ips[:6])}")
+        if here is False and needs:
+            print("     SUGERENCIA: si el dominio pasa por Cloudflare/CDN (nube naranja), el reto")
+            print("     HTTP-01 puede atravesarlo; si la emision falla, pon el registro A en DNS-only")
+            print("     (nube gris) o configura DNS-01 con la API de Cloudflare.")
         if err:
             print(f"     ERROR ACME: {str(err)[:180]}")
         job = t.get("job")
@@ -857,11 +861,18 @@ def cmd_cert_issue(p: "Panel", a) -> int:
                 print(f"[OMIT] {host}: IP directa (usa certificado autofirmado; "
                       f"el nombre .sslip.io es el que puede emitir CA)")
                 continue
-            if not getattr(a, "ignore_dns", False):
-                _ips, here, _src = _domain_dns(p, d)
-                if here is False:
-                    print(f"[OMIT] {host}: NO apunta a este servidor; corrije el DNS o usa --ignore-dns")
-                    continue
+            # Filtro DNS: un dominio tras Cloudflare/CDN resuelve a IPs del CDN
+            # (no a este VPS) y el reto HTTP-01 puede atravesar el proxy, asi que
+            # NO se omite: solo se avisa. Un DNS que directamente no resuelve si
+            # se omite porque la CA no podra validar.
+            _ips, here, _src = _domain_dns(p, d)
+            if not _ips:
+                print(f"[OMIT] {host}: el DNS no resuelve; crea/corrige el registro A y reintenta.")
+                continue
+            if here is False:
+                print(f"[AVISO] {host}: resuelve a {', '.join(_ips[:3])} (no directamente al VPS). "
+                      f"Puede ser Cloudflare/CDN; se intenta emitir. Si falla el reto, pon el A en "
+                      f"DNS-only (nube gris) o usa el modo DNS-01 de Cloudflare.")
             targets.append(d)
     else:
         try:
