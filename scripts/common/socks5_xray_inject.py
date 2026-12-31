@@ -154,8 +154,28 @@ def inject(xray_path: Path, users_path: Path, port_file: Path) -> int:
     port = parse_port(port_file)
     accounts = parse_users(users_path)
 
-    # Remove every previously managed inbound (tag is unique).
-    inbounds[:] = [ib for ib in inbounds if not (isinstance(ib, dict) and ib.get("tag") == MANAGED_TAG)]
+    # Remove every previously managed inbound (tag is unique) AND any other
+    # SOCKS inbound already bound to the same port (e.g. a panel-managed one),
+    # so Xray never fails with "address already in use" on the static port.
+    def _ib_port(ib):
+        try:
+            return int(ib.get("port"))
+        except (TypeError, ValueError):
+            return None
+
+    inbounds[:] = [
+        ib for ib in inbounds
+        if not (
+            isinstance(ib, dict)
+            and (
+                ib.get("tag") == MANAGED_TAG
+                or (
+                    str(ib.get("protocol", "")).lower() == "socks"
+                    and _ib_port(ib) == port
+                )
+            )
+        )
+    ]
 
     if accounts:
         inbounds.append(build_inbound(port, accounts))

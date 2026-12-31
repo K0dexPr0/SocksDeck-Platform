@@ -450,6 +450,14 @@ def _custom_proxies(p: "Panel") -> list[dict]:
 
 def _kodex_payload(a) -> dict:
     port = int(a.port)
+    host = (getattr(a, "host", "") or "").strip() or _public_ip()
+    # Plantilla de CLIENTE (suscripcion): enlace socks estatico con las MISMAS
+    # credenciales de la cuenta del inbound. Sin esto Hiddify genera una plantilla
+    # VLESS por defecto y el proxy no aparece/navega en la suscripcion.
+    sublink_tpl = (
+        f"socks://{a.user}:{a.password}@{host}:{port}"
+        f"#KodexDev-SOCKS-{port}\n"
+    )
     return {
         "name": a.name or f"KodexDev SOCKS {port}",
         "slug": f"kodexdev-socks-{port}",
@@ -466,6 +474,17 @@ def _kodex_payload(a) -> dict:
             "tcp_udp": "both",
             "direct_port_access": True,
             "inbound_template": kodex_template(a.user, a.password),
+        },
+        "client_config": {
+            "core_configs": [
+                {
+                    "core": "sublink",
+                    "slug": "client-sublink",
+                    "is_builtin": False,
+                    "override": True,
+                    "outbounds_template": sublink_tpl,
+                }
+            ]
         },
     }
 
