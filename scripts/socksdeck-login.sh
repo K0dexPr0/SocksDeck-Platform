@@ -1,88 +1,84 @@
 #!/usr/bin/env bash
 # =============================================================================
-# SocksDeck · Selector de inicio de sesion (KodexDev / Joel DLC)
+# SocksDeck · Selector numerico de inicio de sesion (KodexDev / Joel DLC)
 #
-# Lo instala deploy-socks-manager.sh en:
+# Instalado por deploy-socks-manager.sh en:
 #   /opt/hiddify-manager/scripts/socksdeck-login.sh
-# y lo referencia el bloque "# >>> SocksDeck login chooser >>>" de ~/.bashrc.
+# y referenciado por el bloque "# >>> SocksDeck login chooser >>>" de ~/.bashrc.
 #
-# Puede ser "sourceado" por .bashrc (usa `return`) o ejecutado directamente.
-# Solo actua en shells interactivas con TTY real (no scp/rsync/comandos SSH).
+# Se sourcea desde .bashrc (usa `return`) o se ejecuta directo. Solo actua en
+# shells interactivas con TTY real (no scp/rsync/comandos SSH).
 # =============================================================================
 
-# Si ya se mostro en esta sesion, no repetir.
-if [ -n "${SOCKSDECK_LOGIN_CHOOSER_DONE:-}" ]; then
+if [ -n "${SOCKSDECK_LOGIN_CHOOSER_DONE:-}" ] && [ -z "${SOCKSDECK_FORCE_LOGIN:-}" ]; then
   return 0 2>/dev/null || exit 0
 fi
-# Solo interactivo + TTY.
-case $- in *i*) ;; *) return 0 2>/dev/null || exit 0 ;; esac
-[ -t 0 ] && [ -t 1 ] || return 0 2>/dev/null || exit 0
+# Solo con TTY real (permite ejecucion directa desde terminal y bloquea
+# scp/rsync/comandos SSH no interactivos).
+[ -t 0 ] && [ -t 1 ] || { return 0 2>/dev/null || exit 0; }
 export SOCKSDECK_LOGIN_CHOOSER_DONE=1
 
-# Clientes moviles con TERM tonto -> forzar terminfo a color.
 case "${TERM:-}" in
   ""|dumb|unknown|vt100|vt220|ansi) export TERM=xterm-256color ;;
 esac
 
-# Tema Newt KodexDev (naranja/ambar sobre negro), igual que el gestor.
-export NEWT_COLORS='root=white,black
-window=lightgray,black
-border=brown,black
-shadow=black,black
-title=yellow,black
-button=black,lightgray
-actbutton=white,brown
-checkbox=lightgray,black
-actcheckbox=black,yellow
-entry=yellow,black
-label=white,black
-listbox=lightgray,black
-actlistbox=black,brown
-sellistbox=black,yellow
-actsellistbox=white,brown
-textbox=white,black
-acttextbox=white,brown
-helpline=white,black
-roottext=yellow,black
-emptyscale=,gray
-fullscale=,brown
-disentry=gray,black
-compactbutton=black,yellow'
-
 HIDDIFY_DIR="${HIDDIFY_DIR:-/opt/hiddify-manager}"
 BRAND_TOP="Gestion nativa SocksDeck - Hiddify Panel"
 
-# Colores ANSI 256
 R=$'\e[0m'; B=$'\e[1m'
 OR=$'\e[38;5;208m'; OR2=$'\e[38;5;214m'; GR=$'\e[38;5;46m'
 GY=$'\e[38;5;245m'; CY=$'\e[38;5;51m'; W=$'\e[97m'
 
-_login_cols() { local s; s="$(stty size 2>/dev/null)"; echo "${s##* }"; }
-
-_login_banner() {
-  local cols; cols="$(_login_cols)"; [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
-  local pad=$(( (cols - 50) / 2 )); [ "$pad" -lt 1 ] && pad=1
-  local sp; sp="$(printf '%*s' "$pad" '')"
-  local rulew=$(( cols > 72 ? 68 : cols - 4 )); [ "$rulew" -lt 28 ] && rulew=28
-  local rule; rule="$(printf '%*s' "$rulew" '' | tr ' ' '=')"
-  clear 2>/dev/null || printf '\e[2J\e[H'
-  printf '\n'
-  printf '%s%s%s%s\n' "$sp" "$OR" "$rule" "$R"
-  while IFS= read -r l; do printf '%s%s%s%s\n' "$sp" "$B$OR2" "$l" "$R"; done <<'KODEX'
+# Arte ASCII (mismo banner que el gestor).
+_kodex_art() { cat <<'KODEX'
   _  _____  ____  _______  ______  _______     __
  | |/ / _ \|  _ \| ____\ \/ /  _ \| ____\ \   / /
  | ' / | | | | | |  _|  \  /| | | |  _|  \ \ / /
  | . \ |_| | |_| | |___ /  \| |_| | |___  \ V /
  |_|\_\___/|____/|_____/_/\_\____/|_____|  \_/
 KODEX
-  printf '\n'
-  while IFS= read -r l; do printf '%s%s%s%s\n' "$sp" "$B$CY" "$l" "$R"; done <<'JOEL'
+}
+_joel_art() { cat <<'JOEL'
       _  ___  _____ _       ____  _     ____
      | |/ _ \| ____| |     |  _ \| |   / ___|
   _  | | | | |  _| | |     | | | | |  | |
  | |_| | |_| | |___| |___  | |_| | |__| |___
   \___/ \___/|_____|_____| |____/|_____\____|
 JOEL
+}
+
+_cols() { local s; s="$(stty size 2>/dev/null)"; local c="${s##* }"; [[ "$c" =~ ^[0-9]+$ ]] && echo "$c" || echo 80; }
+
+# Banner con barrido de brillo (animacion live, ~1.5 s).
+_show_banner() {
+  local cols; cols="$(_cols)"
+  local pad=$(( (cols - 52) / 2 )); [ "$pad" -lt 1 ] && pad=1
+  local sp; sp="$(printf '%*s' "$pad" '')"
+  local rulew=$(( cols > 72 ? 68 : cols - 4 )); [ "$rulew" -lt 28 ] && rulew=28
+  local rule; rule="$(printf '%*s' "$rulew" '' | tr ' ' '=')"
+
+  mapfile -t k < <(_kodex_art)
+  mapfile -t j < <(_joel_art)
+
+  clear 2>/dev/null || printf '\e[2J\e[H'
+  printf '\n'
+  printf '%s%s%s%s\n' "$sp" "$OR" "$rule" "$R"
+
+  local frames=14 f i hot color
+  for ((f = 0; f < frames; f++)); do
+    hot=$(( f % 11 ))
+    for ((i = 0; i < 5; i++)); do
+      if [ "$i" -eq "$hot" ]; then color="$B$W"; else color="$B$OR2"; fi
+      printf '%s%s%s%s\n' "$sp" "$color" "${k[$i]}" "$R"
+    done
+    printf '\n'
+    for ((i = 0; i < 5; i++)); do
+      if [ $((i + 6)) -eq "$hot" ]; then color="$B$W"; else color="$B$CY"; fi
+      printf '%s%s%s%s\n' "$sp" "$color" "${j[$i]}" "$R"
+    done
+    if [ "$f" -lt $((frames - 1)) ]; then printf '\e[11A'; sleep 0.10; fi
+  done
+
   printf '\n'
   printf '%s%s%s%s\n' "$sp" "$OR" "$rule" "$R"
   printf '%s %sSocksDeck Manager%s · %sKodexDev Proxy by Joel DLC%s\n' "$sp" "$W" "$R" "$GY" "$R"
@@ -90,39 +86,31 @@ JOEL
   printf '%s%s%s%s\n\n' "$sp" "$OR" "$rule" "$R"
 }
 
-_login_choose_whiptail() {
-  local cols lines w h lh
-  local sz; sz="$(stty size 2>/dev/null)"; lines="${sz%% *}"; cols="${sz##* }"
-  [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
-  [[ "$lines" =~ ^[0-9]+$ ]] || lines=24
-  w=$(( cols > 74 ? 70 : cols - 2 )); [ "$w" -lt 34 ] && w=34
-  h=$(( lines > 16 ? 15 : lines - 2 )); [ "$h" -lt 9 ] && h=9
-  lh=5
-  whiptail --backtitle "$BRAND_TOP" --title " SocksDeck · KodexDev " \
-    --menu "  Elige como quieres entrar:" "$h" "$w" "$lh" \
-    "socks"   "🧦  SocksDeck Manager  (usuarios SOCKS, QR, certs)" \
-    "hiddify" "🛡   Hiddify Manager   (panel original)" \
-    "shell"   "🐚  Solo terminal     (shell)" \
-    3>&1 1>&2 2>&3
+_numeric_menu() {
+  local cols; cols="$(_cols)"
+  local pad=$(( cols > 56 ? 4 : 1 ))
+  local sp; sp="$(printf '%*s' "$pad" '')"
+  printf '%s%s══════════════════════════════════════════════%s\n' "$sp" "$OR" "$R"
+  printf '%s  %s¿A donde quieres entrar?%s\n' "$sp" "$B$W" "$R"
+  printf '%s%s──────────────────────────────────────────────%s\n' "$sp" "$OR" "$R"
+  printf '%s   %s[1]%s  🧦  SocksDeck Manager  %s(usuarios SOCKS, QR, certs)%s\n' "$sp" "$GR" "$W" "$GY" "$R"
+  printf '%s   %s[2]%s  🛡   Hiddify Manager   %s(panel original)%s\n' "$sp" "$OR2" "$W" "$GY" "$R"
+  printf '%s   %s[3]%s  🐚  Solo terminal     %s(shell)%s\n' "$sp" "$CY" "$W" "$GY" "$R"
+  printf '%s%s══════════════════════════════════════════════%s\n' "$sp" "$OR" "$R"
+  printf '\n'
+  local choice
+  read -r -p "$(printf '%s  %sElige 1-3 [1]:%s ' "$sp" "$B$OR2" "$R")" choice
+  case "${choice:-1}" in
+    2) echo "hiddify" ;;
+    3) echo "shell" ;;
+    *) echo "socks" ;;
+  esac
 }
 
-_login_choose_bash() {
-  echo
-  echo "  1) SocksDeck Manager   2) Hiddify Manager   3) Shell"
-  local c; read -r -p "  Elige [1]: " c
-  case "$c" in 2) echo hiddify ;; 3) echo shell ;; *) echo socks ;; esac
-}
+_show_banner
+sel="$(_numeric_menu)"
 
-_login_banner
-
-choice=""
-if command -v whiptail >/dev/null 2>&1; then
-  choice="$(_login_choose_whiptail)" || choice="shell"
-else
-  choice="$(_login_choose_bash)"
-fi
-
-case "$choice" in
+case "$sel" in
   socks)
     export SOCKSDECK_FROM_LOGIN=1
     clear 2>/dev/null || printf '\e[2J\e[H'

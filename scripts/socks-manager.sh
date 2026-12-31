@@ -127,12 +127,24 @@ fit_dims() { # $1=alto deseado $2=ancho deseado -> FIT_H FIT_W
 # exista scroll horizontal ni lineas cortadas (whiptail textbox no hace wrap).
 wrap_for_box() { # $1=archivo origen $2=ancho total caja $3=archivo destino
   local src="$1" width="$2" dst="$3" inner=$((width - 4))
-  [ "$inner" -lt 24 ] && inner=24
+  [ "$inner" -lt 20 ] && inner=20
   if command -v fold >/dev/null 2>&1; then
     tr -d '\r' < "$src" | fold -s -w "$inner" > "$dst" 2>/dev/null || cp "$src" "$dst"
   else
     cp "$src" "$dst"
   fi
+}
+
+# Muestra un archivo en un textbox SIEMPRE ajustado a la terminal y envuelto,
+# con backtitle de marca. Uso: view_file "Titulo" archivo [alto] [ancho]
+view_file() {
+  local title="$1" src="$2" rh="${3:-24}" rw="${4:-80}" wrapped
+  fit_dims "$rh" "$rw"
+  wrapped="$(mktemp)"
+  wrap_for_box "$src" "$FIT_W" "$wrapped"
+  whiptail --backtitle "$BRAND_TOP" --title "$title" \
+    --textbox "$wrapped" "$FIT_H" "$FIT_W"
+  rm -f "$wrapped"
 }
 
 # Parsea una linea de progreso de Hiddify. El protocolo real es:
@@ -521,25 +533,61 @@ act_export() {
 act_status() {
   local tmp; tmp=$(mktemp)
   {
-    echo "===== Panel ====="
-    "$PY" "$PANEL_PY" health 2>&1
-    echo
-    echo "===== Inbound SOCKS del panel (generated/) ====="
-    "$PY" "$PANEL_PY" socks-endpoint 2>&1
+    echo "===== Panel (API) ====="
+    "$PY" "$PANEL_PY" health 2>&1 | cut -c1-64
     echo
     echo "===== Servicios ====="
-    systemctl is-active hiddify-panel hiddify-haproxy hiddify-xray hiddify-core 2>&1 | paste -d' ' <(printf 'panel\nhaproxy\nxray\ncore\n') - 2>/dev/null || true
+    for s in hiddify-panel hiddify-haproxy hiddify-xray hiddify-core; do
+      printf '  %-16s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null)"
+    done
     echo
-    echo "===== Puerto SOCKS / conexiones ====="
-    ss -tlnp 2>/dev/null | grep -i socks || true
+    echo "===== Listeners SOCKS (puerto / proceso) ====="
+    ss -tlnp 2>/dev/null | grep -iE 'socks|:10808' \
+      | sed -E 's/users:\(\("([^"]+)".*/[\1]/' \
+      | awk '{print "  "$4"  "$1}' | cut -c1-60 || echo "  (ninguno)"
+    echo
+    echo "===== Proxies SOCKS configurados ====="
+    "$PY" "$PANEL_PY" kodex-menu 2>/dev/null \
+      | awk -F'\t' '{printf "  #%s  %s  %s:%s  cuentas=%s\n",$1,$2,$3,$4,$5}' \
+      | cut -c1-62 || echo "  (no se pudieron listar)"
+    echo
+    echo "===== Firewall 10808 ====="
+    if command -v iptables >/dev/null 2>&1 && iptables -C INPUT -p tcp --dport 10808 -j ACCEPT >/dev/null 2>&1; then
+      echo "  regla TCP 10808: OK"
+    else
+      echo "  regla TCP 10808: no (el menu la crea al instalar el proxy)"
+    fi
   } > "$tmp" 2>&1
-  whiptail --title "Estado del panel y SOCKS" --textbox "$tmp" 24 92
+  view_file "Estado del panel y SOCKS" "$tmp" 24 72
   rm -f "$tmp"
 }
 
 act_enable_socks() {
   run_box "Activando SOCKS nativo..." 12 80 socks-enable
   msg "El protocolo SOCKS del panel esta activo.\n\nSi cambiaste protocolos o dominios, aplica la configuracion completa con la opcion 9." 11 70
+}
+
+# Enlace(s) admin del Panel Hiddify: pantalla limpia para copiar y QR.
+act_admin_links() {
+  local f="/root/panel_admin_links.txt"
+  clear 2>/dev/null || printf '\e[2J\e[H'
+  "$PY" -u "$PANEL_PY" admin-links 2>&1
+  printf '\n'
+  if [ -s "$f" ] && command -v qrencode >/dev/null 2>&1; then
+    if confirm "¿Mostrar el codigo QR del enlace admin principal?" 9 60; then
+      clear 2>/dev/null || printf '\e[2J\e[H'
+      local first; first="$(head -n1 "$f")"
+      echo "QR del enlace admin:"
+      echo "$first"
+      echo
+      qrencode -t UTF8 -m 2 "$first" 2>/dev/null
+      printf '\n  %s[ Enter ]%s para volver...\n' "$A_GR" "$A_RST"
+      local _q; read -r _q 2>/dev/null || true
+    fi
+  else
+    printf '  %s[ Enter ]%s para volver...\n' "$A_GR" "$A_RST"
+    local _q2; read -r _q2 2>/dev/null || true
+  fi
 }
 
 act_apply() {
@@ -650,24 +698,74 @@ act_kodex_manage() {
 
     # Menu de acciones del proxy elegido.
     while true; do
-      fit_dims 17 72
+      fit_dims 24 74
+      local alh=$((FIT_H - 7)); [ "$alh" -gt 13 ] && alh=13; [ "$alh" -lt 6 ] && alh=6
       choice=$(whiptail --backtitle "$BRAND_TOP" --title "Proxy #$id" \
-        --menu "¿Que quieres hacer con este proxy?" "$FIT_H" "$FIT_W" 7 \
+        --menu "Gestion del proxy SOCKS:" "$FIT_H" "$FIT_W" "$alh" \
         "links"  "🔗  Enlaces, copiar y datos manuales" \
         "qr"     "▦   QR para importar (socks://)" \
         "qr5"    "▦   QR formato SOCKS5 crudo" \
+        "stats"  "📈  Estado, conexiones y caducidad" \
+        "port"   "🔌  Cambiar puerto" \
+        "off"    "⏸   Desactivar proxy" \
+        "on"     "▶   Activar proxy" \
+        "cred"   "🔑  Cambiar usuario / contrasena" \
+        "exp"    "⏳  Caducidad (dias)" \
         "del"    "🗑   Eliminar proxy" \
+        "apply"  "♻   Aplicar cambios (hiddify apply)" \
         "back"   "↩   Volver a la lista" \
         3>&1 1>&2 2>&3) || break
+
+      # Ejecuta una edicion rapida y muestra la salida en un visor ajustado.
+      quick_view() {
+        local title="$1"; shift
+        local et; et="$(mktemp)"
+        "$@" >"$et" 2>&1
+        view_file "$title" "$et" 12 66
+        rm -f "$et"
+      }
+
       case "$choice" in
-        links)
-          show_proxy_links "$id"
+        links) show_proxy_links "$id" ;;
+        qr)    show_proxy_qr "$id" b64 ;;
+        qr5)   show_proxy_qr "$id" raw5 ;;
+        stats) run_box "Estado proxy #$id" 20 70 kodex-stats --id "$id" ;;
+        port)
+          local np
+          np=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Nuevo puerto SOCKS (1024-65535):" 9 60 "10808" 3>&1 1>&2 2>&3) || continue
+          if [[ "$np" =~ ^[0-9]+$ ]] && [ "$np" -ge 1024 ] && [ "$np" -le 65535 ]; then
+            quick_view "Cambiar puerto #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --port "$np"
+            ensure_firewall_port "$np"
+            "$PY" "$PANEL_PY" kodex-menu >"$tmp" 2>/dev/null
+            msg "Puerto actualizado a $np.\n\nEjecuta 'Aplicar cambios' (o la opcion 9/16) para abrir el listener en Xray." 11 64
+          else
+            msg "Puerto invalido." 7 40
+          fi
           ;;
-        qr)
-          show_proxy_qr "$id" b64
+        off)
+          quick_view "Desactivar #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --disable
           ;;
-        qr5)
-          show_proxy_qr "$id" raw5
+        on)
+          quick_view "Activar #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --enable
+          ;;
+        cred)
+          local nu npw
+          nu=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Nuevo usuario SOCKS (deja igual el actual si no cambia):" 9 64 "JoelDLC" 3>&1 1>&2 2>&3) || continue
+          npw=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Nueva contrasena SOCKS:" 9 64 "KodexDevProxy123" 3>&1 1>&2 2>&3) || continue
+          quick_view "Credenciales #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --user "$nu" --password "$npw"
+          ;;
+        exp)
+          local days
+          days=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Dias de caducidad del proxy (0 = quitar caducidad):" 9 60 "30" 3>&1 1>&2 2>&3) || continue
+          if [[ "$days" =~ ^[0-9]+$ ]]; then
+            if [ "$days" -eq 0 ]; then
+              quick_view "Caducidad #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --expiry-clear
+            else
+              quick_view "Caducidad #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --expiry-days "$days"
+            fi
+          else
+            msg "Numero de dias invalido." 7 40
+          fi
           ;;
         del)
           if confirm "¿Eliminar el proxy SOCKS #$id del Panel?\n\nEsto no borra usuarios del panel, solo el proxy." 11 66; then
@@ -675,6 +773,13 @@ act_kodex_manage() {
               "$PY" "$PANEL_PY" kodex-delete --id "$id" --yes
             "$PY" "$PANEL_PY" kodex-menu >"$tmp" 2>/dev/null
             break
+          fi
+          ;;
+        apply)
+          if hb="$(find_hiddify_bin)"; then
+            run_progress_box "Aplicar configuracion" "hiddify apply --no-gui" "$hb" apply --no-gui
+          else
+            msg "No se encontro el CLI hiddify." 8 50
           fi
           ;;
         back|"") break ;;
@@ -732,7 +837,7 @@ act_visibility() {
           ids=$(whiptail --inputbox "IDs de proxy separados por coma (ej: 119,120):" 9 70 "119" 3>&1 1>&2 2>&3) || { rm -f "$tmp"; continue; }
           "$PY" "$PANEL_PY" vis-set --domain "$d" --ids "$ids" >"$tmp" 2>&1; rc=$?
         fi
-        whiptail --title "Resultado (dominio $d)" --textbox "$tmp" 14 84
+        view_file "Resultado (dominio $d)" "$tmp" 16 72
         rm -f "$tmp"
         if [ "${rc:-0}" -eq 0 ]; then
           msg "Listo. Reinicia/actualiza la suscripcion en la app Hiddify (y espera ~1 min por la cache)." 10 72
@@ -836,6 +941,28 @@ _splash_joel() { cat <<'JOEL_ASCII'
 JOEL_ASCII
 }
 
+# Animacion live del banner: barrido de brillo sobre las 11 lineas ASCII.
+# Reimprime el bloque en su sitio (cursor-up); el arte es de ancho fijo.
+play_banner_art() {
+  local sp="$1" k=() j=() f i hot color
+  mapfile -t k < <(_splash_kodex)
+  mapfile -t j < <(_splash_joel)
+  local frames=15
+  for ((f = 0; f < frames; f++)); do
+    hot=$(( f % 11 ))
+    for ((i = 0; i < 5; i++)); do
+      if [ "$i" -eq "$hot" ]; then color="$A_BOLD$A_W"; else color="$A_BOLD$A_OR2"; fi
+      printf '%s%s%s%s\n' "$sp" "$color" "${k[$i]}" "$A_RST"
+    done
+    printf '\n'
+    for ((i = 0; i < 5; i++)); do
+      if [ $((i + 6)) -eq "$hot" ]; then color="$A_BOLD$A_W"; else color="$A_BOLD$A_CY"; fi
+      printf '%s%s%s%s\n' "$sp" "$color" "${j[$i]}" "$A_RST"
+    done
+    if [ "$f" -lt $((frames - 1)) ]; then printf '\e[11A'; sleep 0.10; fi
+  done
+}
+
 show_splash() {
   # Titulo de la ventana PuTTY/xterm
   printf '\033]0;%s\007' "$BRAND_TOP"
@@ -847,18 +974,16 @@ show_splash() {
   local rule; rule="$(printf '%*s' "$rw" '' | tr ' ' '=')"
   printf '\n'
   printf '%s%s%s%s\n' "$sp" "$A_OR" "$rule" "$A_RST"
-  while IFS= read -r l; do printf '%s%s%s%s\n' "$sp" "$A_BOLD$A_OR2" "$l" "$A_RST"; done < <(_splash_kodex)
-  printf '\n'
-  while IFS= read -r l; do printf '%s%s%s%s\n' "$sp" "$A_BOLD$A_CY" "$l" "$A_RST"; done < <(_splash_joel)
+  play_banner_art "$sp"
   printf '\n'
   printf '%s%s%s%s\n' "$sp" "$A_OR" "$rule" "$A_RST"
   printf '%s %sSocksDeck Manager%s · %sGestion nativa del Panel Hiddify%s\n' "$sp" "$A_W" "$A_RST" "$A_GY" "$A_RST"
   printf '%s %sSOCKS5 · Usuarios · Trafico · Certificados · Proxies%s\n' "$sp" "$A_GY" "$A_RST"
   printf '%s %sKodexDev Proxy%s by %sJoel DLC%s\n' "$sp" "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
   printf '%s%s%s%s\n\n' "$sp" "$A_OR" "$rule" "$A_RST"
-  printf '%s %s[ ENTER ]%s entrar al menu %s(o espera 8 s)%s\n' "$sp" "$A_GR" "$A_RST" "$A_GY" "$A_RST"
-  # Espera Enter u 8 s (no bloquea para siempre en ejecuciones automatizadas).
-  read -r -t 8 _splash_key 2>/dev/null || true
+  printf '%s %s[ ENTER ]%s entrar al menu de SocksDeck%s\n' "$sp" "$A_GR" "$A_RST" "$A_GY"
+  # Espera Enter (sin temporizador que salte solo).
+  local _splash_key; read -r _splash_key 2>/dev/null || true
   command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
 }
 
@@ -893,6 +1018,7 @@ while true; do
     "14" "🔒  Verificar certificados TLS" \
     "15" "📜  Emitir / Renovar certificados (ACME)" \
     "16" "🛠   Reparar certificados / HAProxy / ACME" \
+    "17" "🔑  Enlace admin del Panel (IP/dominios + QR)" \
     "0"  "🚪  Salir" \
     3>&1 1>&2 2>&3) || break
 
@@ -913,6 +1039,7 @@ while true; do
     14) act_certs_list ;;
     15) act_cert_issue ;;
     16) act_cert_repair ;;
+    17) act_admin_links ;;
     0|"") break ;;
   esac
 done

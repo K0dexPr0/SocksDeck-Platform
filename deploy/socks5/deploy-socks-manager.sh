@@ -169,7 +169,14 @@ fi
 LOGIN_SH="$HIDDIFY_DIR/scripts/socksdeck-login.sh"
 if install_file "scripts/socksdeck-login.sh" "$LOGIN_SH"; then
   chmod 0755 "$LOGIN_SH"
-  ok "Selector de login instalado: $LOGIN_SH"
+  # Comando global para relanzar el selector cuando se quiera.
+  cat > /usr/local/bin/socksdeck-login <<'EOF'
+#!/usr/bin/env bash
+exec env -u SOCKSDECK_LOGIN_CHOOSER_DONE SOCKSDECK_FORCE_LOGIN=1 \
+  bash /opt/hiddify-manager/scripts/socksdeck-login.sh
+EOF
+  chmod 0755 /usr/local/bin/socksdeck-login
+  ok "Selector de login instalado: $LOGIN_SH (comando: socksdeck-login)"
 
   # Hiddify anade una linea desnuda `hiddify` (o `socksdeck`) a ~/.bashrc que
   # lanza su menu al entrar. La comentamos para que NO entre solo a Hiddify;
@@ -196,6 +203,17 @@ if install_file "scripts/socksdeck-login.sh" "$LOGIN_SH"; then
     [ -d "$home" ] && patch_bashrc "$home/.bashrc"
   done
   ok "~/.bashrc configurado: al entrar por SSH veras el banner y el selector."
+
+  # Cron: desactiva proxies SOCKS con caducidad vencida (meta local).
+  CRON_PROXY=/etc/cron.d/socksdeck-proxy-expiry
+  cat > "$CRON_PROXY" <<'CRONPX'
+# SocksDeck: desactiva proxies SOCKS KodexDev cuya caducidad (meta) vencio.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 * * * * root /opt/hiddify-manager/.venv313/bin/python /opt/hiddify-manager/scripts/common/socks_panel.py kodex-reconcile >> /opt/hiddify-manager/data/log/socksdeck-proxy-expiry.log 2>&1
+CRONPX
+  chmod 0644 "$CRON_PROXY"
+  ok "Cron de caducidad de proxies instalado ($CRON_PROXY)."
 else
   err "No se pudo instalar scripts/socksdeck-login.sh"
 fi

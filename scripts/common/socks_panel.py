@@ -804,6 +804,253 @@ def cmd_kodex_qr(p: "Panel", a) -> int:
     return 0
 
 
+# ── Enlace de administracion del Panel Hiddify ────────────────────────────────
+def cmd_admin_links(p: "Panel", a) -> int:
+    """Imprime los enlaces admin (IP/dominios) de current.json y copia el principal."""
+    links: list[str] = []
+    try:
+        data = json.loads(CURRENT_JSON.read_text(encoding="utf-8", errors="replace"))
+        for k in ("panel_links", "admin_links"):
+            for u in data.get(k) or []:
+                if u and u not in links:
+                    links.append(u)
+    except Exception as e:  # noqa: BLE001
+        print(f"(no se pudo leer {CURRENT_JSON}: {e})", file=sys.stderr)
+    # Fallback: construir con secret/key descubiertos.
+    if not links and p.secret and p.key:
+        ip = _public_ip()
+        for base in (f"http://{ip}", f"https://{ip}", f"https://{ip}.sslip.io"):
+            links.append(f"{base}/{p.secret}/{p.key}/")
+    if not links:
+        print("No hay enlaces admin disponibles. Ejecuta: sudo hiddify admin", file=sys.stderr)
+        return 2
+    print("=" * 66)
+    print(" ENLACE(S) DE ADMINISTRACION DEL PANEL HIDDIFY")
+    print("=" * 66)
+    for i, u in enumerate(links, 1):
+        print(f"[{i}] {u}")
+    print("-" * 66)
+    print("Abre el enlace en el navegador. El primero se envio al portapapeles")
+    print("del telefono (OSC52) si el cliente SSH lo permite.")
+    if not getattr(a, "no_clip", False):
+        _osc52_copy(links[0])
+    # Guardar copia limpia.
+    try:
+        f = Path("/root/panel_admin_links.txt")
+        f.write_text("\n".join(links) + "\n", encoding="utf-8")
+        print(f"Copia guardada en: {f}")
+    except Exception:
+        pass
+    return 0
+
+
+# ── Edicion / caducidad / estadisticas de proxies SOCKS ───────────────────────
+PROXY_META = HIDDIFY_DIR / "socksdeck_proxy_meta.json"
+
+
+def _load_meta() -> dict:
+    try:
+        return json.loads(PROXY_META.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_meta(meta: dict) -> None:
+    try:
+        PROXY_META.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as e:  # noqa: BLE001
+        print(f"AVISO: no se pudo guardar {PROXY_META}: {e}", file=sys.stderr)
+
+
+def _proxy_clean_payload(x: dict, *, name=None, enable=None, ports=None,
+                         tpl=None, slug=None) -> dict:
+    sc = x.get("server_config") or {}
+    port0 = (sc.get("inbound_tcp_ports") or [None])[0]
+    return {
+        "name": name if name is not None else x.get("name"),
+        "slug": slug if slug is not None else x.get("slug"),
+        "mode": x.get("mode") or "ip",
+        "proto": x.get("proto") or "socks",
+        "transport": x.get("transport") or "tcp",
+        "tls_layer": x.get("tls_layer") or "http",
+        "enable": bool(enable if enable is not None else x.get("enable", True)),
+        "server_config": {
+            "core": sc.get("core") or "xray",
+            "tag": sc.get("tag") or f"socks-direct-{port0}",
+            "inbound_tcp_ports": ports if ports is not None else sc.get("inbound_tcp_ports"),
+            "inbound_udp_ports": ports if ports is not None else sc.get("inbound_udp_ports"),
+            "tcp_udp": sc.get("tcp_udp") or "both",
+            "direct_port_access": sc.get("direct_port_access", True),
+            "inbound_template": tpl if tpl is not None else sc.get("inbound_template"),
+        },
+    }
+
+
+def _set_template_accounts(tpl: str, user: str, pw: str) -> str:
+    acc = json.dumps([{"user": user, "pass": pw}], ensure_ascii=False)
+    new_tpl, n = re.subn(
+        r'("accounts"\s*:\s*)\[[^\]]*\]',
+        lambda m: m.group(1) + acc, tpl, count=1, flags=re.S)
+    if n == 0:
+        # Insertar accounts dentro de settings si no existia.
+        new_tpl = re.sub(r'("settings"\s*:\s*\{)',
+                         r'\1"accounts": ' + acc + ",", tpl, count=1)
+    return new_tpl
+
+
+def cmd_kodex_edit(p: "Panel", a) -> int:
+    items = _custom_proxies(p)
+    x = next((q for q in items if int(q.get("id") or -1) == int(a.id)), None)
+    if not x:
+        print(f"Proxy {a.id} no encontrado.", file=sys.stderr)
+        return 2
+    sc = x.get("server_config") or {}
+    tpl = sc.get("inbound_template") or ""
+    ports = list(sc.get("inbound_tcp_ports") or [])
+    old_port = ports[0] if ports else None
+    name = a.name if a.name else x.get("name")
+    enable = x.get("enable", True)
+    if a.enable:
+        enable = True
+    if a.disable:
+        enable = False
+
+    new_port = int(a.port) if a.port else old_port
+    if a.port:
+        ports = [new_port]
+        # El template usa {{ ctx.proxy.tcp_port }}; si quedo un puerto duro, moverlo.
+        tpl = re.sub(r'("port"\s*:\s*)\d+', r'\1{{ ctx.proxy.tcp_port }}', tpl)
+        tpl = tpl.replace(f"socks-direct-{old_port}", f"socks-direct-{new_port}")
+        # Mantener coherente el tag del inbound con el puerto.
+        if isinstance(sc, dict):
+            sc["tag"] = f"socks-direct-{new_port}"
+    if a.user or a.password:
+        # Descubrir credenciales actuales para reemplazar solo lo pedido.
+        accs = _proxy_accounts(x)
+        cu, cpw = accs[0] if accs else ("", "")
+        nu = a.user or cu
+        npw = a.password or cpw
+        tpl = _set_template_accounts(tpl, nu, npw)
+
+    slug = x.get("slug")
+    if a.port and slug and str(old_port) in str(slug):
+        slug = re.sub(r"\d+", str(new_port), str(slug))
+
+    payload = _proxy_clean_payload(x, name=name, enable=enable, ports=ports,
+                                   tpl=tpl, slug=slug)
+    p.call("PATCH", f"/custom-proxies/{a.id}/", payload)
+
+    # Caducidad (meta local).
+    meta = _load_meta()
+    m = meta.get(str(a.id), {})
+    if a.expiry_days is not None:
+        d = dt.date.today() + dt.timedelta(days=int(a.expiry_days))
+        m["expiry"] = d.isoformat()
+    if a.expiry_date:
+        m["expiry"] = a.expiry_date
+    if a.expiry_clear:
+        m.pop("expiry", None)
+    m["name"] = name
+    m["port"] = new_port
+    meta[str(a.id)] = m
+    _save_meta(meta)
+
+    exp = m.get("expiry")
+    left = ""
+    if exp:
+        try:
+            left = f" (caduca {exp}, {(dt.date.fromisoformat(exp) - dt.date.today()).days} dias)"
+        except Exception:
+            left = f" (caduca {exp})"
+    print(f"KODEX_EDITADO id={a.id} puerto={new_port} enable={enable} nombre={name}{left}")
+    print("Aplica la configuracion (opcion 9/16) para que el puerto/cambios surtan efecto en Xray.")
+    return 0
+
+
+def cmd_kodex_stats(p: "Panel", a) -> int:
+    import subprocess
+    items = _custom_proxies(p)
+    x = next((q for q in items if int(q.get("id") or -1) == int(a.id)), None)
+    if not x:
+        print(f"Proxy {a.id} no encontrado.", file=sys.stderr)
+        return 2
+    sc = x.get("server_config") or {}
+    port = (sc.get("inbound_tcp_ports") or [None])[0]
+    meta = _load_meta().get(str(a.id), {})
+    exp = meta.get("expiry")
+    print("=" * 60)
+    print(f" ESTADO PROXY #{a.id} · {x.get('name')}")
+    print("=" * 60)
+    print(f"Activo en panel : {x.get('enable')}")
+    print(f"Puerto          : {port}")
+    print(f"Modo/Proto      : {x.get('mode')}/{x.get('proto')}")
+    if exp:
+        try:
+            dl = (dt.date.fromisoformat(exp) - dt.date.today()).days
+            print(f"Caducidad       : {exp}  ({dl} dias restantes)")
+        except Exception:
+            print(f"Caducidad       : {exp}")
+    else:
+        print("Caducidad       : sin fecha")
+    # Conexiones establecidas al puerto (consumo en vivo aproximado).
+    conns = "?"
+    if port:
+        try:
+            out = subprocess.run(
+                ["ss", "-tnH", "state", "established", f"( sport = :{int(port)} )"],
+                capture_output=True, text=True, timeout=8)
+            conns = str(len([ln for ln in out.stdout.splitlines() if ln.strip()]))
+        except Exception:
+            try:
+                out = subprocess.run(["ss", "-tn"], capture_output=True, text=True, timeout=8)
+                conns = str(sum(1 for ln in out.stdout.splitlines()
+                                if f":{port} " in ln and "ESTAB" in ln.upper()))
+            except Exception:
+                conns = "no disponible"
+    print(f"Conexiones activas al puerto: {conns}")
+    # Trafico acumulado del panel si el objeto lo expone.
+    for k in ("traffic", "usage", "current_usage_GB", "usage_GB", "download", "upload"):
+        if k in x and x.get(k) not in (None, "", 0):
+            print(f"{k:18}: {x.get(k)}")
+    print("-" * 60)
+    print("Nota: el trafico por cuenta SOCKS estatica no lo mide Hiddify por")
+    print("usuario; el contador de conexiones es en vivo. Para trafico/caducidad")
+    print("por usuario usa las opciones 1-7 (usuarios nativos del panel).")
+    return 0
+
+
+def cmd_kodex_reconcile(p: "Panel", _a) -> int:
+    """Desactiva proxies cuya caducidad (meta local) ya vencio. Para cron."""
+    meta = _load_meta()
+    today = dt.date.today()
+    changed = 0
+    for pid, m in list(meta.items()):
+        exp = m.get("expiry")
+        if not exp:
+            continue
+        try:
+            end = dt.date.fromisoformat(exp)
+        except Exception:
+            continue
+        if end < today and m.get("disabled") is not True:
+            try:
+                a = argparse.Namespace(id=int(pid), port=None, name=None,
+                                       user=None, password=None, enable=False,
+                                       disable=True, expiry_days=None,
+                                       expiry_date=None, expiry_clear=False)
+                cmd_kodex_edit(p, a)
+                m["disabled"] = True
+                meta[pid] = m
+                changed += 1
+                print(f"EXPIRADO proxy {pid} ({exp}) -> desactivado")
+            except Exception as e:  # noqa: BLE001
+                print(f"ERROR desactivando {pid}: {e}", file=sys.stderr)
+    if changed:
+        _save_meta(meta)
+    print(f"reconcile: {changed} proxy(s) expirado(s)")
+    return 0
+
+
 def cmd_domain_detail(p: "Panel", a) -> int:
     doms = _all_domains(p)
     d = next((x for x in doms if int(x.get("id") or -1) == int(a.id)), None)
@@ -1322,6 +1569,22 @@ def main() -> int:
     kqr.add_argument("--id", type=int, required=True)
     kqr.add_argument("--account", type=int, default=1)
     kqr.add_argument("--variant", choices=["b64", "raw5", "raw", "named"], default="b64")
+    ke = sub.add_parser("kodex-edit")
+    ke.add_argument("--id", type=int, required=True)
+    ke.add_argument("--port", type=int)
+    ke.add_argument("--name")
+    ke.add_argument("--user")
+    ke.add_argument("--password")
+    ke.add_argument("--enable", action="store_true")
+    ke.add_argument("--disable", action="store_true")
+    ke.add_argument("--expiry-days", type=int, dest="expiry_days")
+    ke.add_argument("--expiry-date", dest="expiry_date")
+    ke.add_argument("--expiry-clear", action="store_true", dest="expiry_clear")
+    ks = sub.add_parser("kodex-stats")
+    ks.add_argument("--id", type=int, required=True)
+    sub.add_parser("kodex-reconcile")
+    al = sub.add_parser("admin-links")
+    al.add_argument("--no-clip", action="store_true", dest="no_clip")
     kd = sub.add_parser("kodex-delete")
     kd.add_argument("--id", type=int, required=True)
     kd.add_argument("--yes", action="store_true")
@@ -1374,7 +1637,10 @@ def main() -> int:
         "kodex-install": cmd_kodex_install, "kodex-list": cmd_kodex_list,
         "kodex-delete": cmd_kodex_delete, "kodex-menu": cmd_kodex_menu,
         "kodex-detail": cmd_kodex_detail, "kodex-links": cmd_kodex_links,
-        "kodex-qr": cmd_kodex_qr, "domain-detail": cmd_domain_detail,
+        "kodex-qr": cmd_kodex_qr, "kodex-edit": cmd_kodex_edit,
+        "kodex-stats": cmd_kodex_stats, "kodex-reconcile": cmd_kodex_reconcile,
+        "admin-links": cmd_admin_links,
+        "domain-detail": cmd_domain_detail,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
         "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
         "vis-auto": cmd_vis_auto, "autoconf": cmd_autoconf,
