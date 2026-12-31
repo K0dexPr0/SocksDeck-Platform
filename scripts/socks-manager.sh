@@ -42,34 +42,89 @@ if [ -z "$PANEL_PY" ] || [ ! -f "$PANEL_PY" ]; then
 fi
 
 # ── Helpers UI ────────────────────────────────────────────────────────────────
-msg() { whiptail --title "SocksDeck" --msgbox "$1" "${2:-12}" "${3:-72}"; }
+msg() {
+  local h="${2:-12}" w="${3:-72}"
+  fit_dims "$h" "$w"
+  whiptail --backtitle "$BRAND_TOP" --title "SocksDeck" --msgbox "$1" "$FIT_H" "$FIT_W"
+}
 
-# ── Tema visual whiptail (oscuro + ambar, estilo SocksDeck) ───────────────────
-# Newt lee pares nombre=fg,bg. Amarillo sobre negro es el acento mas cercano a
-# la barra naranja del panel web y mantiene contraste en PuTTY/xterm.
+# ── Marca ─────────────────────────────────────────────────────────────────────
+BRAND_TOP="Gestion nativa SocksDeck - Hiddify Panel"
+BRAND_SUB="KODEXDEV  ·  JOEL DLC"
+
+# Paleta ANSI 256 (naranja KodexDev ~ #F97316 = 208)
+A_RST=$'\e[0m'; A_BOLD=$'\e[1m'; A_DIM=$'\e[2m'
+A_OR=$'\e[38;5;208m'; A_OR2=$'\e[38;5;214m'; A_GR=$'\e[38;5;46m'
+A_GY=$'\e[38;5;245m'; A_CY=$'\e[38;5;51m'; A_W=$'\e[97m'
+
+# ── Tema visual whiptail (KodexDev: negro + naranja/ambar) ─────────────────────
+# Paleta Newt: brown = naranja/ambar (color 3), yellow = amarillo brillante.
+# OJO: el cursor de un MENU usa actsellistbox (activo+seleccionado), no
+# actlistbox; y el boton compacto <Ok> usa compactbutton. Sin esas claves el
+# resaltado cae en el rojo/gris por defecto y el foco apenas se distingue.
 setup_theme() {
   command -v whiptail >/dev/null 2>&1 || return 0
   export NEWT_COLORS='root=white,black
-window=white,black
-border=yellow,black
+window=lightgray,black
+border=brown,black
+shadow=black,black
 title=yellow,black
-button=white,black
-actbutton=black,yellow
-checkbox=white,black
+button=black,lightgray
+actbutton=white,brown
+checkbox=lightgray,black
 actcheckbox=black,yellow
-entry=white,black
+entry=yellow,black
 label=white,black
-listbox=white,black
-actlistbox=black,yellow
+listbox=lightgray,black
+actlistbox=black,brown
+sellistbox=black,yellow
+actsellistbox=white,brown
 textbox=white,black
-acttextbox=black,yellow
-emptyscale=white,black
-fullscale=black,yellow
+acttextbox=white,brown
 helpline=white,black
-roottext=white,black
-shadow=black,black'
+roottext=yellow,black
+emptyscale=,gray
+fullscale=,brown
+disentry=gray,black
+compactbutton=black,yellow'
 }
 setup_theme
+
+# ── Dimensiones reales de la terminal (PuTTY/xterm) ────────────────────────────
+term_dims() { # imprime "cols lines"
+  local cols="" lines="" sz
+  if command -v stty >/dev/null 2>&1; then
+    sz="$(stty size 2>/dev/null)"
+    lines="${sz%% *}"; cols="${sz##* }"
+  fi
+  if ! [[ "$cols" =~ ^[0-9]+$ ]] || ! [[ "$lines" =~ ^[0-9]+$ ]]; then
+    cols="$(tput cols 2>/dev/null || echo 80)"
+    lines="$(tput lines 2>/dev/null || echo 24)"
+  fi
+  [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+  [[ "$lines" =~ ^[0-9]+$ ]] || lines=24
+  echo "$cols $lines"
+}
+
+# Ajusta alto/ancho solicitados a la terminal (deja margen para bordes).
+fit_dims() { # $1=alto deseado $2=ancho deseado -> FIT_H FIT_W
+  local rh="$1" rw="$2" tc tl
+  read -r tc tl <<< "$(term_dims)"
+  FIT_W=$(( rw < tc - 1 ? rw : tc - 1 )); [ "$FIT_W" -lt 46 ] && FIT_W=46
+  FIT_H=$(( rh < tl - 1 ? rh : tl - 1 )); [ "$FIT_H" -lt 10 ] && FIT_H=10
+}
+
+# Envuelve un archivo de texto al ancho interior de una caja para que NUNCA
+# exista scroll horizontal ni lineas cortadas (whiptail textbox no hace wrap).
+wrap_for_box() { # $1=archivo origen $2=ancho total caja $3=archivo destino
+  local src="$1" width="$2" dst="$3" inner=$((width - 4))
+  [ "$inner" -lt 24 ] && inner=24
+  if command -v fold >/dev/null 2>&1; then
+    tr -d '\r' < "$src" | fold -s -w "$inner" > "$dst" 2>/dev/null || cp "$src" "$dst"
+  else
+    cp "$src" "$dst"
+  fi
+}
 
 # Parsea una linea de progreso de Hiddify. El protocolo real es:
 #   ####<porcentaje>####<titulo>####<texto>####
@@ -154,19 +209,24 @@ gauge_render() {
   sleep 0.4
 }
 
-# Ejecuta el cliente Python con gauge (modo creep) y muestra la tabla en textbox.
+# Ejecuta el cliente Python con gauge (modo creep) y muestra el resultado en un
+# textbox AJUSTADO a la terminal y con el texto envuelto (sin cortes).
 # Argumentos: titulo alto ancho args...
 run_box() {
   local title="$1" height="$2" width="$3"; shift 3
-  local tmp rc bg
-  tmp="$(mktemp)"
+  local tmp wrapped rc bg
+  tmp="$(mktemp)"; wrapped="$(mktemp)"
   ( "$PY" "$PANEL_PY" "$@" >"$tmp" 2>&1 ) &
   bg=$!
   gauge_render "$bg" "$title" "Consultando el panel" "$tmp" creep \
-    | whiptail --title "SocksDeck · $title" --gauge "$title" 10 78 0
+    | whiptail --backtitle "$BRAND_TOP" --title "SocksDeck · $title" \
+        --gauge "$title" 9 70 0
   wait "$bg"; rc=$?
-  whiptail --title "$title" --textbox "$tmp" "$height" "$width"
-  rm -f "$tmp"
+  fit_dims "$height" "$width"
+  wrap_for_box "$tmp" "$FIT_W" "$wrapped"
+  whiptail --backtitle "$BRAND_TOP" --title "$title" \
+    --textbox "$wrapped" "$FIT_H" "$FIT_W"
+  rm -f "$tmp" "$wrapped"
   return $rc
 }
 
@@ -191,8 +251,103 @@ build_summary() {
   } > "$out"
 }
 
-# Ejecuta un comando largo con gauge de progreso y muestra un RESUMEN; el
-# registro completo queda como opcion secundaria (no como pantalla principal).
+# Vista de progreso ANSI a todo color (barra naranja + spinner + check).
+# Observa el PID $1; titulo $2; mensaje inicial $3; log $4; modo $5.
+ansi_progress() {
+  local bg="$1" title="$2" msg0="$3" log="$4" mode="${5:-creep}"
+  local tc tl cols W BARW
+  read -r cols tl <<< "$(term_dims)"
+  W=74; [ "$cols" -lt 78 ] && W=$((cols - 2)); [ "$W" -lt 54 ] && W=54
+  BARW=$((W - 26)); [ "$BARW" -gt 38 ] && BARW=38; [ "$BARW" -lt 16 ] && BARW=16
+  local rule=""; local i
+  for ((i = 0; i < W - 4; i++)); do rule+="─"; done
+
+  local seen=0 total pct=0 creep=3 spin_i=0 start=$SECONDS elapsed mm ss
+  local lastmsg="$msg0" line EX_PCT EX_TITLE EX_TEXT
+  local ascii_sp='|/-\'
+  local use_br=0; locale charmap 2>/dev/null | grep -qi utf-8 && use_br=1
+  local br=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  local N=7 first=1 filled empty barf bare spc phase
+
+  printf '\e[?25l'  # ocultar cursor
+  while kill -0 "$bg" 2>/dev/null; do
+    if [ -f "$log" ]; then
+      total="$(wc -l <"$log" 2>/dev/null | tr -dc '0-9')"; total="${total:-0}"
+      if [ "$total" -gt "$seen" ]; then
+        while IFS= read -r line; do
+          case "$line" in
+            *"####"*|*"%"*)
+              progress_parse "$line"
+              if [ -n "$EX_PCT" ]; then
+                [ "$EX_PCT" -gt 100 ] && EX_PCT=100
+                if [ "$EX_PCT" -ge "$pct" ] || [ "$EX_PCT" -eq 100 ]; then pct="$EX_PCT"; fi
+              fi
+              [ -n "$EX_TEXT" ] && lastmsg="$EX_TEXT"
+              [ -z "$EX_TEXT" ] && [ -n "$EX_TITLE" ] && lastmsg="$EX_TITLE"
+              ;;
+            *)
+              if [ "$mode" = "creep" ]; then
+                line="$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//')"
+                [ "${#line}" -gt 3 ] && lastmsg="$line"
+              fi
+              ;;
+          esac
+        done < <(tail -n +"$((seen + 1))" "$log" 2>/dev/null)
+        seen="$total"
+      fi
+    fi
+    if [ "$mode" = "creep" ]; then
+      creep=$((creep + 1)); [ "$creep" -gt 92 ] && creep=92; pct="$creep"
+    fi
+    elapsed=$((SECONDS - start)); mm=$((elapsed / 60)); ss=$((elapsed % 60))
+    if [ "$use_br" = 1 ]; then spc="${br[$((spin_i % 10))]}"; else spc="${ascii_sp:$((spin_i % 4)):1}"; fi
+    spin_i=$((spin_i + 1))
+    phase="$(printf '%s' "$lastmsg" | tr '\n' ' ' | cut -c1-$((W - 20)))"
+    filled=$((pct * BARW / 100)); empty=$((BARW - filled))
+    barf=""; bare=""
+    for ((i = 0; i < filled; i++)); do barf+="█"; done
+    for ((i = 0; i < empty; i++)); do bare+="░"; done
+
+    [ "$first" = 0 ] && printf '\e[%dA' "$N"
+    first=0
+    printf '\r\e[2K  %s%s%s\n' "$A_OR" "$rule" "$A_RST"
+    printf '\r\e[2K  %s%sKODEXDEV%s %s·%s Joel DLC %s·%s SocksDeck%s        %s%3d%%%s\n' \
+      "$A_BOLD" "$A_OR2" "$A_RST" "$A_GY" "$A_RST" "$A_GY" "$A_RST" "$A_GY" "$A_RST" "$A_OR2" "$pct" "$A_RST"
+    printf '\r\e[2K  %s❯%s %s%s%s\n' "$A_OR" "$A_RST" "$A_CY" "$title" "$A_RST"
+    printf '\r\e[2K  %s%s%s%s%s %s%3d%%%s\n' "$A_OR" "$barf" "$A_GY" "$bare" "$A_RST" "$A_OR2" "$pct" "$A_RST"
+    printf '\r\e[2K  %s%s%s %s%s%s\n' "$A_OR2" "$spc" "$A_RST" "$A_W" "$phase" "$A_RST"
+    printf '\r\e[2K  %sT+%d:%02d   ·   modo %s   ·   no cierres la sesion%s\n' "$A_GY" "$mm" "$ss" "$mode" "$A_RST"
+    printf '\r\e[2K  %s%s%s\n' "$A_OR" "$rule" "$A_RST"
+    sleep 0.5
+  done
+
+  # Drenar lineas finales y pintar estado completado al 100%.
+  if [ -f "$log" ]; then
+    while IFS= read -r line; do
+      case "$line" in *"####"*|*"%"*) progress_parse "$line"
+        if [ -n "$EX_PCT" ] && { [ "$EX_PCT" -ge "$pct" ] || [ "$EX_PCT" -eq 100 ]; }; then pct="$EX_PCT"; fi
+        [ -n "$EX_TEXT" ] && lastmsg="$EX_TEXT";;
+      esac
+    done < <(tail -n 8 "$log" 2>/dev/null)
+  fi
+  pct=100
+  phase="$(printf '%s' "$lastmsg" | tr '\n' ' ' | cut -c1-$((W - 24)))"
+  filled=$BARW; empty=0; barf=""; bare=""
+  for ((i = 0; i < filled; i++)); do barf+="█"; done
+  [ "$first" = 0 ] && printf '\e[%dA' "$N"
+  printf '\r\e[2K  %s%s%s\n' "$A_GR" "$rule" "$A_RST"
+  printf '\r\e[2K  %s%sKODEXDEV%s %s·%s Joel DLC %s·%s SocksDeck%s        %s 100%%%s\n' \
+    "$A_BOLD" "$A_OR2" "$A_RST" "$A_GY" "$A_RST" "$A_GY" "$A_RST" "$A_GY" "$A_RST" "$A_GR" "$A_RST"
+  printf '\r\e[2K  %s✔%s %s%s%s\n' "$A_GR" "$A_RST" "$A_CY" "$title" "$A_RST"
+  printf '\r\e[2K  %s%s%s %s 100%%%s\n' "$A_GR" "$barf" "$A_RST" "$A_GR" "$A_RST"
+  printf '\r\e[2K  %s✔ Completado%s %s— %s%s\n' "$A_GR" "$A_RST" "$A_W" "$phase" "$A_RST"
+  printf '\r\e[2K  %sT+%d:%02d%s\n' "$A_GY" "$(( (SECONDS - start) / 60 ))" "$(( (SECONDS - start) % 60 ))" "$A_RST"
+  printf '\r\e[2K  %s%s%s\n' "$A_GR" "$rule" "$A_RST"
+  printf '\e[?25h\n'
+}
+
+# Ejecuta un comando largo con la vista ANSI y muestra un RESUMEN whiptail;
+# el registro completo queda como opcion secundaria.
 # Uso: run_progress_box "Titulo" "Mensaje" comando [args...]
 run_progress_box() {
   local title="$1" msg="$2"; shift 2
@@ -202,14 +357,20 @@ run_progress_box() {
   case " $* " in *" apply "*|*" install "*|*hiddify*) mode="real";; esac
   ( "$@" >"$log" 2>&1; echo $? >"$log.rc" ) &
   bg=$!
-  gauge_render "$bg" "$title" "$msg" "$log" "$mode" \
-    | whiptail --title "SocksDeck · $title" --gauge "$title" 12 78 0
+  ansi_progress "$bg" "$title" "$msg" "$log" "$mode"
   wait "$bg" 2>/dev/null
   rc="$(cat "$log.rc" 2>/dev/null || echo 1)"; rm -f "$log.rc"
   build_summary "$rc" "$log" "$sum"
-  whiptail --title "Resultado · $title" --msgbox "$(cat "$sum")" 20 80
-  if whiptail --title "Registro tecnico" --yesno "Deseas ver el registro completo de esta operacion?" 8 62; then
-    whiptail --title "Registro · $title" --textbox "$log" 24 94
+  fit_dims 20 80
+  whiptail --backtitle "$BRAND_TOP" --title "Resultado · $title" \
+    --msgbox "$(cat "$sum")" "$FIT_H" "$FIT_W"
+  if whiptail --backtitle "$BRAND_TOP" --title "Registro tecnico" \
+       --yesno "Deseas ver el registro completo de esta operacion?" 8 62; then
+    fit_dims 24 94
+    wrap_for_box "$log" "$FIT_W" "$sum.wrap"
+    whiptail --backtitle "$BRAND_TOP" --title "Registro · $title" \
+      --textbox "$sum.wrap" "$FIT_H" "$FIT_W"
+    rm -f "$sum.wrap"
   fi
   rm -f "$log" "$sum"
   return "$rc"
@@ -245,10 +406,15 @@ find_fix_script() {
 }
 
 input() { # titulo prompt default -> INPUT_VALUE
-  INPUT_VALUE=$(whiptail --title "$1" --inputbox "$2" 10 72 "$3" 3>&1 1>&2 2>&3)
+  fit_dims 11 74
+  INPUT_VALUE=$(whiptail --backtitle "$BRAND_TOP" --title "$1" \
+    --inputbox "$2" "$FIT_H" "$FIT_W" "$3" 3>&1 1>&2 2>&3)
 }
 
-confirm() { whiptail --yesno "$1" 9 64; }
+confirm() {
+  fit_dims 11 70
+  whiptail --backtitle "$BRAND_TOP" --yesno "$1" "$FIT_H" "$FIT_W"
+}
 
 # Abre un puerto en el firewall del SO (Hiddify gestiona iptables; regla idempotente).
 ensure_firewall_port() {
@@ -279,7 +445,10 @@ pick_user() {
   done < "$tmp"
   rm -f "$tmp"
   if [ "${#items[@]}" -eq 0 ]; then msg "No hay usuarios en el panel." 8 50; return 1; fi
-  PICKED_UUID=$(whiptail --title "Usuarios del panel" --menu "Selecciona un usuario:" 22 84 12 "${items[@]}" 3>&1 1>&2 2>&3) || return 1
+  fit_dims 23 86
+  local lh=$((FIT_H - 9)); [ "$lh" -gt 14 ] && lh=14; [ "$lh" -lt 7 ] && lh=7
+  PICKED_UUID=$(whiptail --backtitle "$BRAND_TOP" --title "Usuarios del panel" \
+    --menu "Selecciona un usuario:" "$FIT_H" "$FIT_W" "$lh" "${items[@]}" 3>&1 1>&2 2>&3) || return 1
 }
 
 # ── Acciones ──────────────────────────────────────────────────────────────────
@@ -444,8 +613,10 @@ pick_domain() {
   done < "$tmp"
   rm -f "$tmp"
   [ "${#items[@]}" -eq 0 ] && { msg "No se pudieron listar dominios." 8 50; return 1; }
-  PICKED_DOMAIN=$(whiptail --title "Dominio de la suscripcion" --menu \
-    "Elige el dominio cuyo enlace importaste en Hiddify:" 20 84 8 "${items[@]}" 3>&1 1>&2 2>&3) || return 1
+  fit_dims 20 86
+  local lh=$((FIT_H - 8)); [ "$lh" -gt 10 ] && lh=10; [ "$lh" -lt 5 ] && lh=5
+  PICKED_DOMAIN=$(whiptail --backtitle "$BRAND_TOP" --title "Dominio de la suscripcion" --menu \
+    "Elige el dominio cuyo enlace importaste en Hiddify:" "$FIT_H" "$FIT_W" "$lh" "${items[@]}" 3>&1 1>&2 2>&3) || return 1
 }
 
 act_visibility() {
@@ -521,29 +692,75 @@ act_cert_repair() {
   run_box "Verificacion final de dominios" 24 100 domains-check
 }
 
+# ── Splash ASCII KodexDev · Joel DLC ──────────────────────────────────────────
+_splash_kodex() { cat <<'KODEX_ASCII'
+  _  _____  ____  _______  ______  _______     __
+ | |/ / _ \|  _ \| ____\ \/ /  _ \| ____\ \   / /
+ | ' / | | | | | |  _|  \  /| | | |  _|  \ \ / /
+ | . \ |_| | |_| | |___ /  \| |_| | |___  \ V /
+ |_|\_\___/|____/|_____/_/\_\____/|_____|  \_/
+KODEX_ASCII
+}
+_splash_joel() { cat <<'JOEL_ASCII'
+      _  ___  _____ _       ____  _     ____
+     | |/ _ \| ____| |     |  _ \| |   / ___|
+  _  | | | | |  _| | |     | | | | |  | |
+ | |_| | |_| | |___| |___  | |_| | |__| |___
+  \___/ \___/|_____|_____| |____/|_____\____|
+JOEL_ASCII
+}
+
+show_splash() {
+  # Titulo de la ventana PuTTY/xterm
+  printf '\033]0;%s\007' "$BRAND_TOP"
+  command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
+  local rule; rule="$(printf '%*s' 70 '' | tr ' ' '=')"
+  printf '\n'
+  printf '  %s%s%s\n' "$A_OR" "$rule" "$A_RST"
+  while IFS= read -r l; do printf '  %s%s%s\n' "$A_BOLD$A_OR2" "$l" "$A_RST"; done < <(_splash_kodex)
+  printf '\n'
+  while IFS= read -r l; do printf '  %s%s%s\n' "$A_BOLD$A_CY" "$l" "$A_RST"; done < <(_splash_joel)
+  printf '\n'
+  printf '  %s%s%s\n' "$A_OR" "$rule" "$A_RST"
+  printf '   %sSocksDeck Manager%s  ·  %sGestion nativa del Panel Hiddify%s\n' "$A_W" "$A_RST" "$A_GY" "$A_RST"
+  printf '   %sSOCKS5 · Usuarios · Trafico · Certificados TLS · Proxies%s\n' "$A_GY" "$A_RST"
+  printf '   %sKodexDev Proxy%s by %sJoel DLC%s\n' "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
+  printf '  %s%s%s\n\n' "$A_OR" "$rule" "$A_RST"
+  printf '   %s[ ENTER ]%s entrar al menu  %s(o espera 6 s)%s\n' "$A_GR" "$A_RST" "$A_GY" "$A_RST"
+  # Espera Enter o 6 segundos (no bloquea para siempre en ejecuciones automatizadas).
+  read -r -t 6 _splash_key 2>/dev/null || true
+  command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
+}
+
 # ── Bucle del menu ────────────────────────────────────────────────────────────
+show_splash
 while true; do
   COUNT=$("$PY" "$PANEL_PY" pick 2>/dev/null | wc -l | tr -d ' ')
-  CHOICE=$(whiptail --clear --title "SocksDeck · Usuarios SOCKS/Panel" \
-    --backtitle "Gestion nativa Hiddify Panel · $HIDDIFY_DIR" \
-    --menu "Usuarios en panel: ${COUNT:-0}   -   Los cambios se reflejan en la web y en el trafico." 23 80 16 \
-    "1"  "Ver usuarios, trafico y caducidad" \
-    "2"  "Agregar usuario" \
-    "3"  "Generar N usuarios" \
-    "4"  "Importar desde archivo" \
-    "5"  "Renovar / extender caducidad" \
-    "6"  "Exportar CSV y proxies" \
-    "7"  "Eliminar usuario" \
-    "8"  "Estado panel / SOCKS / servicios" \
-    "9"  "Activar SOCKS nativo y aplicar config" \
-    "10" "[*] Instalar KodexDev Proxy (SOCKS directo)" \
-    "11" "Administrar proxies KodexDev (ver/eliminar)" \
-    "12" "Visibilidad de proxies en la suscripcion" \
-    "13" "Verificar dominios (DNS y estado)" \
-    "14" "Verificar certificados TLS" \
-    "15" "Emitir / Renovar certificados (ACME)" \
-    "16" "Reparar certificados / HAProxy / ACME" \
-    "0"  "Salir" \
+  read -r MC ML <<< "$(term_dims)"
+  MH=$(( 28 < ML - 2 ? 28 : ML - 2 )); [ "$MH" -lt 18 ] && MH=18
+  MW=$(( 88 < MC - 1 ? 88 : MC - 1 )); [ "$MW" -lt 62 ] && MW=62
+  LH=$(( MH - 10 )); [ "$LH" -gt 17 ] && LH=17; [ "$LH" -lt 9 ] && LH=9
+  MENU_MSG="   ★ KODEXDEV · JOEL DLC ★
+   Usuarios en panel: ${COUNT:-0}   ·   Los cambios se reflejan en la web y en el tráfico."
+  CHOICE=$(whiptail --clear --backtitle "$BRAND_TOP" --title " SocksDeck Manager " \
+    --menu "$MENU_MSG" "$MH" "$MW" "$LH" \
+    "1"  "👥  Ver usuarios, tráfico y caducidad" \
+    "2"  "➕  Agregar usuario" \
+    "3"  "🔢  Generar N usuarios" \
+    "4"  "📥  Importar desde archivo" \
+    "5"  "🔄  Renovar / extender caducidad" \
+    "6"  "📤  Exportar CSV y proxies" \
+    "7"  "🗑   Eliminar usuario" \
+    "8"  "📊  Estado panel / SOCKS / servicios" \
+    "9"  "🔌  Activar SOCKS nativo y aplicar config" \
+    "10" "⭐  Instalar KodexDev Proxy (SOCKS directo)" \
+    "11" "📋  Administrar proxies KodexDev (ver/eliminar)" \
+    "12" "👁   Visibilidad de proxies en la suscripción" \
+    "13" "🌐  Verificar dominios (DNS y estado)" \
+    "14" "🔒  Verificar certificados TLS" \
+    "15" "📜  Emitir / Renovar certificados (ACME)" \
+    "16" "🛠   Reparar certificados / HAProxy / ACME" \
+    "0"  "🚪  Salir" \
     3>&1 1>&2 2>&3) || break
 
   case "$CHOICE" in

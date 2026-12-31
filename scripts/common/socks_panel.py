@@ -33,6 +33,7 @@ import re
 import socket
 import ssl
 import sys
+import textwrap
 import time
 import urllib.error
 import urllib.request
@@ -775,69 +776,100 @@ def _job_state(t: dict) -> str:
     return str(j.get("state") or j.get("status") or "").lower() if isinstance(j, dict) else ""
 
 
+def _print_wrapped(prefix: str, text: str, width: int = 66) -> None:
+    """Imprime un parrafo con la primera linea prefijada y el resto alineado."""
+    cont = " " * (len(prefix) + 1)
+    body_w = max(24, width - len(prefix) - 1)
+    chunks = textwrap.wrap(str(text), width=body_w) or [""]
+    print(prefix + " " + chunks[0])
+    for c in chunks[1:]:
+        print(cont + c)
+
+
 def cmd_domains_check(p: "Panel", _a) -> int:
     doms = _all_domains(p)
     pub = _public_ip()
-    print(f"IP publica del servidor: {pub}")
-    print(f"{'ID':<4}{'DOMINIO':<34}{'MODO':<16}{'DNS':<5}{'TLS':<13}{'EMISOR':<24}VENCE")
-    print("-" * 112)
-    problems = 0
+    valid_n = err_n = dns_n = 0
+    print("=" * 70)
+    print(" VERIFICACION DE DOMINIOS Y DNS")
+    print(f" IP publica del servidor: {pub}")
+    print("=" * 70)
     for d in doms:
         t = d.get("tls") or {}
         needs = bool(t.get("needs_valid"))
-        ips, here, src = _domain_dns(p, d)
-        dns = "OK" if here is True else ("NO" if here is False else "?")
+        ips, here, _src = _domain_dns(p, d)
         status = str(t.get("status") or "-")
-        err = t.get("error")
-        # Un solo conteo por dominio con cualquier problema (solo los que DEBEN cert real).
-        domain_problem = bool(
-            needs and (here is False or status != "valid" or bool(err))
-        )
-        if domain_problem:
-            problems += 1
+        err = t.get("error") or ""
+        host = str(d.get("domain") or "")
         issuer = str(t.get("issuer") or t.get("ca") or "-")
         exp = str(t.get("expires_at") or "-")[:10]
-        mode_s = f"{d.get('mode')}/{d.get('fake_mode')}"[:16]
-        print(f"{d.get('id'):<4}{str(d.get('domain'))[:34]:<34}"
-              f"{mode_s:<16}{dns:<5}{status[:13]:<13}{issuer[:24]:<24}{exp}")
-        if ips:
-            print(f"     DNS({src}): {', '.join(ips[:6])}")
+        job = _job_state(t)
+        print()
+        print(f"[{d.get('id')}] {host}")
+        kind = f"{d.get('mode')}/{d.get('fake_mode')}"
+        if not needs:
+            print(f"    Tipo : {kind}  (dominio senuelo REALITY/decoy)")
+        else:
+            print(f"    Tipo : {kind}")
+        ip_s = ", ".join(ips[:4]) if ips else "sin resolucion"
+        if here is True:
+            print(f"    DNS  : OK  {ip_s}  (este servidor)")
+        elif here is False:
+            print(f"    DNS  : NO  {ip_s}  (no apunta al VPS)")
+            if needs:
+                dns_n += 1
+        else:
+            print(f"    DNS  : ?   {ip_s}")
+        print(f"    TLS  : {status}")
+        print(f"    Emisor: {issuer}")
+        print(f"    Vence: {exp}")
+        if needs and status == "valid":
+            valid_n += 1
+        if job in ("running", "pending", "queued"):
+            print(f"    Job  : {job} (emision en curso)")
+        if err and needs:
+            err_n += 1
+            _print_wrapped("    ACME :", err, width=64)
+        elif err and not needs:
+            _print_wrapped("    Nota :", "error ACME del dominio senuelo (ruido del panel, no afecta).", width=64)
         if here is False and needs:
-            print("     SUGERENCIA: si el dominio pasa por Cloudflare/CDN (nube naranja), el reto")
-            print("     HTTP-01 puede atravesarlo; si la emision falla, pon el registro A en DNS-only")
-            print("     (nube gris) o configura DNS-01 con la API de Cloudflare.")
-        if err:
-            print(f"     ERROR ACME: {str(err)[:180]}")
-        job = t.get("job")
-        if isinstance(job, dict) and _job_state(t) in ("running", "pending", "queued"):
-            print(f"     JOB: {_job_state(t)}")
-    print("-" * 112)
-    print("DNS OK = el dominio resuelve a este servidor. TLS 'valid' = certificado de CA real;")
-    print("'self_signed' = autofirmado (el navegador marca 'Not secure').")
-    print(f"Problemas detectados: {problems}")
+            print("    Guia : si usas Cloudflare (nube naranja) el reto HTTP-01 puede")
+            print("           pasar por el; si falla, pon el A en DNS-only (nube gris).")
+    print()
+    print("-" * 70)
+    print(f"Resumen: {len(doms)} dominios | {valid_n} certs validos | "
+          f"{dns_n} DNS externo | {err_n} errores ACME")
+    print("TLS valid = CA real; self_signed = autofirmado (Not secure).")
     return 0
 
 
 def cmd_certs_list(p: "Panel", _a) -> int:
     doms = _all_domains(p)
-    print(f"{'ID':<4}{'DOMINIO':<32}{'ESTADO':<14}{'CA/EMISOR':<28}{'EXPIRA':<12}{'AUTO':<6}JOB")
-    print("-" * 110)
+    print("=" * 70)
+    print(" CERTIFICADOS TLS")
+    print("=" * 70)
     for d in doms:
         t = d.get("tls") or {}
         job = _job_state(t) or "-"
-        print(f"{d.get('id'):<4}{str(d.get('domain'))[:32]:<32}"
-              f"{str(t.get('status') or '-')[:14]:<14}"
-              f"{str(t.get('issuer') or t.get('ca') or '-')[:28]:<28}"
-              f"{str(t.get('expires_at') or '-')[:10]:<12}"
-              f"{('si' if t.get('auto_renew') else 'no'):<6}{job}")
-        if t.get("error"):
-            print(f"     error: {str(t['error'])[:200]}")
+        print()
+        print(f"[{d.get('id')}] {d.get('domain')}")
+        print(f"    Estado : {t.get('status') or '-'}   "
+              f"Auto-renovacion: {'si' if t.get('auto_renew') else 'no'}   Job: {job}")
+        print(f"    Emisor : {t.get('issuer') or t.get('ca') or '-'}")
+        print(f"    Emitido: {str(t.get('issued_at') or '-')[:19]}   "
+              f"Vence: {str(t.get('expires_at') or '-')[:10]}")
+        if t.get("error") and t.get("needs_valid"):
+            _print_wrapped("    Error :", t["error"], width=66)
+        elif t.get("error"):
+            print("    Nota  : error ACME de dominio senuelo (no requiere cert).")
     certdir = HIDDIFY_DIR / "data" / "cert"
-    print(f"\nDirectorio de certificados: {certdir}")
+    print()
+    print("-" * 70)
+    print(f"Directorio: {certdir}")
     if certdir.is_dir():
         for f in sorted(certdir.iterdir()):
             if f.is_file() and f.suffix.lower() in (".crt", ".pem", ".key"):
-                print(f"  {f.name:<48} {f.stat().st_size:>8} bytes")
+                print(f"  {f.name[:46]:<46} {f.stat().st_size:>8} B")
     else:
         print("  (directorio no existe)")
     return 0
