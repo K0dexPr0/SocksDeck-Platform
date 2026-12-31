@@ -30,8 +30,10 @@ import datetime as dt
 import json
 import os
 import re
+import socket
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -737,6 +739,191 @@ def cmd_autoconf(p: "Panel", a) -> int:
     return 0
 
 
+# ── Dominios y certificados TLS (ACME) ────────────────────────────────────────
+def _all_domains(p: "Panel") -> list[dict]:
+    _, data = p.call("GET", "/domains-page/")
+    if isinstance(data, dict):
+        return data.get("domains") or []
+    return data or []
+
+
+def _domain_dns(p: "Panel", d: dict) -> tuple[list[str], bool | None, str]:
+    """(ips, apunta_al_servidor?, origen). Usa la API del panel y cae a DNS local."""
+    did = d.get("id")
+    try:
+        _, r = p.call("GET", f"/domains-page/{did}/ips/", timeout=15)
+        ips = [str(x.get("ip")) for x in (r or {}).get("ips", []) if x.get("ip")]
+        if ips:
+            mine = any(x.get("is_server_ip") for x in (r or {}).get("ips", []))
+            return ips, bool(mine), "panel"
+    except Exception:
+        pass
+    host = str(d.get("domain") or "").strip()
+    if not host:
+        return [], None, "vacio"
+    try:
+        ips = sorted({ai[4][0] for ai in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)})
+    except Exception:
+        return [], None, "dns-error"
+    pub = _public_ip()
+    here = (pub in ips) if pub and pub != "SERVER_IP" else None
+    return ips, here, "dns"
+
+
+def _job_state(t: dict) -> str:
+    j = (t or {}).get("job") or {}
+    return str(j.get("state") or j.get("status") or "").lower() if isinstance(j, dict) else ""
+
+
+def cmd_domains_check(p: "Panel", _a) -> int:
+    doms = _all_domains(p)
+    pub = _public_ip()
+    print(f"IP publica del servidor: {pub}")
+    print(f"{'ID':<4}{'DOMINIO':<34}{'MODO':<16}{'DNS':<5}{'TLS':<13}{'EMISOR':<24}VENCE")
+    print("-" * 112)
+    problems = 0
+    for d in doms:
+        t = d.get("tls") or {}
+        needs = bool(t.get("needs_valid"))
+        ips, here, src = _domain_dns(p, d)
+        dns = "OK" if here is True else ("NO" if here is False else "?")
+        status = str(t.get("status") or "-")
+        err = t.get("error")
+        # Un solo conteo por dominio con cualquier problema (solo los que DEBEN cert real).
+        domain_problem = bool(
+            needs and (here is False or status != "valid" or bool(err))
+        )
+        if domain_problem:
+            problems += 1
+        issuer = str(t.get("issuer") or t.get("ca") or "-")
+        exp = str(t.get("expires_at") or "-")[:10]
+        mode_s = f"{d.get('mode')}/{d.get('fake_mode')}"[:16]
+        print(f"{d.get('id'):<4}{str(d.get('domain'))[:34]:<34}"
+              f"{mode_s:<16}{dns:<5}{status[:13]:<13}{issuer[:24]:<24}{exp}")
+        if ips:
+            print(f"     DNS({src}): {', '.join(ips[:6])}")
+        if err:
+            print(f"     ERROR ACME: {str(err)[:180]}")
+        job = t.get("job")
+        if isinstance(job, dict) and _job_state(t) in ("running", "pending", "queued"):
+            print(f"     JOB: {_job_state(t)}")
+    print("-" * 112)
+    print("DNS OK = el dominio resuelve a este servidor. TLS 'valid' = certificado de CA real;")
+    print("'self_signed' = autofirmado (el navegador marca 'Not secure').")
+    print(f"Problemas detectados: {problems}")
+    return 0
+
+
+def cmd_certs_list(p: "Panel", _a) -> int:
+    doms = _all_domains(p)
+    print(f"{'ID':<4}{'DOMINIO':<32}{'ESTADO':<14}{'CA/EMISOR':<28}{'EXPIRA':<12}{'AUTO':<6}JOB")
+    print("-" * 110)
+    for d in doms:
+        t = d.get("tls") or {}
+        job = _job_state(t) or "-"
+        print(f"{d.get('id'):<4}{str(d.get('domain'))[:32]:<32}"
+              f"{str(t.get('status') or '-')[:14]:<14}"
+              f"{str(t.get('issuer') or t.get('ca') or '-')[:28]:<28}"
+              f"{str(t.get('expires_at') or '-')[:10]:<12}"
+              f"{('si' if t.get('auto_renew') else 'no'):<6}{job}")
+        if t.get("error"):
+            print(f"     error: {str(t['error'])[:200]}")
+    certdir = HIDDIFY_DIR / "data" / "cert"
+    print(f"\nDirectorio de certificados: {certdir}")
+    if certdir.is_dir():
+        for f in sorted(certdir.iterdir()):
+            if f.is_file() and f.suffix.lower() in (".crt", ".pem", ".key"):
+                print(f"  {f.name:<48} {f.stat().st_size:>8} bytes")
+    else:
+        print("  (directorio no existe)")
+    return 0
+
+
+def cmd_cert_issue(p: "Panel", a) -> int:
+    doms = _all_domains(p)
+    targets: list[dict] = []
+    if str(a.domain).lower() == "all":
+        for d in doms:
+            t = d.get("tls") or {}
+            host = str(d.get("domain") or "")
+            if not t.get("needs_valid"):
+                print(f"[OMIT] {host or d.get('id')}: no necesita certificado real "
+                      f"(modo {d.get('mode')}/{d.get('fake_mode')}, REALITY/decoy)")
+                continue
+            if "*" in host:
+                print(f"[OMIT] {host}: wildcard (se valida por DNS/CDN)")
+                continue
+            if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
+                print(f"[OMIT] {host}: IP directa (usa certificado autofirmado; "
+                      f"el nombre .sslip.io es el que puede emitir CA)")
+                continue
+            if not getattr(a, "ignore_dns", False):
+                _ips, here, _src = _domain_dns(p, d)
+                if here is False:
+                    print(f"[OMIT] {host}: NO apunta a este servidor; corrije el DNS o usa --ignore-dns")
+                    continue
+            targets.append(d)
+    else:
+        try:
+            did = int(a.domain)
+        except ValueError:
+            print("--domain debe ser 'all' o un ID numerico", file=sys.stderr)
+            return 2
+        targets = [d for d in doms if int(d.get("id") or -1) == did]
+        if not targets:
+            print(f"dominio {did} no encontrado", file=sys.stderr)
+            return 2
+
+    if not targets:
+        print("No hay dominios elegibles para emitir certificado.")
+        return 0
+
+    bad = 0
+    for d in targets:
+        did, host = d.get("id"), d.get("domain")
+        print(f"==> Solicitando certificado para {host} (id {did}) ...")
+        try:
+            _, cur = p.call("POST", f"/domains-page/{did}/certificate/", {}, timeout=30)
+        except Exception as e:  # noqa: BLE001
+            print(f"    ERROR al solicitar: {str(e)[:220]}")
+            bad += 1
+            continue
+        if not getattr(a, "wait", False):
+            print("    solicitud enviada (sin --wait).")
+            continue
+
+        deadline = time.time() + max(30, int(a.timeout))
+        final = cur or {}
+        while time.time() < deadline:
+            time.sleep(4)
+            try:
+                _, final = p.call("GET", f"/domains-page/{did}/certificate/", timeout=20)
+            except Exception:
+                continue
+            st = _job_state(final)
+            if st in ("done", "failed", "error", "success"):
+                break
+            if str(final.get("status")) == "valid" and st not in ("running", "pending", "queued"):
+                break
+
+        status = final.get("status")
+        issuer = final.get("issuer") or final.get("ca") or ""
+        err = final.get("error") or ""
+        job = final.get("job") if isinstance(final.get("job"), dict) else {}
+        jerr = (job or {}).get("error") or ""
+        if str(status) == "valid" or _job_state(final) == "done":
+            print(f"    OK: status={status} issuer={issuer} expira={final.get('expires_at')}")
+        else:
+            bad += 1
+            print(f"    FALLO: status={status} job={_job_state(final)} "
+                  f"error={str(err or jerr)[:240]}")
+            print("    Sugerencia: verifica puerto 80 abierto y HAProxy activo "
+                  "(menu -> Reparar certificados).")
+
+    print(f"Resumen emision: {len(targets) - bad} correcto(s), {bad} fallo(s).")
+    return 1 if bad else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="socks_panel")
     ap.add_argument("--base"); ap.add_argument("--secret"); ap.add_argument("--key")
@@ -788,6 +975,14 @@ def main() -> int:
     ac = sub.add_parser("autoconf")
     ac.add_argument("--write", action="store_true")
 
+    sub.add_parser("domains-check")
+    sub.add_parser("certs-list")
+    ci = sub.add_parser("cert-issue")
+    ci.add_argument("--domain", default="all")
+    ci.add_argument("--wait", action="store_true")
+    ci.add_argument("--timeout", type=int, default=150)
+    ci.add_argument("--ignore-dns", action="store_true")
+
     e = sub.add_parser("export")
     e.add_argument("--csv", default=str(EXPORT_CSV)); e.add_argument("--proxies", default=str(EXPORT_PROXIES))
 
@@ -812,6 +1007,8 @@ def main() -> int:
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
         "vis-set": cmd_vis_set, "vis-preset": cmd_vis_preset,
         "vis-auto": cmd_vis_auto, "autoconf": cmd_autoconf,
+        "domains-check": cmd_domains_check, "certs-list": cmd_certs_list,
+        "cert-issue": cmd_cert_issue,
     }
     return handlers[a.cmd](panel, a)
 

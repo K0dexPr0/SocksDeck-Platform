@@ -14,6 +14,7 @@ set -u
 
 HIDDIFY_DIR="${HIDDIFY_DIR:-/opt/hiddify-manager}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+SOCKSDECK_RAW="https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main"
 
 # Localizacion del cliente Python (junto al script o en el arbol instalado)
 PANEL_PY=""
@@ -43,16 +44,82 @@ fi
 # ── Helpers UI ────────────────────────────────────────────────────────────────
 msg() { whiptail --title "SocksDeck" --msgbox "$1" "${2:-12}" "${3:-72}"; }
 
-# Ejecuta el cliente y muestra salida en un textbox. Argumentos: titulo alto ancho args...
+# Gauge animado (barra rebotando + puntos) mientras vive el PID $3.
+gauge_pulse() {
+  local title="$1" msg="$2" bg="$3"
+  (
+    pct=12; up=1; dots=0; d=""; i=0
+    while kill -0 "$bg" 2>/dev/null; do
+      if [ "$up" = 1 ]; then pct=$((pct + 4)); [ "$pct" -ge 86 ] && up=0
+      else pct=$((pct - 4)); [ "$pct" -le 14 ] && up=1; fi
+      dots=$(( (dots + 1) % 4 )); d=""
+      i=0; while [ "$i" -lt "$dots" ]; do d="$d."; i=$((i + 1)); done
+      printf '%s\n%s %s\n' "$pct" "$msg" "$d"
+      sleep 1
+    done
+    printf '100\n%s — completado\n' "$msg"
+  ) | whiptail --title "SocksDeck" --gauge "$title" 10 78 0
+}
+
+# Ejecuta el cliente Python con gauge animado y muestra salida en un textbox.
+# Argumentos: titulo alto ancho args...
 run_box() {
   local title="$1" height="$2" width="$3"; shift 3
-  local tmp rc
+  local tmp rc bg
   tmp="$(mktemp)"
-  "$PY" "$PANEL_PY" "$@" >"$tmp" 2>&1
-  rc=$?
+  ( "$PY" "$PANEL_PY" "$@" >"$tmp" 2>&1 ) &
+  bg=$!
+  gauge_pulse "$title" "Consultando el panel" "$bg"
+  wait "$bg"; rc=$?
   whiptail --title "$title" --textbox "$tmp" "$height" "$width"
   rm -f "$tmp"
   return $rc
+}
+
+# Ejecuta un comando largo arbitrario con gauge animado y muestra el registro.
+# Uso: run_progress_box "Titulo" "Mensaje" comando [args...]
+run_progress_box() {
+  local title="$1" msg="$2"; shift 2
+  local log rc bg
+  log="$(mktemp)"
+  ( "$@" >"$log" 2>&1 ) &
+  bg=$!
+  gauge_pulse "$title" "$msg" "$bg"
+  wait "$bg"; rc=$?
+  if [ -s "$log" ]; then
+    whiptail --title "$title — registro" --textbox "$log" 22 92
+  fi
+  rm -f "$log"
+  return $rc
+}
+
+# Localiza el CLI de Hiddify (hiddify apply).
+find_hiddify_bin() {
+  if command -v hiddify >/dev/null 2>&1; then echo "hiddify"; return 0; fi
+  local c
+  for c in /usr/bin/hiddify /usr/local/bin/hiddify \
+           "$HIDDIFY_DIR/scripts/hiddify" "$HIDDIFY_DIR/hiddify.sh"; do
+    [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  return 1
+}
+
+# Localiza (o descarga) el reparador de HAProxy/Debian.
+find_fix_script() {
+  local c tmp
+  for c in \
+    "$HIDDIFY_DIR/scripts/common/fix-haproxy-debian.sh" \
+    "/opt/SocksDeck-Platform/scripts/fixes/fix-haproxy-debian.sh" \
+    "$SCRIPT_DIR/../../scripts/fixes/fix-haproxy-debian.sh" \
+    "$SCRIPT_DIR/../fixes/fix-haproxy-debian.sh"; do
+    [ -f "$c" ] && { echo "$c"; return 0; }
+  done
+  tmp="$(mktemp 2>/dev/null || echo /tmp/fix-haproxy.sh)"
+  if curl -fsSL --retry 2 --connect-timeout 15 \
+       "$SOCKSDECK_RAW/scripts/fixes/fix-haproxy-debian.sh" -o "$tmp" 2>/dev/null; then
+    echo "$tmp"; return 0
+  fi
+  rm -f "$tmp"; return 1
 }
 
 input() { # titulo prompt default -> INPUT_VALUE
@@ -176,15 +243,14 @@ act_enable_socks() {
 }
 
 act_apply() {
-  if [ -x /usr/bin/hiddify ]; then
-    confirm "Esto ejecutara 'hiddify apply' (regenera y aplica toda la config). ¿Continuar?" 10 70 || return
-    clear
-    /usr/bin/hiddify apply --no-gui 2>&1 | tail -n 40
-    echo
-    read -r -p "Pulsa Enter para volver al menu..." _
-  else
-    msg "No se encontro el CLI hiddify. Los cambios de usuarios ya se aplican solos por la API." 10 70
+  local hb
+  if ! hb="$(find_hiddify_bin)"; then
+    msg "No se encontro el CLI hiddify. Los cambios de usuarios se aplican por API; para proxies usa la opcion 16 (reparar/aplicar)." 11 72
+    return
   fi
+  confirm "Esto ejecutara 'hiddify apply' (regenera y aplica toda la config).\nPuede tardar varios minutos; veras una barra de progreso animada." 12 74 || return
+  run_progress_box "Aplicar configuracion Hiddify" "hiddify apply --no-gui (puede tardar)" "$hb" apply --no-gui
+  msg "Aplicacion finalizada. Si el registro muestra avisos, usa la opcion 16 (Reparar certificados/HAProxy)." 10 72
 }
 
 # ── KodexDev Proxy SOCKS directo (Custom Proxy del Panel) ─────────────────────
@@ -208,16 +274,15 @@ act_kodex_install() {
 
   ensure_firewall_port "$port"
   if confirm "Proxy guardado en el Panel (puerto $port, usuario $user).\n\n¿Aplicar configuracion ahora para abrir el listener y regenerar Xray?"; then
-    clear
-    if [ -x /usr/bin/hiddify ]; then
-      /usr/bin/hiddify apply --no-gui 2>&1 | tail -n 30
+    local hb
+    if hb="$(find_hiddify_bin)"; then
+      run_progress_box "Aplicar configuracion" "hiddify apply --no-gui" "$hb" apply --no-gui
     else
-      systemctl restart hiddify-xray hiddify-haproxy 2>&1 | tail -n 10 || true
+      run_progress_box "Reiniciando servicios" "hiddify-xray + hiddify-haproxy" \
+        bash -c "systemctl restart hiddify-xray hiddify-haproxy"
     fi
     ensure_firewall_port "$port"
-    echo
-    echo "Proxy disponible en 0.0.0.0:$port  user=$user"
-    read -r -p "Pulsa Enter para volver al menu..." _
+    msg "Listo. Proxy en 0.0.0.0:$port  user=$user\n\nPrueba en el VPS:\ncurl --socks5-hostname '$user:$pass@127.0.0.1:$port' https://api.ipify.org" 12 74
   fi
 }
 
@@ -303,25 +368,60 @@ act_visibility() {
   done
 }
 
+# ── Dominios y certificados TLS (verificar / emitir / reparar) ───────────────
+act_domains_check() { run_box "Verificar dominios y DNS" 24 100 domains-check; }
+act_certs_list()    { run_box "Certificados TLS" 24 100 certs-list; }
+
+act_cert_issue() {
+  confirm "Solicitar/renovar AHORA los certificados reales (Let's Encrypt/ZeroSSL)\npara los dominios que apuntan a este servidor.\n\nEl proceso puede tardar 1-3 min por dominio y muestra una barra de progreso." 13 76 || return
+  run_progress_box "Emitir certificados TLS" "ACME en curso (HTTP-01 por HAProxy)" \
+    "$PY" "$PANEL_PY" cert-issue --domain all --wait --timeout 170
+  run_box "Estado de dominios tras la emision" 24 100 domains-check
+}
+
+act_cert_repair() {
+  confirm "Reparacion completa de certificados:\n\n 1) HAProxy: repo Debian, paquete haproxy-awslc y servicio\n 2) hiddify apply (regenera config y el mapa de retos ACME)\n 3) Emision forzada de certificados pendientes\n 4) Verificacion final de DNS/TLS\n\n¿Continuar?" 16 78 || return
+  local fix hb
+  if fix="$(find_fix_script)"; then
+    run_progress_box "Reparar HAProxy" "Instalando/validando HAProxy (puede tardar)" bash "$fix" \
+      || msg "El reparador HAProxy reporto errores; continuo con apply y ACME." 10 72
+  else
+    msg "No se encontro el reparador HAProxy y no se pudo descargar.\nActualiza el despliegue (bootstrap) y reintenta." 11 72
+  fi
+  if hb="$(find_hiddify_bin)"; then
+    run_progress_box "Aplicar configuracion" "hiddify apply --no-gui" "$hb" apply --no-gui
+  else
+    run_progress_box "Reiniciando HAProxy/panel" "systemctl restart" \
+      bash -c "systemctl restart hiddify-haproxy hiddify-panel hiddify-xray || true"
+  fi
+  run_progress_box "Emitir certificados" "ACME forzado para dominios del servidor" \
+    "$PY" "$PANEL_PY" cert-issue --domain all --wait --timeout 170
+  run_box "Verificacion final de dominios" 24 100 domains-check
+}
+
 # ── Bucle del menu ────────────────────────────────────────────────────────────
 while true; do
   COUNT=$("$PY" "$PANEL_PY" pick 2>/dev/null | wc -l | tr -d ' ')
   CHOICE=$(whiptail --clear --title "SocksDeck · Usuarios SOCKS/Panel" \
     --backtitle "Gestion nativa Hiddify Panel · $HIDDIFY_DIR" \
-    --menu "Usuarios en panel: ${COUNT:-0}\nLos cambios se reflejan en la web y en el trafico." 22 86 12 \
-    "1" "Ver usuarios, trafico y caducidad" \
-    "2" "Agregar usuario" \
-    "3" "Generar N usuarios" \
-    "4" "Importar desde archivo" \
-    "5" "Renovar / extender caducidad" \
-    "6" "Exportar CSV y proxies" \
-    "7" "Eliminar usuario" \
-    "8" "Estado panel / SOCKS / servicios" \
-    "9" "Activar SOCKS nativo y aplicar config" \
+    --menu "Usuarios en panel: ${COUNT:-0}   ·   Los cambios se reflejan en la web y en el trafico." 23 80 15 \
+    "1"  "Ver usuarios, trafico y caducidad" \
+    "2"  "Agregar usuario" \
+    "3"  "Generar N usuarios" \
+    "4"  "Importar desde archivo" \
+    "5"  "Renovar / extender caducidad" \
+    "6"  "Exportar CSV y proxies" \
+    "7"  "Eliminar usuario" \
+    "8"  "Estado panel / SOCKS / servicios" \
+    "9"  "Activar SOCKS nativo y aplicar config" \
     "10" "⭐ Instalar KodexDev Proxy (SOCKS directo)" \
     "11" "Administrar proxies KodexDev (ver/eliminar)" \
     "12" "👁 Visibilidad de proxies en la suscripcion" \
-    "0" "Salir" \
+    "13" "🌐 Verificar dominios (DNS y estado)" \
+    "14" "🔒 Verificar certificados TLS" \
+    "15" "📜 Emitir / Renovar certificados" \
+    "16" "🛠 Reparar certificados / HAProxy / ACME" \
+    "0"  "Salir" \
     3>&1 1>&2 2>&3) || break
 
   case "$CHOICE" in
@@ -337,6 +437,10 @@ while true; do
     10) act_kodex_install ;;
     11) act_kodex_manage ;;
     12) act_visibility ;;
+    13) act_domains_check ;;
+    14) act_certs_list ;;
+    15) act_cert_issue ;;
+    16) act_cert_repair ;;
     0|"") break ;;
   esac
 done

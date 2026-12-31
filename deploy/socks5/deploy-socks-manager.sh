@@ -155,6 +155,14 @@ else
   err "No se pudieron instalar los archivos del parche del validador"
 fi
 
+# Reparador HAProxy/Debian (lo usa el menu: opcion 16 Certificados/HAProxy)
+if fetch_to "scripts/fixes/fix-haproxy-debian.sh" "$HIDDIFY_DIR/scripts/common/fix-haproxy-debian.sh"; then
+  chmod 0755 "$HIDDIFY_DIR/scripts/common/fix-haproxy-debian.sh"
+  ok "Reparador HAProxy/Debian instalado (menu opcion 16)"
+else
+  err "No se pudo instalar scripts/fixes/fix-haproxy-debian.sh"
+fi
+
 # Verificacion de conexion con la API del panel (solo lectura)
 PYBIN="$(command -v python3 || echo /opt/hiddify-manager/.venv313/bin/python)"
 if "$PYBIN" "$HIDDIFY_DIR/scripts/common/socks_panel.py" health >/tmp/socksdeck-health 2>&1; then

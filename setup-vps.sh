@@ -343,6 +343,13 @@ else
     || warn "No se pudo aplicar vis-auto; hazlo manualmente con: sudo socks-manager -> 12"
 fi
 
+# ── 8b. Emitir certificados TLS reales (dominios que apuntan al VPS) ──────────
+# Fuerza ACME (Let's Encrypt/ZeroSSL) via API; el propio cliente filtra los
+# dominios cuyo DNS no apunta al servidor para no provocar fallos/backoff.
+step "8b/9 Certificados TLS de los dominios"
+"$PY" "$PANEL_PY" cert-issue --domain all --wait --timeout 110 2>&1 | sed 's/^/    /' \
+  || warn "La emision de certificados quedo pendiente. En el menu: 15 Emitir o 16 Reparar."
+
 # ── 9. Resumen final ─────────────────────────────────────────────────────────
 step "9/9 Resumen"
 PUB_IP="$(curl -4 -fsS --max-time 10 https://api.ipify.org 2>/dev/null \
