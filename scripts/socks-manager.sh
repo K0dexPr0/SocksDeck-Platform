@@ -981,47 +981,86 @@ play_banner_art() {
   done
 }
 
-show_splash() {
-  # Titulo de la ventana PuTTY/xterm
+# Pantalla de entrada ANIMADA y PERSISTENTE. Redibuja el banner en bucle
+# mientras espera una tecla (1/2/3 o Enter). El resultado queda en ENTRY_CHOICE.
+run_entry_screen() {
   printf '\033]0;%s\007' "$BRAND_TOP"
-  command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
-  local cols; cols="$(banner_cols)"
-  # El bloque ASCII mide ~52 columnas; la regla y el padding NUNCA deben
-  # sumar mas que el ancho real (si no, el telefono parte la regla en lineas
-  # sueltas a la izquierda).
-  local artw=52
-  local pad=$(( (cols - artw) / 2 )); [ "$pad" -lt 0 ] && pad=0
-  local rw=$(( cols - pad - 1 )); [ "$rw" -gt 66 ] && rw=66; [ "$rw" -lt 12 ] && rw=12
-  local sp; sp="$(printf '%*s' "$pad" '')"
+  local cols rows; read -r cols rows <<< "$(term_dims)"
+  [[ "$cols" =~ ^[0-9]+$ ]] || cols=40
+  local K=() J=() i l bw=0
+  mapfile -t K < <(_splash_kodex)
+  mapfile -t J < <(_splash_joel)
+  for i in "${!K[@]}"; do K[$i]="${K[$i]%"${K[$i]##*[! ]}"}"; l=${#K[$i]}; (( l > bw )) && bw=$l; done
+  for i in "${!J[@]}"; do J[$i]="${J[$i]%"${J[$i]##*[! ]}"}"; l=${#J[$i]}; (( l > bw )) && bw=$l; done
+  local bp=$(( (cols - bw) / 2 )); (( bp < 0 )) && bp=0
+  local rw=$(( cols - 2 )); (( rw > 64 )) && rw=64; (( rw < 14 )) && rw=14
+  local rp=$(( (cols - rw) / 2 )); (( rp < 0 )) && rp=0
   local rule; rule="$(printf '%*s' "$rw" '' | tr ' ' '=')"
-  printf '\n'
-  printf '%s%s%s%s\n' "$sp" "$A_OR" "$rule" "$A_RST"
-  play_banner_art "$sp"
-  printf '\n'
-  printf '%s%s%s%s\n' "$sp" "$A_OR" "$rule" "$A_RST"
-  printf '%s %sSocksDeck Manager%s · %sGestion nativa del Panel Hiddify%s\n' "$sp" "$A_W" "$A_RST" "$A_GY" "$A_RST"
-  printf '%s %sSOCKS5 · Usuarios · Trafico · Certificados · Proxies%s\n' "$sp" "$A_GY" "$A_RST"
-  printf '%s %sKodexDev Proxy%s by %sJoel DLC%s\n' "$sp" "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
-  printf '%s%s%s%s\n\n' "$sp" "$A_OR" "$rule" "$A_RST"
-  printf '\n'
-  printf '%s  %s[1]%s SocksDeck   %s[2]%s Hiddify   %s[3]%s Shell\n' \
-    "$sp" "$A_GR" "$A_W" "$A_OR2" "$A_W" "$A_CY" "$A_W"
-  local sel
-  read -r -p "$(printf '%s  Elige 1-3 [1]: ' "$sp")" sel 2>/dev/null || sel=1
-  case "${sel:-1}" in
+  local opt_plain="[1] SocksDeck   [2] Hiddify   [3] Shell"
+  local op=$(( (cols - ${#opt_plain}) / 2 )); (( op < 1 )) && op=1
+
+  local frame=0 buf="" ch color n hot
+  printf '\e[2J\e[?25l'
+  while true; do
+    printf '\e[H'
+    # Regla superior
+    printf '\e[K%*s%s%s%s\n' "$rp" '' "$A_OR" "$rule" "$A_RST"
+    # Arte KODEX (5 lineas) con barrido de brillo
+    for ((n=0; n<5; n++)); do
+      hot=$(( frame % 11 ))
+      if [ "$n" -eq "$hot" ]; then color="$A_BOLD$A_W"; else color="$A_BOLD$A_OR2"; fi
+      printf '\e[K%*s%s%s%s\n' "$bp" '' "$color" "${K[$n]}" "$A_RST"
+    done
+    printf '\e[K\n'
+    # Arte JOEL (5 lineas)
+    for ((n=0; n<5; n++)); do
+      if [ $((n+6)) -eq "$hot" ]; then color="$A_BOLD$A_W"; else color="$A_BOLD$A_CY"; fi
+      printf '\e[K%*s%s%s%s\n' "$bp" '' "$color" "${J[$n]}" "$A_RST"
+    done
+    # Regla + subtitulos
+    printf '\e[K%*s%s%s%s\n' "$rp" '' "$A_OR" "$rule" "$A_RST"
+    printf '\e[K%*s%sSocksDeck Manager%s - %sPanel Hiddify%s\n' "$bp" '' "$A_W" "$A_RST" "$A_GY" "$A_RST"
+    printf '\e[K%*s%sSOCKS5 - Usuarios - Trafico - Certificados - QR%s\n' "$bp" '' "$A_GY" "$A_RST"
+    printf '\e[K%*s%sKodexDev Proxy%s by %sJoel DLC%s\n' "$bp" '' "$A_OR2" "$A_RST" "$A_OR2" "$A_RST"
+    printf '\e[K%*s%s%s%s\n' "$rp" '' "$A_OR" "$rule" "$A_RST"
+    # Opciones (una linea, colores embebidos)
+    local optline
+    optline="$(printf '%*s' "$op" '')${A_GR}[1]${A_W} SocksDeck   ${A_OR2}[2]${A_W} Hiddify   ${A_CY}[3]${A_W} Shell${A_RST}"
+    printf '\e[K%s\n' "$optline"
+    # Campo de entrada con cursor visible
+    local pad_in; pad_in="$(printf '%*s' "$op" '')"
+    printf '\e[K%s%sElige 1-3 [1]:%s %s\e[?25h' "$pad_in" "$A_OR2" "$A_W" "$buf"
+    # Lectura de una tecla con timeout para mantener la animacion viva
+    if read -rsn1 -t 0.10 ch; then
+      case "$ch" in
+        ""|$'\n'|$'\r')
+          ENTRY_CHOICE="${buf:-1}"; printf '\e[?25h\e[0m\n'; return 0 ;;
+        $'\177'|$'\b')
+          buf="${buf%?}" ;;
+        1|2|3)
+          ENTRY_CHOICE="$ch"; printf '\e[?25h\e[0m\n'; return 0 ;;
+        [0-9])
+          buf="${buf}${ch}"; [ ${#buf} -gt 2 ] && buf="${buf: -2}" ;;
+        *) : ;;
+      esac
+    fi
+    frame=$((frame+1))
+  done
+}
+
+show_splash() {
+  run_entry_screen
+  case "${ENTRY_CHOICE:-1}" in
     2)
       command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
       if hb="$(find_hiddify_bin 2>/dev/null)"; then "$hb" 2>/dev/null || true; fi
-      exit 0
-      ;;
+      exit 0 ;;
     3)
       command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
-      exit 0
-      ;;
+      exit 0 ;;
     *)
       command -v tput >/dev/null 2>&1 && tput clear 2>/dev/null || printf '\e[2J\e[H'
-      return 0
-      ;;
+      return 0 ;;
   esac
 }
 
