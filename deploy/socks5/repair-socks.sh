@@ -158,8 +158,10 @@ RC_TEST=$?
 
 PUBIP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || echo "207.246.117.82")"
 USERINFO_B64="$(printf '%s:%s' "$USER" "$PASS" | base64 -w0 2>/dev/null)"
-# Enlace estandar SOCKS share (userinfo base64, compatible v2ray/Hiddify/NekoBox)
-LINK_STD="socks://${USERINFO_B64}@${PUBIP}:${PORT}#KodexDev-SOCKS-${PORT}"
+# Formato OFICIAL Hiddify para socks:// (user:pass CRUDOS, igual que final_link_maker).
+LINK_STD="socks://${USER}:${PASS}@${PUBIP}:${PORT}#KodexDev-SOCKS-${PORT}"
+# Variante v2ray/NekoBox (userinfo Base64) y esquema socks5 para apps que lo pidan.
+LINK_B64="socks://${USERINFO_B64}@${PUBIP}:${PORT}#KodexDev-SOCKS-${PORT}"
 LINK5="socks5://${USER}:${PASS}@${PUBIP}:${PORT}#KodexDev-SOCKS-${PORT}"
 
 # ── 6. Suscripcion minima de UN nodo (independiente de los 300 del panel) ────
@@ -202,8 +204,9 @@ echo "  SUSCRIPCION LIMPIA (solo tu proxy; anade esta URL en la app):"
 echo "    $SUB_URL"
 echo
 echo "  ENLACES SOCKS directos:"
-echo "    $LINK_STD"
-echo "    $LINK5"
+echo "    $LINK_STD   (formato Hiddify)"
+echo "    $LINK_B64   (formato v2ray/NekoBox)"
+echo "    $LINK5      (esquema socks5)"
 echo
 echo "  Config manual:  SOCKS5  $PUBIP  $PORT   $USER / $PASS"
 if command -v qrencode >/dev/null 2>&1; then
