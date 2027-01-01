@@ -50,7 +50,9 @@ fi
 
 # ── 2. Arrancar MariaDB/MySQL ────────────────────────────────────────────────
 start_db() {
-  for svc in mariadb mysql; do
+  # Hiddify gestiona su propia unidad hiddify-mysql; las distro mariadb/mysql
+  # pueden estar enmascaradas o reportar "failed" aunque el proceso hijo viva.
+  for svc in hiddify-mysql socksdeck-mysql mariadb mysql; do
     if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}\.service"; then
       systemctl start "$svc" 2>/dev/null && { echo "$svc"; return 0; }
     fi
@@ -80,19 +82,25 @@ if [ "$DB_UP" != "1" ]; then
   warn "Pega esta salida para diagnostico. El proxy SOCKS sigue funcionando."
 fi
 
-# ── 3. Arrancar Redis ────────────────────────────────────────────────────────
-for svc in redis-server redis; do
+# ── 3. Arrancar Redis (unidad propia de Hiddify o distro) ────────────────────
+for svc in hiddify-redis socksdeck-redis redis-server redis; do
   if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}\.service"; then
     systemctl start "$svc" 2>/dev/null || true
   fi
 done
 info "Esperando a Redis..."
-for i in $(seq 1 10); do
-  if redis-cli ping 2>/dev/null | grep -q PONG; then ok "Redis responde PONG."; REDIS_UP=1; break; fi
+REDIS_UP=0
+for i in $(seq 1 15); do
+  PING="$(redis-cli ping 2>/dev/null || true)"
+  # PONG = sin clave; NOAUTH/LOADING = el servicio ya esta arriba (solo requiere auth/carga)
+  if echo "$PING" | grep -qE "PONG|NOAUTH|LOADING"; then
+    ok "Redis esta activo (${PING:-respuesta})."; REDIS_UP=1; break
+  fi
+  # si el puerto 6379 ya escucha, darlo por bueno
+  if ss -ltn 2>/dev/null | grep -q ':6379'; then ok "Redis escuchando en 6379."; REDIS_UP=1; break; fi
   sleep 2
 done
-REDIS_UP="${REDIS_UP:-0}"
-[ "$REDIS_UP" != "1" ] && warn "Redis no respondio; el panel puede arrancar igual con reintentos."
+[ "$REDIS_UP" != "1" ] && warn "Redis no respondio; revisa: systemctl status hiddify-redis --no-pager -l | tail -20"
 
 # ── 4. Reiniciar panel y core para que reconecten ────────────────────────────
 info "Reiniciando hiddify-panel ..."
@@ -106,9 +114,27 @@ for i in $(seq 1 15); do
   sleep 4
 done
 echo "    Estados:"
-for s in mariadb mysql redis-server redis hiddify-panel hiddify-core hiddify-xray hiddify-haproxy; do
+for s in hiddify-mysql mariadb mysql hiddify-redis redis-server redis \
+         hiddify-panel hiddify-core hiddify-xray hiddify-haproxy; do
   printf '      %-18s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || echo n/a)"
 done
+
+# ── 4b. Regenerar configuracion/suscripciones (opcional, por defecto SI) ──────
+# Tras una caida de BD/Redis, un apply reconstruye xray/haproxy y las plantillas
+# de suscripcion. Ejecuta con APPLY=0 para omitirlo.
+if [ "${APPLY:-1}" = "1" ]; then
+  echo
+  info "Regenerando configuracion del panel (hiddify apply --no-gui), tarda unos minutos..."
+  if command -v hiddify >/dev/null 2>&1; then
+    hiddify apply --no-gui >/tmp/socksdeck-apply-recover.log 2>&1 \
+      && ok "Apply completado." \
+      || warn "Apply termino con avisos; revisa /tmp/socksdeck-apply-recover.log"
+  elif [ -x /opt/hiddify-manager/scripts/hiddify ]; then
+    bash /opt/hiddify-manager/scripts/hiddify apply --no-gui >/tmp/socksdeck-apply-recover.log 2>&1 || true
+  fi
+  systemctl restart hiddify-panel 2>/dev/null || true
+  sleep 8
+fi
 
 # ── 5. Verificacion local del panel ──────────────────────────────────────────
 CODE="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 https://127.0.0.1/ 2>/dev/null || echo 000)"
