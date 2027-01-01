@@ -156,23 +156,65 @@ except Exception as e:
 PYTEST
 RC_TEST=$?
 
-PUBIP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || echo "IP_DEL_VPS")"
-LINK5="socks5://${USER}:${PASS}@${PUBIP}:${PORT}"
-LINKB64="socks://$(printf '%s:%s' "$USER" "$PASS" | base64 -w0 2>/dev/null)@${PUBIP}:${PORT}"
+PUBIP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || echo "207.246.117.82")"
+USERINFO_B64="$(printf '%s:%s' "$USER" "$PASS" | base64 -w0 2>/dev/null)"
+# Enlace estandar SOCKS share (userinfo base64, compatible v2ray/Hiddify/NekoBox)
+LINK_STD="socks://${USERINFO_B64}@${PUBIP}:${PORT}#KodexDev-SOCKS-${PORT}"
+LINK5="socks5://${USER}:${PASS}@${PUBIP}:${PORT}#KodexDev-SOCKS-${PORT}"
+
+# ── 6. Suscripcion minima de UN nodo (independiente de los 300 del panel) ────
+SUB_DIR="/opt/socksdeck-sub"
+SUB_PORT="${SUB_PORT:-8880}"
+mkdir -p "$SUB_DIR"
+if [ -f "$SUB_DIR/token" ]; then TOKEN="$(cat "$SUB_DIR/token")"; else
+  TOKEN="$(head -c18 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c16)"
+  echo "$TOKEN" > "$SUB_DIR/token"; chmod 600 "$SUB_DIR/token"
+fi
+# El archivo de suscripcion es base64 de la lista de enlaces (una linea).
+printf '%s\n' "$LINK_STD" | base64 -w0 > "$SUB_DIR/$TOKEN"
+chmod 644 "$SUB_DIR/$TOKEN"
+
+cat > /etc/systemd/system/socksdeck-sub.service <<UNIT
+[Unit]
+Description=SocksDeck minimal one-node subscription server
+After=network.target
+
+[Service]
+WorkingDirectory=$SUB_DIR
+ExecStart=/usr/bin/python3 -m http.server $SUB_PORT --bind 0.0.0.0
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload 2>/dev/null || true
+systemctl enable --now socksdeck-sub.service 2>/dev/null || systemctl restart socksdeck-sub.service 2>/dev/null || true
+if command -v iptables >/dev/null 2>&1; then
+  iptables -C INPUT -p tcp --dport "$SUB_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport "$SUB_PORT" -j ACCEPT 2>/dev/null || true
+  command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
+fi
+SUB_URL="http://${PUBIP}:${SUB_PORT}/${TOKEN}"
 
 echo
 echo "============================================================"
-echo "  ENLACES SOCKS (copialos; sin fragmento # para que la app"
-echo "  no falle al importar):"
-echo "    $LINK5"
-echo "    $LINKB64   (formato estandar apps v2ray/Hiddify)"
+echo "  SUSCRIPCION LIMPIA (solo tu proxy; anade esta URL en la app):"
+echo "    $SUB_URL"
 echo
-echo "  Config manual:  SOCKS5  $PUBIP  $PORT  $USER / $PASS"
+echo "  ENLACES SOCKS directos:"
+echo "    $LINK_STD"
+echo "    $LINK5"
+echo
+echo "  Config manual:  SOCKS5  $PUBIP  $PORT   $USER / $PASS"
 if command -v qrencode >/dev/null 2>&1; then
   echo
-  echo "  QR (formato estandar):"
-  qrencode -t UTF8 -m 2 "$LINKB64"
+  echo "  QR de la SUSCRIPCION (escanear para anadir el perfil):"
+  qrencode -t UTF8 -m 2 "$SUB_URL"
+  echo
+  echo "  QR del enlace SOCKS directo:"
+  qrencode -t UTF8 -m 2 "$LINK_STD"
 fi
 echo "============================================================"
-[ "$RC_TEST" -eq 0 ] && ok "Reparacion completada." || warn "Revisa el estado de xray: journalctl -u hiddify-xray -n 40 --no-pager"
+[ "$RC_TEST" -eq 0 ] && ok "Listener SOCKS verificado." || warn "Listener no verificado: journalctl -u hiddify-xray -n 40 --no-pager"
+ok "Suscripcion de un nodo servida en el puerto $SUB_PORT (servicio socksdeck-sub)."
 exit 0
