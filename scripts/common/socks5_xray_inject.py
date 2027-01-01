@@ -43,6 +43,7 @@ MAX_PORT = 65535
 DEFAULT_DIR = Path("/opt/hiddify-manager")
 DEFAULT_XRAY = DEFAULT_DIR / "generated" / "xray.json"
 DEFAULT_USERS = DEFAULT_DIR / "socks5_users.txt"
+DEFAULT_NATIVE_USERS = DEFAULT_DIR / "socks5_native_users.txt"
 DEFAULT_PORT_FILE = DEFAULT_DIR / "socks5_port.conf"
 
 UNLIMITED_TOKENS = {"ilimitado", "limitless", "unlimited", "never", "forever", "none", ""}
@@ -131,7 +132,25 @@ def canonical(obj) -> str:
     return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def inject(xray_path: Path, users_path: Path, port_file: Path) -> int:
+def merge_accounts(*lists: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Combina listas de cuentas (user/pass) sin duplicar usuarios.
+
+    La primera lista tiene prioridad sobre las siguientes si el usuario choca.
+    """
+    seen: set[str] = set()
+    out: list[dict[str, str]] = []
+    for accounts in lists:
+        for a in accounts:
+            u = str(a.get("user", ""))
+            if not u or u in seen:
+                continue
+            seen.add(u)
+            out.append({"user": u, "pass": str(a.get("pass", ""))})
+    return out
+
+
+def inject(xray_path: Path, users_path: Path, port_file: Path,
+           native_users_path: Path | None = None) -> int:
     if not xray_path.is_file():
         # During early boot the panel may not have generated xray.json yet.
         # Never block Xray start from the pre-start hook.
@@ -152,7 +171,10 @@ def inject(xray_path: Path, users_path: Path, port_file: Path) -> int:
         return 1
 
     port = parse_port(port_file)
-    accounts = parse_users(users_path)
+    static_accounts = parse_users(users_path)
+    native_accounts = parse_users(native_users_path) if native_users_path else []
+    # Las cuentas estaticas (JoelDLC) tienen prioridad; las nativas uuid:h se suman.
+    accounts = merge_accounts(static_accounts, native_accounts)
 
     # Remove every previously managed inbound (tag is unique) AND any other
     # SOCKS inbound already bound to the same port (e.g. a panel-managed one),
@@ -208,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Inject managed SOCKS5 inbound into xray.json")
     ap.add_argument("--xray-json", type=Path, default=DEFAULT_XRAY)
     ap.add_argument("--users", type=Path, default=DEFAULT_USERS)
+    ap.add_argument("--native-users", type=Path, default=DEFAULT_NATIVE_USERS)
     ap.add_argument("--port-file", type=Path, default=DEFAULT_PORT_FILE)
     ap.add_argument("--check", action="store_true", help="parse inputs and report; do not write")
     ap.add_argument("--print-inbound", action="store_true", help="print the inbound that would be written")
@@ -231,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        return inject(args.xray_json, args.users, args.port_file)
+        return inject(args.xray_json, args.users, args.port_file, args.native_users)
     except Exception as exc:  # noqa: BLE001
         log(f"injection failed: {exc}")
         return 1

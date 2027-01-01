@@ -1070,6 +1070,48 @@ def cmd_kodex_reconcile(p: "Panel", _a) -> int:
     return 0
 
 
+NATIVE_USERS_FILE = HIDDIFY_DIR / "socks5_native_users.txt"
+
+
+def cmd_sync_socks_users(p: "Panel", a) -> int:
+    """Escribe las cuentas SOCKS nativas (uuid:h) de los usuarios activos.
+
+    El inyector SOCKS lee este archivo ademas de socks5_users.txt y construye
+    el inbound con TODAS las cuentas del panel (password 'h', el formato que
+    usa Hiddify en sus plantillas SOCKS). Asi cada suscripcion por usuario usa
+    su propio UUID y el trafico queda atribuido/monitoreado.
+    Formato por linea:  <uuid>:h:<YYYY-MM-DD|2099-12-31>
+    """
+    _, users = p.call("GET", "/user/")
+    users = users or []
+    lines = [
+        "# Generado por SocksDeck (sync-socks-users). No editar a mano.",
+        "# Formato: uuid:password_h:fecha_expiracion",
+    ]
+    kept = 0
+    for u in users:
+        if not u.get("enable", True):
+            continue
+        exp = user_expiry(u)
+        if exp is not None and exp < dt.date.today():
+            continue  # vencido
+        expiry = exp.isoformat() if exp else "2099-12-31"
+        uuid = str(u.get("uuid") or "").strip()
+        if not uuid:
+            continue
+        lines.append(f"{uuid}:h:{expiry}")
+        kept += 1
+    tmp = NATIVE_USERS_FILE.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, NATIVE_USERS_FILE)
+    try:
+        os.chmod(NATIVE_USERS_FILE, 0o600)
+    except Exception:
+        pass
+    print(f"SYNC_SOCKS_USERS: {kept} cuentas nativas -> {NATIVE_USERS_FILE}")
+    return 0
+
+
 def cmd_domain_detail(p: "Panel", a) -> int:
     doms = _all_domains(p)
     d = next((x for x in doms if int(x.get("id") or -1) == int(a.id)), None)
@@ -1602,6 +1644,7 @@ def main() -> int:
     ks = sub.add_parser("kodex-stats")
     ks.add_argument("--id", type=int, required=True)
     sub.add_parser("kodex-reconcile")
+    sub.add_parser("sync-socks-users")
     al = sub.add_parser("admin-links")
     al.add_argument("--no-clip", action="store_true", dest="no_clip")
     kd = sub.add_parser("kodex-delete")
@@ -1658,6 +1701,7 @@ def main() -> int:
         "kodex-detail": cmd_kodex_detail, "kodex-links": cmd_kodex_links,
         "kodex-qr": cmd_kodex_qr, "kodex-edit": cmd_kodex_edit,
         "kodex-stats": cmd_kodex_stats, "kodex-reconcile": cmd_kodex_reconcile,
+        "sync-socks-users": cmd_sync_socks_users,
         "admin-links": cmd_admin_links,
         "domain-detail": cmd_domain_detail,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
