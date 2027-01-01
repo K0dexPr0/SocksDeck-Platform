@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main/deploy/socks5/repair-socks.sh | sudo bash
 #
 # Que hace (idempotente):
-#   1. Escribe la cuenta estatica SOCKS (JoelDLC / KodexDevProxy123) y el puerto.
+#   1. Escribe la cuenta estatica SOCKS (usuario y clave locales) y el puerto.
 #   2. Instala el inyector socks5_xray_inject.py (si no existe).
 #   3. Agrega un hook PERSISTENTE en services/xray/pre-start.sh que re-inyecta el
 #      inbound SOCKS5 en el xray.json generado ANTES de arrancar Xray (sobrevive
@@ -14,15 +14,16 @@
 #   5. Prueba autenticacion SOCKS5 + salida a Internet y muestra el enlace/QR.
 #
 # Variables opcionales:
-#   SOCKS_PORT=10808 SOCKS_USER=JoelDLC SOCKS_PASS=KodexDevProxy123 \
+#   SOCKS_PORT=10808 SOCKS_USER=JoelDLC SOCKS_PASS='TU_CLAVE' \
 #   SOCKS_EXPIRY=2099-12-31 bash repair-socks.sh
+#   Si no se define SOCKS_PASS, se reutiliza la clave existente o se genera una.
 # =============================================================================
 set -u
 
 HIDDIFY_DIR="${HIDDIFY_DIR:-/opt/hiddify-manager}"
 PORT="${SOCKS_PORT:-10808}"
 USER="${SOCKS_USER:-JoelDLC}"
-PASS="${SOCKS_PASS:-KodexDevProxy123}"
+PASS="${SOCKS_PASS:-}"
 EXPIRY="${SOCKS_EXPIRY:-2099-12-31}"
 RAW="https://raw.githubusercontent.com/K0dexPr0/SocksDeck-Platform/main"
 
@@ -44,6 +45,18 @@ PRE="$HIDDIFY_DIR/services/xray/pre-start.sh"
 
 mkdir -p "$HIDDIFY_DIR/scripts/common"
 
+# No guardamos claves en el repo: reutiliza la cuenta del VPS o genera una.
+if [ -z "$PASS" ] && [ -f "$USERS_F" ]; then
+  PASS="$(awk -F: -v u="$USER" '$1 == u {print $2; exit}' "$USERS_F" 2>/dev/null)"
+fi
+if [ -z "$PASS" ]; then
+  if command -v openssl >/dev/null 2>&1; then
+    PASS="SD$(openssl rand -hex 12)"
+  else
+    PASS="SD$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+  fi
+fi
+
 # ── 1. Cuenta y puerto ───────────────────────────────────────────────────────
 info "Configurando cuenta SOCKS estatica en puerto $PORT ..."
 # Conservar otras lineas de usuarios y reemplazar la de este usuario.
@@ -52,6 +65,7 @@ if [ -f "$USERS_F" ]; then
   mv "${USERS_F}.tmp" "$USERS_F"
 fi
 echo "${USER}:${PASS}:${EXPIRY}" >> "$USERS_F"
+chmod 0600 "$USERS_F" 2>/dev/null || true
 echo "$PORT" > "$PORT_F"
 ok "Cuenta ${USER} (expira ${EXPIRY}) y puerto ${PORT} guardados."
 

@@ -626,8 +626,11 @@ act_kodex_install() {
   port=$(echo "$INPUT_VALUE" | tr -dc '0-9'); [ -z "$port" ] && port=10808
   input "KodexDev Proxy" "Usuario SOCKS:" "JoelDLC" || return
   user="$INPUT_VALUE"; [ -z "$user" ] && user="JoelDLC"
-  input "KodexDev Proxy" "Contrasena SOCKS para '$user':" "KodexDevProxy123" || return
-  pass="$INPUT_VALUE"; [ -z "$pass" ] && pass="KodexDevProxy123"
+  input "KodexDev Proxy" "Contrasena SOCKS para '$user' (vacio = generar una aleatoria):" "" || return
+  pass="$INPUT_VALUE"
+  if [ -z "$pass" ]; then
+    pass="SD$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+  fi
   input "KodexDev Proxy" "Nombre visible en el Panel (Enter = KodexDev SOCKS <puerto>):" "KodexDev SOCKS $port" || return
   name="$INPUT_VALUE"
 
@@ -769,7 +772,10 @@ act_kodex_manage() {
         cred)
           local nu npw
           nu=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Nuevo usuario SOCKS (deja igual el actual si no cambia):" 9 64 "JoelDLC" 3>&1 1>&2 2>&3) || continue
-          npw=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Nueva contrasena SOCKS:" 9 64 "KodexDevProxy123" 3>&1 1>&2 2>&3) || continue
+          npw=$(whiptail --backtitle "$BRAND_TOP" --inputbox "Nueva contrasena SOCKS (vacio = generar):" 9 64 "" 3>&1 1>&2 2>&3) || continue
+          if [ -z "$npw" ]; then
+            npw="SD$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+          fi
           quick_view "Credenciales #$id" "$PY" "$PANEL_PY" kodex-edit --id "$id" --user "$nu" --password "$npw"
           ;;
         exp)

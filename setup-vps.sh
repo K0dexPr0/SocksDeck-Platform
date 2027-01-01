@@ -17,8 +17,9 @@
 #   8. Cura la visibilidad de la suscripcion (solo proxies SOCKS propios)
 #   9. Imprime y guarda /root/SOCKSDECK-INFO.txt con enlaces y credenciales
 #
-# Variables opcionales (con valores por defecto):
-#   SOCKS_PORT=10808 SOCKS_USER=JoelDLC SOCKS_PASS=KodexDevProxy123
+# Variables opcionales:
+#   SOCKS_PORT=10808 SOCKS_USER=JoelDLC SOCKS_PASS='TU_CLAVE'
+#   Si SOCKS_PASS se omite, se reutiliza la clave existente en el VPS o se genera.
 #   SOCKS_NAME="JoelDLC SOCKS5 10808"   VIS_PRESET=kodex   (kodex|custom|none)
 # =============================================================================
 set -uo pipefail
@@ -28,11 +29,23 @@ HIDDIFY_DIR="${HIDDIFY_DIR:-/opt/hiddify-manager}"
 CURRENT_JSON="$HIDDIFY_DIR/data/current.json"
 SOCKS_PORT="${SOCKS_PORT:-10808}"
 SOCKS_USER="${SOCKS_USER:-JoelDLC}"
-SOCKS_PASS="${SOCKS_PASS:-KodexDevProxy123}"
+SOCKS_PASS="${SOCKS_PASS:-}"
 SOCKS_NAME="${SOCKS_NAME:-JoelDLC SOCKS5 ${SOCKS_PORT}}"
 VIS_PRESET="${VIS_PRESET:-kodex}"
 INFO_FILE="/root/SOCKSDECK-INFO.txt"
 APPLY_LOG="/var/log/socksdeck-apply.log"
+
+# No publicar claves por defecto en el repo: reutiliza la cuenta local o genera.
+if [ -z "$SOCKS_PASS" ] && [ -f "$HIDDIFY_DIR/socks5_users.txt" ]; then
+  SOCKS_PASS="$(awk -F: -v u="$SOCKS_USER" '$1 == u {print $2; exit}' "$HIDDIFY_DIR/socks5_users.txt" 2>/dev/null)"
+fi
+if [ -z "$SOCKS_PASS" ]; then
+  if command -v openssl >/dev/null 2>&1; then
+    SOCKS_PASS="SD$(openssl rand -hex 12)"
+  else
+    SOCKS_PASS="SD$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+  fi
+fi
 
 C_G=$'\033[32m'; C_Y=$'\033[33m'; C_R=$'\033[31m'; C_B=$'\033[36m'; C_0=$'\033[0m'
 step() { echo; echo "${C_B}==>${C_0} ${C_B}$*${C_0}"; }

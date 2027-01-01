@@ -34,12 +34,21 @@ chmod 0644 "$SP" "$INJ"
 echo "== 2/7 Sincronizando usuarios del panel (uuid:h) =="
 "$PY" "$SP" sync-socks-users || echo "  [!] sync-socks-users aviso (¿panel API?); se continua."
 
-echo "== 3/7 Asegurando cuenta estatica JoelDLC =="
+echo "== 3/7 Asegurando cuenta estatica (clave local, no incluida en el repo) =="
 [ -f "$USERS_F" ] || : > "$USERS_F"
-if ! grep -qE '^JoelDLC:' "$USERS_F"; then
-  echo 'JoelDLC:KodexDevProxy123:2099-12-31' >> "$USERS_F"
-  echo "  cuenta JoelDLC anadida a socks5_users.txt"
+STATIC_USER="${SOCKS_USER:-JoelDLC}"
+STATIC_PASS="${SOCKS_PASS:-}"
+if [ -z "$STATIC_PASS" ]; then
+  STATIC_PASS="$(awk -F: -v u="$STATIC_USER" '$1 == u {print $2; exit}' "$USERS_F" 2>/dev/null)"
 fi
+if [ -z "$STATIC_PASS" ]; then
+  STATIC_PASS="SD$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+fi
+if ! grep -q "^${STATIC_USER}:" "$USERS_F"; then
+  printf '%s:%s:2099-12-31\n' "$STATIC_USER" "$STATIC_PASS" >> "$USERS_F"
+  echo "  cuenta $STATIC_USER anadida a socks5_users.txt"
+fi
+chmod 0600 "$USERS_F" 2>/dev/null || true
 echo "$PORT" > "$PORT_F"
 
 echo "== 4/7 Inyectando inbound SOCKS en xray.json =="
@@ -59,7 +68,7 @@ systemctl restart hiddify-panel 2>/dev/null || true
 sleep 8
 
 echo "== 7/7 Verificacion SOCKS local =="
-SOCKS_PORT="$PORT" SOCKS_USER="JoelDLC" SOCKS_PASS="KodexDevProxy123" "$PY" - <<'PYTEST'
+SOCKS_PORT="$PORT" SOCKS_USER="$STATIC_USER" SOCKS_PASS="$STATIC_PASS" "$PY" - <<'PYTEST'
 import os, socket, struct, sys
 port=int(os.environ["SOCKS_PORT"]); user=os.environ["SOCKS_USER"].encode(); pw=os.environ["SOCKS_PASS"].encode()
 s=socket.socket(); s.settimeout(8)

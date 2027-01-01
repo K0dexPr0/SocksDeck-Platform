@@ -30,6 +30,7 @@ import datetime as dt
 import json
 import os
 import re
+import secrets
 import socket
 import ssl
 import sys
@@ -512,6 +513,8 @@ def _find_kodex(existing: list[dict], port: int) -> dict | None:
 
 
 def cmd_kodex_install(p: "Panel", a) -> int:
+    if not getattr(a, "password", None):
+        a.password = "SD" + secrets.token_hex(12)
     payload = _kodex_payload(a)
     existing = _custom_proxies(p)
     target = _find_kodex(existing, int(a.port))
@@ -1112,6 +1115,95 @@ def cmd_sync_socks_users(p: "Panel", a) -> int:
     return 0
 
 
+HIDDEN_USERS_FILE = HIDDIFY_DIR / "socksdeck_hidden_users.txt"
+
+
+def _read_hidden_user_lines() -> list[str]:
+    if not HIDDEN_USERS_FILE.is_file():
+        return []
+    out: list[str] = []
+    for line in HIDDEN_USERS_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            out.append(line)
+    return out
+
+
+def _resolve_panel_user(p: "Panel", ref: str) -> dict | None:
+    try:
+        _, users = p.call("GET", "/user/")
+    except Exception:
+        return None
+    ref = (ref or "").strip()
+    for u in users or []:
+        uuid = str(u.get("uuid") or "")
+        name = str(u.get("name") or "")
+        if uuid.lower() == ref.lower() or name.casefold() == ref.casefold():
+            return u
+    return None
+
+
+def cmd_extra_hide(p: "Panel", a) -> int:
+    """Oculta los proxies extra/Kodex de la suscripcion de un usuario."""
+    ref = (a.user or "").strip()
+    if not ref:
+        print("Falta --user NOMBRE_O_UUID", file=sys.stderr)
+        return 2
+    u = _resolve_panel_user(p, ref)
+    ident = str(u.get("uuid") if u else ref)
+    lines = _read_hidden_user_lines()
+    if any(x.lower() == ident.lower() for x in lines):
+        print(f"Ya estaba oculto: {ident}")
+    else:
+        if not HIDDEN_USERS_FILE.is_file():
+            HIDDEN_USERS_FILE.write_text(
+                "# Usuarios (UUID o nombre) que NO reciben proxies extra/Kodex.\n"
+                "# Una entrada por linea. Los UUID son estables aunque cambie el nombre.\n",
+                encoding="utf-8",
+            )
+        with HIDDEN_USERS_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(ident + "\n")
+        try:
+            os.chmod(HIDDEN_USERS_FILE, 0o644)
+        except Exception:
+            pass
+        label = (u or {}).get("name", ref)
+        print(f"OCULTO: {label} -> {ident}")
+    print("Archivo:", HIDDEN_USERS_FILE)
+    return 0
+
+
+def cmd_extra_unhide(p: "Panel", a) -> int:
+    """Vuelve a mostrar los proxies extra/Kodex a un usuario."""
+    ref = (a.user or "").strip()
+    u = _resolve_panel_user(p, ref)
+    aliases = {ref.lower()}
+    if u:
+        aliases.add(str(u.get("uuid") or "").lower())
+        aliases.add(str(u.get("name") or "").lower())
+    lines = _read_hidden_user_lines()
+    kept = [x for x in lines if x.lower() not in aliases]
+    removed = len(lines) - len(kept)
+    HIDDEN_USERS_FILE.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    print(f"VISIBLE de nuevo: {ref} ({removed} entrada(s) eliminada(s))")
+    return 0
+
+
+def cmd_extra_hidden(p: "Panel", _a) -> int:
+    lines = _read_hidden_user_lines()
+    if not lines:
+        print("No hay usuarios ocultos para los proxies extra/Kodex.")
+        return 0
+    _, users = p.call("GET", "/user/")
+    by_uuid = {str(u.get("uuid")): u for u in users or []}
+    print("Usuarios que NO reciben Kodex/extra:")
+    for ident in lines:
+        u = by_uuid.get(ident)
+        name = (u or {}).get("name")
+        print(f"  - {ident}" + (f"  ({name})" if name else ""))
+    return 0
+
+
 def cmd_domain_detail(p: "Panel", a) -> int:
     doms = _all_domains(p)
     d = next((x for x in doms if int(x.get("id") or -1) == int(a.id)), None)
@@ -1617,7 +1709,7 @@ def main() -> int:
     ki = sub.add_parser("kodex-install")
     ki.add_argument("--port", type=int, default=10808)
     ki.add_argument("--user", default="JoelDLC")
-    ki.add_argument("--password", default="KodexDevProxy123")
+    ki.add_argument("--password", default=None, help="Si se omite, se genera una clave aleatoria")
     ki.add_argument("--name", default="")
     sub.add_parser("kodex-list")
     sub.add_parser("kodex-menu")
@@ -1645,6 +1737,11 @@ def main() -> int:
     ks.add_argument("--id", type=int, required=True)
     sub.add_parser("kodex-reconcile")
     sub.add_parser("sync-socks-users")
+    eh = sub.add_parser("extra-hide")
+    eh.add_argument("--user", required=True, help="UUID o nombre de usuario del panel")
+    eu = sub.add_parser("extra-unhide")
+    eu.add_argument("--user", required=True, help="UUID o nombre de usuario del panel")
+    sub.add_parser("extra-hidden")
     al = sub.add_parser("admin-links")
     al.add_argument("--no-clip", action="store_true", dest="no_clip")
     kd = sub.add_parser("kodex-delete")
@@ -1702,6 +1799,8 @@ def main() -> int:
         "kodex-qr": cmd_kodex_qr, "kodex-edit": cmd_kodex_edit,
         "kodex-stats": cmd_kodex_stats, "kodex-reconcile": cmd_kodex_reconcile,
         "sync-socks-users": cmd_sync_socks_users,
+        "extra-hide": cmd_extra_hide, "extra-unhide": cmd_extra_unhide,
+        "extra-hidden": cmd_extra_hidden,
         "admin-links": cmd_admin_links,
         "domain-detail": cmd_domain_detail,
         "vis-domains": cmd_vis_domains, "vis-proxies": cmd_vis_proxies,
