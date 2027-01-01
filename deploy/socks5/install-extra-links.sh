@@ -291,11 +291,11 @@ if [ "$PATCH_RC" = "1" ]; then
 fi
 
 cat > /etc/cron.d/socksdeck-sub-extra <<CRON
-# SocksDeck: re-aplica inyeccion de suscripciones y SOCKS si Hiddify actualiza/regenera.
+# SocksDeck: autocura de hook/parche e inyeccion SOCKS si Hiddify actualiza/regenera.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-*/5 * * * * root $PY $PATCHER >/dev/null 2>&1; [ \$? -eq 10 ] && systemctl restart hiddify-panel
-*/4 * * * * root $PY $INJ >/dev/null 2>&1; [ \$? -eq 2 ] && systemctl restart hiddify-xray
+*/5 * * * * root [ -f "$HOOK_DST" ] || curl -fsSL "$RAW/scripts/common/socksdeck_subscription_hook.py" -o "$HOOK_DST" >/dev/null 2>&1; [ -f "$PATCHER" ] || curl -fsSL "$RAW/deploy/socks5/patch_subscription_extra.py" -o "$PATCHER" >/dev/null 2>&1; $PY $PATCHER >/dev/null 2>&1; [ \$? -eq 10 ] && systemctl restart hiddify-panel
+*/4 * * * * root [ -f "$INJ" ] || curl -fsSL "$RAW/scripts/common/socks5_xray_inject.py" -o "$INJ" >/dev/null 2>&1; $PY $INJ >/dev/null 2>&1; [ \$? -eq 2 ] && systemctl restart hiddify-xray
 CRON
 chmod 0644 /etc/cron.d/socksdeck-sub-extra
 
